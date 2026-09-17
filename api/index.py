@@ -40,10 +40,9 @@ PUBLIC_DIR = ROOT_DIR / "public"
 sys.path.insert(0, str(ROOT_DIR / "src"))
 
 from ai_report import (  # noqa: E402
-    gerar_analise_e_documentos,
     gerar_relatorio_markdown,
+    gerar_resposta_chat,
     montar_payload,
-    responder_pergunta_chat,
 )
 from analysis import analisar_skus  # noqa: E402
 from ingest import SchemaError, carregar_dados  # noqa: E402
@@ -118,6 +117,9 @@ async def chat(
     modo = "anthropic" if os.environ.get("ANTHROPIC_API_KEY") else "mock"
 
     arquivos_validos = [f for f in files if f is not None and f.filename]
+    payload: Optional[dict] = contexto_anterior
+    arquivos_novos = False
+
     if arquivos_validos:
         _validar_uploads(arquivos_validos)
 
@@ -165,38 +167,26 @@ async def chat(
                 }
             )
 
+        # Calcular o payload (ingest + analysis) não tem custo de IA e não gera
+        # nenhum documento por si só — isso só acontece se gerar_resposta_chat,
+        # abaixo, decidir que a mensagem realmente pediu uma análise.
         hoje = dados_carregados.vendas["data"].max() + pd.Timedelta(days=1)
         resultado = analisar_skus(
             dados_carregados.vendas, dados_carregados.estoque, dados_carregados.fornecedores, hoje=hoje
         )
         payload = montar_payload(resultado, hoje)
+        arquivos_novos = True
 
-        try:
-            reply, documentos = gerar_analise_e_documentos(payload, message, historico)
-        except Exception as exc:  # erro de API da Anthropic (chave inválida, rate limit, etc.)
-            return JSONResponse({"erro": f"Falha ao gerar a análise via IA: {exc}"}, status_code=502)
-
-        return JSONResponse(
-            {
-                "reply": reply,
-                "documents": [{"name": nome, "content": conteudo} for nome, conteudo in documentos.items()],
-                "analysis_context": payload,
-                "modo": modo,
-            }
-        )
-
-    # Sem novos arquivos: pergunta de acompanhamento, usando o contexto já calculado (se houver).
-    mensagens = historico + [{"role": "user", "content": message}]
     try:
-        reply = responder_pergunta_chat(mensagens, contexto_anterior)
-    except Exception as exc:
-        return JSONResponse({"erro": f"Falha ao responder via IA: {exc}"}, status_code=502)
+        reply, documentos = gerar_resposta_chat(message, payload, arquivos_novos, historico)
+    except Exception as exc:  # erro de API da Anthropic (chave inválida, rate limit, etc.)
+        return JSONResponse({"erro": f"Falha ao conversar com a IA: {exc}"}, status_code=502)
 
     return JSONResponse(
         {
             "reply": reply,
-            "documents": [],
-            "analysis_context": contexto_anterior,
+            "documents": [{"name": nome, "content": conteudo} for nome, conteudo in documentos.items()],
+            "analysis_context": payload,
             "modo": modo,
         }
     )

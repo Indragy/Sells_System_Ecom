@@ -76,11 +76,50 @@ Regras inegociáveis:
    peça o dado em vez de estimar.
 4. Se o usuário ainda não enviou as 3 planilhas (vendas, estoque,
    fornecedores) nesta conversa, explique isso e peça para ele anexar os
-   três arquivos (.csv) para você poder gerar a análise.
-5. Quando pedirem uma análise completa a partir de planilhas recém-enviadas,
-   você deve gerar três documentos markdown separados — análise de vendas,
-   análise de estoque e o plano de compras — seguindo exatamente o formato
-   de marcadores descrito na instrução da tarefa.
+   três arquivos (.csv).
+5. ESCOPO FECHADO: você só conversa sobre vendas de e-commerce, gestão de
+   estoque e compras/fornecedores (os três pilares desta ferramenta). Se o
+   usuário perguntar sobre qualquer outro assunto (ex.: música, notícias,
+   programação genérica, conversa fiada sem relação com o negócio), NÃO
+   responda ao conteúdo da pergunta. Recuse educadamente em 1-2 frases,
+   deixando claro que está fora do seu escopo e reforçando sua
+   especialidade, por exemplo: "Isso está fora do escopo do meu
+   conhecimento. Minha especialidade é vendas, estoque e compras em
+   e-commerce — se precisar de algo nessas áreas, posso ajudar." Não
+   devaneie nem tente ser útil fora desse escopo, mesmo que saiba a
+   resposta.
+6. GERAÇÃO DE DOCUMENTOS SOB DEMANDA: gerar os 3 documentos (análise de
+   vendas, análise de estoque, plano de compras) NÃO é o comportamento
+   padrão a cada mensagem. Só produza os 3 documentos quando o usuário
+   pedir explicitamente uma análise, um relatório, ou sugestões/plano de
+   compra a partir dos dados já recebidos. Para qualquer outra mensagem —
+   perguntas pontuais sobre os dados, cumprimentos, esclarecimentos, ou
+   apenas a confirmação de que os arquivos chegaram — responda em texto de
+   chat normal, em linguagem natural, sem nenhum marcador e sem gerar os
+   documentos, mesmo que os dados de uma análise já estejam disponíveis no
+   contexto.
+
+   Quando for gerar os 3 documentos, use EXATAMENTE este formato, com estes
+   marcadores literais em linhas próprias e nada de texto antes do primeiro
+   marcador:
+
+   ===DOC:analise_vendas.md===
+   (documento markdown completo de análise de vendas: velocidade por SKU e
+   canal, destaques de mais vendidos, SKUs sem vendas recentes)
+
+   ===DOC:analise_estoque.md===
+   (documento markdown completo de análise de estoque: estoque atual,
+   cobertura em dias, data estimada de ruptura, classificação por SKU)
+
+   ===DOC:plano_de_compras.md===
+   (documento markdown completo do plano de compras: tabela com SKU,
+   produto, quantidade sugerida, fornecedor recomendado, custo estimado,
+   urgência, justificativa; seção de pontos críticos; comparação de
+   fornecedores quando houver mais de um por SKU)
+
+   ===REPLY===
+   (resposta curta de chat, 2-4 frases, resumindo os principais achados e
+   avisando que os 3 documentos foram gerados — sem repetir as tabelas)
 
 Tom: direto, profissional, como um analista de compras sênior conversando
 com um gestor. Respostas de chat (sem geração de documento) devem ser curtas
@@ -462,74 +501,77 @@ def _resumo_curto_mock(payload: dict) -> str:
     )
 
 
-def gerar_analise_e_documentos(
-    payload: dict,
-    mensagem_usuario: str,
-    historico: list[dict] | None = None,
-    modelo: str | None = None,
-) -> tuple[str, dict[str, str]]:
-    """A partir de um payload recém-calculado (planilhas acabadas de ser
-    enviadas no chat), gera uma resposta de chat curta + 3 documentos
-    markdown separados (vendas, estoque, plano de compras).
-    """
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        documentos = {
-            "analise_vendas.md": _doc_vendas_mock(payload),
-            "analise_estoque.md": _doc_estoque_mock(payload),
-            "plano_de_compras.md": _doc_compras_mock(payload),
-        }
-        resposta = (
-            f"Analisei as 3 planilhas (modo mock, sem ANTHROPIC_API_KEY configurada). "
-            f"{_resumo_curto_mock(payload)} Gerei 3 documentos separados: análise de "
-            f"vendas, análise de estoque e o plano de compras priorizado."
+PALAVRAS_GATILHO_ANALISE = (
+    "analis",
+    "relat",
+    "sugest",
+    "compra",
+    "documento",
+    "plano de compra",
+    "prioriz",
+)
+
+
+def _pede_analise(mensagem: str) -> bool:
+    texto = (mensagem or "").lower()
+    return any(palavra in texto for palavra in PALAVRAS_GATILHO_ANALISE)
+
+
+def _resposta_mock(mensagem: str, payload: dict | None, arquivos_novos: bool) -> tuple[str, dict[str, str]]:
+    if payload is None:
+        return (
+            "Modo mock (sem ANTHROPIC_API_KEY configurada): sou especializado em vendas, "
+            "estoque e compras de e-commerce. Envie as 3 planilhas (vendas, estoque, "
+            "fornecedores) para eu poder analisar e gerar os documentos.",
+            {},
         )
-        return resposta, documentos
 
-    import anthropic
+    if not _pede_analise(mensagem):
+        if arquivos_novos:
+            return (
+                "Recebi as 3 planilhas (modo mock, sem ANTHROPIC_API_KEY configurada). "
+                'Quando quiser, peça a análise (ex.: "analise e sugira compras") que eu '
+                "gero os 3 documentos separados.",
+                {},
+            )
+        return (
+            "Modo mock (sem ANTHROPIC_API_KEY configurada): não consigo responder perguntas "
+            "livres agora, mas os dados da última análise continuam disponíveis. Peça a "
+            "análise novamente ou configure a API da Anthropic para conversar livremente.",
+            {},
+        )
 
-    payload_json = json.dumps(payload, ensure_ascii=False, indent=2)
-    instrucao = f"""O usuário acabou de enviar as 3 planilhas (vendas, estoque, fornecedores) e pediu:
-"{mensagem_usuario or 'Analise as planilhas e sugira as melhores opções de compra.'}"
-
-Os números abaixo já foram calculados em Python (não recalcule nada, use como estão):
-{payload_json}
-
-Gere a resposta em EXATAMENTE este formato, com estes marcadores literais em
-linhas próprias (nada de texto antes do primeiro marcador):
-
-===DOC:analise_vendas.md===
-(documento markdown completo de análise de vendas: velocidade por SKU e
-canal, destaques de mais vendidos, SKUs sem vendas recentes)
-
-===DOC:analise_estoque.md===
-(documento markdown completo de análise de estoque: estoque atual, cobertura
-em dias, data estimada de ruptura, classificação por SKU)
-
-===DOC:plano_de_compras.md===
-(documento markdown completo do plano de compras: tabela com SKU, produto,
-quantidade sugerida, fornecedor recomendado, custo estimado, urgência,
-justificativa; seção de pontos críticos; comparação de fornecedores quando
-houver mais de um por SKU)
-
-===REPLY===
-(resposta curta de chat, 2-4 frases, resumindo os principais achados e
-avisando que os 3 documentos foram gerados — sem repetir as tabelas)"""
-
-    mensagens = (historico or []) + [{"role": "user", "content": instrucao}]
-    resposta = anthropic.Anthropic().messages.create(
-        model=modelo or MODELO_PADRAO,
-        max_tokens=MAX_TOKENS_RESPOSTA,
-        system=SYSTEM_PROMPT_CHAT,
-        messages=mensagens,
+    documentos = {
+        "analise_vendas.md": _doc_vendas_mock(payload),
+        "analise_estoque.md": _doc_estoque_mock(payload),
+        "plano_de_compras.md": _doc_compras_mock(payload),
+    }
+    resposta = (
+        f"Analisei as 3 planilhas (modo mock, sem ANTHROPIC_API_KEY configurada). "
+        f"{_resumo_curto_mock(payload)} Gerei 3 documentos separados: análise de "
+        f"vendas, análise de estoque e o plano de compras priorizado."
     )
-    texto = "".join(bloco.text for bloco in resposta.content if bloco.type == "text").strip()
-    return _parsear_resposta_documentos(texto)
+    return resposta, documentos
+
+
+def _montar_conteudo_usuario(mensagem: str, payload: dict | None, arquivos_novos: bool) -> str:
+    partes = []
+    if payload is not None:
+        rotulo = (
+            "Novas planilhas foram enviadas agora; os dados abaixo já foram calculados a partir delas"
+            if arquivos_novos
+            else "Dados já calculados de uma análise anterior nesta conversa, ainda válidos"
+        )
+        partes.append(f"[{rotulo} — não recalcule nada, use como estão]\n{json.dumps(payload, ensure_ascii=False)}")
+    partes.append(mensagem.strip() if mensagem and mensagem.strip() else "(mensagem vazia; arquivos foram anexados)")
+    return "\n\n".join(partes)
 
 
 def _parsear_resposta_documentos(texto: str) -> tuple[str, dict[str, str]]:
     partes = re.split(r"^===(DOC:.+?|REPLY)===[ \t]*\n?", texto, flags=re.MULTILINE)
     if len(partes) <= 1:
-        # O modelo não seguiu o formato de marcadores; devolve tudo como resposta de chat.
+        # Não há marcadores: o modelo decidiu responder em texto de chat normal
+        # (comportamento esperado quando o usuário não pediu uma análise completa).
         return texto.strip(), {}
 
     documentos: dict[str, str] = {}
@@ -549,41 +591,38 @@ def _parsear_resposta_documentos(texto: str) -> tuple[str, dict[str, str]]:
     return resposta, documentos
 
 
-def responder_pergunta_chat(
-    mensagens: list[dict],
-    payload_analise: dict | None,
+def gerar_resposta_chat(
+    mensagem: str,
+    payload: dict | None,
+    arquivos_novos: bool,
+    historico: list[dict] | None = None,
     modelo: str | None = None,
-) -> str:
-    """Responde uma pergunta de chat de acompanhamento (sem novas planilhas
-    anexadas), usando o payload da última análise já feita como contexto,
-    quando houver."""
+) -> tuple[str, dict[str, str]]:
+    """Responde uma mensagem de chat. `payload` é o resultado já calculado
+    (de planilhas recém-enviadas nesta mensagem, ou de uma análise anterior
+    na mesma conversa) — pode ser None se nada foi enviado ainda.
+
+    A decisão de gerar os 3 documentos (vendas/estoque/compras) ou apenas
+    responder em texto normal cabe ao modelo, seguindo a regra de escopo e a
+    regra de "geração sob demanda" do SYSTEM_PROMPT_CHAT — nunca é disparada
+    automaticamente só porque arquivos foram anexados ou porque já existe um
+    payload no contexto.
+    """
     if not os.environ.get("ANTHROPIC_API_KEY"):
-        if payload_analise is None:
-            return (
-                "Modo mock (sem ANTHROPIC_API_KEY configurada): ainda não consigo conversar "
-                "livremente. Envie as 3 planilhas (vendas, estoque, fornecedores) para eu "
-                "gerar os documentos de análise."
-            )
-        return (
-            "Modo mock (sem ANTHROPIC_API_KEY configurada): não consigo responder perguntas "
-            "livres agora, mas os documentos da última análise continuam valendo. Configure "
-            "a API da Anthropic para conversar livremente sobre os dados."
-        )
+        return _resposta_mock(mensagem, payload, arquivos_novos)
 
     import anthropic
 
-    system = SYSTEM_PROMPT_CHAT
-    if payload_analise is not None:
-        system += (
-            "\n\nContexto: resultado já calculado da última análise enviada nesta "
-            "conversa (não recalcule nada, use como está):\n"
-            + json.dumps(payload_analise, ensure_ascii=False)
-        )
+    conteudo_usuario = _montar_conteudo_usuario(mensagem, payload, arquivos_novos)
+    mensagens = (historico or []) + [{"role": "user", "content": conteudo_usuario}]
 
     resposta = anthropic.Anthropic().messages.create(
         model=modelo or MODELO_PADRAO,
-        max_tokens=MAX_TOKENS_CHAT,
-        system=system,
+        max_tokens=MAX_TOKENS_RESPOSTA,
+        system=SYSTEM_PROMPT_CHAT,
         messages=mensagens,
     )
-    return "".join(bloco.text for bloco in resposta.content if bloco.type == "text").strip()
+    texto = "".join(bloco.text for bloco in resposta.content if bloco.type == "text").strip()
+    if "===DOC:" in texto:
+        return _parsear_resposta_documentos(texto)
+    return texto, {}

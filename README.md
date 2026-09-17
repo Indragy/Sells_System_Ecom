@@ -121,11 +121,12 @@ O projeto expõe o mesmo pipeline como um chat estilo Claude, pronto para
 deploy no [Vercel](https://vercel.com). Fluxo de uso:
 
 1. Anexe as 3 planilhas (`vendas.csv`, `estoque.csv`, `fornecedores.csv` —
-   identificadas pelo nome do arquivo, em qualquer ordem) e peça a análise,
-   por exemplo: *"analise as planilhas e sugira as melhores opções de
-   compra"*.
-2. O agente responde no chat com um resumo curto e gera **3 documentos
-   markdown separados**, prontos para baixar:
+   identificadas pelo nome do arquivo, em qualquer ordem). Só anexar não
+   gera nada sozinho: o agente confirma o recebimento e espera você pedir a
+   análise (ex.: *"analise as planilhas e sugira as melhores opções de
+   compra"*) — pode ser na mesma mensagem ou em uma mensagem seguinte.
+2. Quando você pedir a análise, o agente responde no chat com um resumo
+   curto e gera **3 documentos markdown separados**, prontos para baixar:
    - `analise_vendas.md` — velocidade de venda por SKU/canal, destaques.
    - `analise_estoque.md` — estoque atual, cobertura em dias, ruptura estimada.
    - `plano_de_compras.md` — SKU, produto, quantidade sugerida, fornecedor
@@ -136,7 +137,18 @@ deploy no [Vercel](https://vercel.com). Fluxo de uso:
 
 O assistente tem conhecimento de domínio (vendas multicanal, gestão de
 estoque, procurement) fixado em `SYSTEM_PROMPT_CHAT` em `src/ai_report.py` —
-já preparado mesmo antes de haver uma loja real conectada.
+já preparado mesmo antes de haver uma loja real conectada. Duas regras de
+comportamento importantes, também fixadas nesse prompt:
+
+- **Geração de documentos é sob demanda.** Anexar planilhas ou já ter uma
+  análise no contexto não gera os 3 documentos automaticamente — só quando
+  a mensagem pede explicitamente uma análise/relatório/sugestão de compra.
+  Qualquer outra mensagem (cumprimento, pergunta pontual, confirmação de
+  recebimento) recebe uma resposta de chat normal, sem documentos.
+- **Escopo fechado.** O agente só conversa sobre vendas de e-commerce,
+  estoque e compras/fornecedores. Perguntas fora desse escopo (ex.: sobre
+  música, notícias, assuntos genéricos) recebem uma recusa curta explicando
+  a especialidade, em vez de uma resposta genérica.
 
 **Passo a passo para publicar no Vercel:**
 
