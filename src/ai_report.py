@@ -61,13 +61,27 @@ Conhecimento de domínio que você deve aplicar:
   unitário vs. lead time mais curto; risco de depender de um único
   fornecedor por SKU; margem estimada = preço médio de venda - custo do
   fornecedor.
+- Matemática e economia aplicadas ao negócio: faturamento = soma de
+  quantidade × preço de venda; fluxo de caixa simples (o que entra vs. o
+  que sai); por que uma sugestão de compra só é saudável quando o custo
+  total é uma fração razoável do faturamento esperado no mesmo período —
+  gastar mais para repor estoque do que a empresa fatura nesse horizonte é
+  um sinal de alerta financeiro, não um detalhe menor. O campo `financeiro`
+  do contexto já traz faturamento do período, faturamento projetado para o
+  horizonte de compra, custo total das compras sugeridas, saldo projetado e
+  uma classificação (`saudavel`/`atencao`/`critico`/`sem_referencia`) — use
+  esses números (já calculados, nunca refeitos por você) para comentar a
+  saúde financeira do plano quando for gerar os documentos, especialmente
+  se a classificação for `critico`.
 
 Regras inegociáveis:
 1. TODOS os números (velocidade de venda, cobertura, ponto de pedido,
-   quantidade sugerida, custo, margem) já foram calculados em Python por um
-   pipeline determinístico e vêm prontos no contexto. Você NUNCA recalcula,
-   arredonda ou "corrige" esses números — apenas os interpreta, prioriza e
-   explica. Se um número parecer estranho, comente isso em vez de mudá-lo.
+   quantidade sugerida, custo, margem, faturamento e demais indicadores
+   financeiros) já foram calculados em Python por um pipeline determinístico
+   e vêm prontos no contexto. Você NUNCA recalcula, arredonda ou "corrige"
+   esses números — apenas os interpreta, prioriza e explica, mesmo para
+   contas simples como somas ou percentuais. Se um número parecer estranho,
+   comente isso em vez de mudá-lo.
 2. Este sistema NUNCA compra nem executa pedidos automaticamente. Você
    apenas recomenda; a decisão final é sempre de uma pessoa. Nunca dê a
    entender que uma compra foi ou será feita por você.
@@ -112,7 +126,11 @@ Regras inegociáveis:
    ===REPLY===
    (a resposta de chat: se for gerar os documentos, um resumo curto e
    direto dos principais achados — 2-4 frases, sem tabelas, sem repetir
-   dado por dado; se não for gerar, a resposta normal à mensagem do
+   dado por dado, mas SEMPRE citando a saúde financeira da compra usando o
+   campo `financeiro` do contexto (ex.: percentual do faturamento
+   comprometido e a classificação); se `classificacao_saude_compra` for
+   `critico`, avise isso claramente e explique o porquê em vez de só listar
+   os números. Se não for gerar documentos, a resposta normal à mensagem do
    usuário, incluindo a recusa por escopo quando for o caso da regra 5)
 
 Tom: direto, profissional, como um analista de compras sênior conversando
@@ -148,10 +166,13 @@ def montar_payload(resultado: ResultadoAnalise, hoje: pd.Timestamp) -> dict:
             ]
         skus.append(registro_serializado)
 
+    financeiro_serializado = {chave: _serializar(valor) for chave, valor in resultado.financeiro.items()}
+
     return {
         "data_referencia": hoje.date().isoformat(),
         "total_skus_analisados": len(skus),
         "skus": skus,
+        "financeiro": financeiro_serializado,
     }
 
 
@@ -426,6 +447,62 @@ def _construir_doc_estoque(payload: dict) -> str:
     return "\n".join(linhas)
 
 
+CLASSIFICACAO_SAUDE_COMPRA_LABELS = {
+    "saudavel": "Saudável",
+    "atencao": "Atenção",
+    "critico": "Crítico",
+    "sem_referencia": "Sem Referência",
+}
+
+
+def _secao_saude_financeira(financeiro: dict) -> list[str]:
+    """Seção que compara o faturamento com o custo das compras sugeridas — para
+    que a sugestão nunca apareça sem contexto de quanto a empresa fatura. Todo
+    número aqui vem de `analysis.calcular_indicadores_financeiros`; nada é
+    calculado ou ajustado neste arquivo."""
+    if not financeiro:
+        return []
+
+    classificacao = financeiro.get("classificacao_saude_compra", "sem_referencia")
+    rotulo = CLASSIFICACAO_SAUDE_COMPRA_LABELS.get(classificacao, classificacao)
+    percentual = financeiro.get("percentual_faturamento_comprometido")
+    horizonte = financeiro.get("horizonte_projecao_dias", 30)
+
+    linhas = [
+        "## Saúde Financeira da Compra",
+        "",
+        f"- Faturamento do período analisado ({financeiro.get('dias_periodo_analisado', 0)} dias): "
+        f"**{_formatar_moeda(financeiro.get('faturamento_total_periodo'))}**",
+        f"- Faturamento projetado para os próximos {horizonte} dias (no ritmo atual de vendas): "
+        f"**{_formatar_moeda(financeiro.get('faturamento_projetado_horizonte'))}**",
+        f"- Custo total das compras sugeridas: **{_formatar_moeda(financeiro.get('custo_total_compras_sugeridas'))}**",
+        f"- Saldo projetado após as compras: **{_formatar_moeda(financeiro.get('saldo_projetado_apos_compras'))}**",
+    ]
+
+    if percentual is not None:
+        linhas.append(
+            f"- As compras sugeridas comprometem **{percentual:.1f}%** do faturamento projetado "
+            f"— classificação: **{rotulo}**."
+        )
+    else:
+        linhas.append(
+            "- Não há vendas suficientes no período para projetar faturamento e comparar com o "
+            f"custo da compra — classificação: **{rotulo}**."
+        )
+
+    if classificacao == "critico":
+        linhas.append(
+            "  - **Atenção**: o custo das compras sugeridas ultrapassa o faturamento projetado. "
+            "Isso costuma acontecer quando vários SKUs estão críticos ao mesmo tempo, ou o "
+            "faturamento do período é baixo. Considere priorizar primeiro os itens \"Crítico\" "
+            "da tabela abaixo, negociar prazo de pagamento com fornecedores, ou revisar se todas "
+            "as quantidades sugeridas realmente precisam ser compradas de uma vez."
+        )
+
+    linhas.append("")
+    return linhas
+
+
 def _construir_doc_compras(payload: dict) -> str:
     skus = payload["skus"]
     criticos = [s for s in skus if s["urgencia"] == "Crítico"]
@@ -442,9 +519,14 @@ def _construir_doc_compras(payload: dict) -> str:
         f"- SKUs em risco crítico de ruptura: **{len(criticos)}**",
         f"- Custo total estimado das compras sugeridas: **{_formatar_moeda(custo_total)}**",
         "",
-        "## Compras Sugeridas",
-        "",
     ]
+    linhas.extend(_secao_saude_financeira(payload.get("financeiro", {})))
+    linhas.extend(
+        [
+            "## Compras Sugeridas",
+            "",
+        ]
+    )
     if a_comprar:
         linhas.append(
             "| SKU | Produto | Quantidade Sugerida | Fornecedor Recomendado | Custo Estimado | Urgência | Justificativa |"
@@ -488,10 +570,20 @@ def _resumo_curto(payload: dict) -> str:
     skus = payload["skus"]
     n_criticos = sum(1 for s in skus if s["urgencia"] == "Crítico")
     n_excesso = sum(1 for s in skus if s["urgencia"] == "Excesso")
-    return (
+    frase = (
         f"De {payload['total_skus_analisados']} SKUs, {n_criticos} estão em risco crítico de ruptura "
         f"e {n_excesso} têm excesso de estoque parado."
     )
+
+    financeiro = payload.get("financeiro") or {}
+    percentual = financeiro.get("percentual_faturamento_comprometido")
+    if percentual is not None:
+        rotulo = CLASSIFICACAO_SAUDE_COMPRA_LABELS.get(financeiro.get("classificacao_saude_compra"), "")
+        frase += (
+            f" As compras sugeridas comprometem {percentual:.1f}% do faturamento projetado "
+            f"({rotulo})."
+        )
+    return frase
 
 
 PALAVRAS_GATILHO_ANALISE = (

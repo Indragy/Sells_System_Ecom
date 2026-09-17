@@ -24,6 +24,7 @@ from analysis import (  # noqa: E402
     analisar_skus,
     calcular_cobertura,
     calcular_data_ruptura,
+    calcular_indicadores_financeiros,
     calcular_ponto_pedido,
     calcular_quantidade_sugerida,
     calcular_velocidade_vendas,
@@ -255,3 +256,78 @@ def test_sku_com_estoque_excedente_end_to_end_e_classificado_sem_acao():
     assert linha["cobertura_dias"] > 60
     assert linha["quantidade_sugerida"] == 0
     assert linha["urgencia"] == "Excesso"
+
+
+# ---------------------------------------------------------------------------
+# 5. Indicadores financeiros (faturamento x custo das compras sugeridas)
+# ---------------------------------------------------------------------------
+def test_compra_dentro_da_margem_saudavel_e_classificada_como_saudavel():
+    vendas = _vendas_df(
+        [
+            {"data": "2026-08-01", "sku": "SKU_A", "canal": "Mercado Livre", "quantidade": 10, "preco_unitario": 100.0},
+            {"data": "2026-08-30", "sku": "SKU_A", "canal": "Mercado Livre", "quantidade": 10, "preco_unitario": 100.0},
+        ]
+    )
+    resumo = pd.DataFrame({"quantidade_sugerida": [50], "custo_estimado_compra": [1000.0]})
+
+    financeiro = calcular_indicadores_financeiros(vendas, resumo)
+
+    assert financeiro["faturamento_total_periodo"] == pytest.approx(2000.0)
+    assert financeiro["custo_total_compras_sugeridas"] == pytest.approx(1000.0)
+    assert financeiro["classificacao_saude_compra"] == "saudavel"
+    assert financeiro["saldo_projetado_apos_compras"] > 0
+
+
+def test_compra_mais_cara_que_faturamento_projetado_e_classificada_como_critica():
+    vendas = _vendas_df(
+        [
+            {"data": "2026-08-01", "sku": "SKU_A", "canal": "Mercado Livre", "quantidade": 1, "preco_unitario": 10.0},
+            {"data": "2026-08-30", "sku": "SKU_A", "canal": "Mercado Livre", "quantidade": 1, "preco_unitario": 10.0},
+        ]
+    )
+    resumo = pd.DataFrame({"quantidade_sugerida": [100], "custo_estimado_compra": [50_000.0]})
+
+    financeiro = calcular_indicadores_financeiros(vendas, resumo)
+
+    assert financeiro["classificacao_saude_compra"] == "critico"
+    assert financeiro["percentual_faturamento_comprometido"] > 100
+    assert financeiro["saldo_projetado_apos_compras"] < 0
+
+
+def test_sem_vendas_no_periodo_fica_sem_referencia_em_vez_de_dividir_por_zero():
+    vendas_vazias = pd.DataFrame({"data": pd.to_datetime([]), "sku": [], "canal": [], "quantidade": [], "preco_unitario": []})
+    resumo = pd.DataFrame({"quantidade_sugerida": [10], "custo_estimado_compra": [100.0]})
+
+    financeiro = calcular_indicadores_financeiros(vendas_vazias, resumo)
+
+    assert financeiro["faturamento_total_periodo"] == 0.0
+    assert financeiro["percentual_faturamento_comprometido"] is None
+    assert financeiro["classificacao_saude_compra"] == "sem_referencia"
+
+
+def test_analisar_skus_inclui_indicadores_financeiros_no_resultado():
+    vendas = _vendas_df(
+        [
+            {"data": "2026-09-10", "sku": "SKU_A", "canal": "Mercado Livre", "quantidade": 5, "preco_unitario": 50.0},
+        ]
+    )
+    estoque = _estoque_df(
+        [{"sku": "SKU_A", "produto": "Produto A", "estoque_atual": 0, "estoque_minimo": 5, "deposito": "Central"}]
+    )
+    fornecedores = _fornecedores_df(
+        [
+            {
+                "sku": "SKU_A",
+                "fornecedor": "Fornecedor Único",
+                "lead_time_dias": 10,
+                "quantidade_minima_pedido": 20,
+                "custo_unitario": 15.0,
+                "ativo": True,
+            }
+        ]
+    )
+
+    resultado = analisar_skus(vendas, estoque, fornecedores, hoje=HOJE)
+
+    assert "faturamento_total_periodo" in resultado.financeiro
+    assert "classificacao_saude_compra" in resultado.financeiro

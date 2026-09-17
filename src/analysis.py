@@ -163,6 +163,65 @@ def calcular_preco_venda_medio(vendas: pd.DataFrame, sku: str) -> float | None:
     return receita / vendas_sku["quantidade"].sum()
 
 
+def calcular_indicadores_financeiros(
+    vendas: pd.DataFrame,
+    resumo: pd.DataFrame,
+    horizonte_dias: int = HORIZONTE_COBERTURA_ALVO_DIAS,
+) -> dict:
+    """Compara o faturamento da empresa com o custo total das compras sugeridas,
+    para que uma sugestão de compra nunca apareça sem contexto financeiro.
+
+    O faturamento total do período em `vendas.csv` não é comparável direto com
+    o custo de uma compra pensada para cobrir `horizonte_dias` (normalmente 30)
+    — por isso a comparação correta é contra o faturamento MÉDIO DIÁRIO do
+    período projetado para esse mesmo horizonte (regra de três simples, não
+    uma estimativa "inventada": é o mesmo tipo de extrapolação de ritmo atual
+    já usado em `velocidade_referencia`). Isso é sempre rotulado como projeção,
+    nunca apresentado como se fosse um valor já realizado.
+    """
+    if vendas.empty:
+        dias_periodo = 0
+        faturamento_total_periodo = 0.0
+    else:
+        faturamento_total_periodo = float((vendas["quantidade"] * vendas["preco_unitario"]).sum())
+        dias_periodo = int((vendas["data"].max() - vendas["data"].min()).days) + 1
+
+    faturamento_diario_medio = faturamento_total_periodo / dias_periodo if dias_periodo > 0 else 0.0
+    faturamento_projetado_horizonte = faturamento_diario_medio * horizonte_dias
+
+    custo_total_compras_sugeridas = float(
+        resumo.loc[resumo["quantidade_sugerida"] > 0, "custo_estimado_compra"].sum()
+    )
+
+    saldo_projetado_apos_compras = faturamento_projetado_horizonte - custo_total_compras_sugeridas
+
+    if faturamento_projetado_horizonte > 0:
+        percentual_faturamento_comprometido = custo_total_compras_sugeridas / faturamento_projetado_horizonte * 100
+    else:
+        percentual_faturamento_comprometido = None
+
+    if percentual_faturamento_comprometido is None:
+        classificacao_saude_compra = "sem_referencia"
+    elif percentual_faturamento_comprometido <= 50:
+        classificacao_saude_compra = "saudavel"
+    elif percentual_faturamento_comprometido <= 100:
+        classificacao_saude_compra = "atencao"
+    else:
+        classificacao_saude_compra = "critico"
+
+    return {
+        "dias_periodo_analisado": dias_periodo,
+        "faturamento_total_periodo": faturamento_total_periodo,
+        "faturamento_diario_medio": faturamento_diario_medio,
+        "horizonte_projecao_dias": horizonte_dias,
+        "faturamento_projetado_horizonte": faturamento_projetado_horizonte,
+        "custo_total_compras_sugeridas": custo_total_compras_sugeridas,
+        "saldo_projetado_apos_compras": saldo_projetado_apos_compras,
+        "percentual_faturamento_comprometido": percentual_faturamento_comprometido,
+        "classificacao_saude_compra": classificacao_saude_compra,
+    }
+
+
 def comparar_fornecedores(fornecedores_sku: pd.DataFrame, preco_venda_medio: float | None) -> pd.DataFrame:
     """Tabela comparativa de margem por fornecedor de um SKU. Só é relevante quando
     o SKU tem mais de um fornecedor cadastrado (permite decidir qual usar)."""
@@ -180,11 +239,13 @@ def comparar_fornecedores(fornecedores_sku: pd.DataFrame, preco_venda_medio: flo
 
 @dataclass
 class ResultadoAnalise:
-    """Resultado completo da análise: uma linha resumo por SKU e, para os SKUs com
-    mais de um fornecedor, a tabela comparativa de margem."""
+    """Resultado completo da análise: uma linha resumo por SKU, a tabela
+    comparativa de margem para SKUs com mais de um fornecedor, e os
+    indicadores financeiros (faturamento x custo das compras sugeridas)."""
 
     resumo: pd.DataFrame
     comparativo_fornecedores: dict[str, pd.DataFrame] = field(default_factory=dict)
+    financeiro: dict = field(default_factory=dict)
 
 
 def analisar_skus(
@@ -289,4 +350,6 @@ def analisar_skus(
         columns="_ordem_urgencia"
     ).reset_index(drop=True)
 
-    return ResultadoAnalise(resumo=resumo, comparativo_fornecedores=comparativos)
+    financeiro = calcular_indicadores_financeiros(vendas, resumo)
+
+    return ResultadoAnalise(resumo=resumo, comparativo_fornecedores=comparativos, financeiro=financeiro)

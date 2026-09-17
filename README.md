@@ -145,6 +145,13 @@ deploy no [Vercel](https://vercel.com). Fluxo de uso:
    - `analise_estoque.md` — estoque atual, cobertura em dias, ruptura estimada.
    - `plano_de_compras.md` — SKU, produto, quantidade sugerida, fornecedor
      recomendado, custo estimado, urgência, justificativa e pontos críticos.
+     Também traz uma seção de **Saúde Financeira da Compra**: faturamento do
+     período, faturamento projetado para o horizonte de compra (30 dias, no
+     ritmo atual de vendas), custo total das compras sugeridas, saldo
+     projetado e uma classificação (Saudável/Atenção/Crítico) — para que uma
+     sugestão de compra nunca apareça sem contexto de quanto a empresa
+     fatura. Tudo calculado em `analysis.calcular_indicadores_financeiros`,
+     nunca pela IA.
 3. Depois disso, você pode continuar a conversa (ex.: "por que o SKU008 está
    crítico?") — o agente responde usando os mesmos números já calculados,
    sem recalcular nada e sem inventar dados.

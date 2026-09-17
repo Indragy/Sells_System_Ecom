@@ -387,9 +387,17 @@
     return 'R$ ' + Number(valor || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 
+  const CORES_SAUDE_COMPRA = {
+    saudavel: { bg: '#e3f5e6', fg: '#1e7d33', rotulo: 'Saudável' },
+    atencao: { bg: '#fef3c7', fg: '#92610a', rotulo: 'Atenção' },
+    critico: { bg: '#fde2e1', fg: '#a3251d', rotulo: 'Crítico' },
+    sem_referencia: { bg: '#ececec', fg: '#5a5a5a', rotulo: 'Sem Referência' },
+  };
+
   // Resumo em cards no topo do documento, calculado a partir dos mesmos
-  // números já computados em Python (o payload da análise) — não é um
-  // resumo à parte que possa divergir das tabelas abaixo.
+  // números já computados em Python (o payload da análise, incluindo
+  // `financeiro`) — não é um resumo à parte que possa divergir das tabelas
+  // abaixo ou do faturamento/custo real.
   function construirResumoCards(payload) {
     if (!payload || !Array.isArray(payload.skus)) return '';
     const skus = payload.skus;
@@ -397,6 +405,8 @@
     const custoTotal = skus
       .filter(s => (s.quantidade_sugerida || 0) > 0)
       .reduce((soma, s) => soma + (s.custo_estimado_compra || 0), 0);
+    const financeiro = payload.financeiro || {};
+    const saude = CORES_SAUDE_COMPRA[financeiro.classificacao_saude_compra] || CORES_SAUDE_COMPRA.sem_referencia;
 
     const cartoes = [
       { rotulo: 'SKUs analisados', valor: payload.total_skus_analisados ?? skus.length, cor: '#24211d' },
@@ -405,6 +415,14 @@
       { rotulo: 'Excesso de estoque', valor: contar('Excesso'), cor: CORES_URGENCIA['Excesso'].fg },
       { rotulo: 'Custo de compra sugerido', valor: formatarMoeda(custoTotal), cor: '#24211d' },
     ];
+
+    if (financeiro && financeiro.faturamento_projetado_horizonte !== undefined) {
+      cartoes.push(
+        { rotulo: `Faturamento projetado (${financeiro.horizonte_projecao_dias || 30}d)`, valor: formatarMoeda(financeiro.faturamento_projetado_horizonte), cor: '#24211d' },
+        { rotulo: 'Saldo projetado após compras', valor: formatarMoeda(financeiro.saldo_projetado_apos_compras), cor: (financeiro.saldo_projetado_apos_compras || 0) < 0 ? CORES_SAUDE_COMPRA.critico.fg : CORES_SAUDE_COMPRA.saudavel.fg },
+        { rotulo: 'Saúde da compra', valor: saude.rotulo, cor: saude.fg },
+      );
+    }
 
     const itens = cartoes.map(c => `
       <div style="flex:1;min-width:140px;background:#faf9f6;border:1px solid #e7e3db;border-radius:10px;padding:12px 14px;">
