@@ -1,0 +1,20 @@
+sku,fornecedor,lead_time_dias,quantidade_minima_pedido,custo_unitario,ativo
+SKU001,Fornecedor Alfa Eletrônicos,20,100,55.0,True
+SKU002,Fornecedor Beta Imports,15,50,62.0,True
+SKU003,Fornecedor Gama Acessórios,7,200,8.5,True
+SKU004,Fornecedor Gama Acessórios,7,300,6.9,True
+SKU004,Fornecedor Delta Cabos & Cia,25,500,5.2,True
+SKU005,Fornecedor Épsilon Wearables,30,30,130.0,True
+SKU006,Fornecedor Beta Imports,15,80,27.0,True
+SKU007,Fornecedor Zeta Periféricos,20,40,120.0,True
+SKU008,Fornecedor Alfa Eletrônicos,20,60,78.0,True
+SKU009,Fornecedor Gama Acessórios,7,150,15.9,True
+SKU010,Fornecedor Gama Acessórios,7,300,5.5,True
+SKU011,Fornecedor Delta Cabos & Cia,25,150,18.0,True
+SKU012,Fornecedor Delta Cabos & Cia,25,200,9.9,True
+SKU013,Fornecedor Épsilon Wearables,30,40,28.0,True
+SKU014,Fornecedor Beta Imports,15,100,9.5,True
+SKU015,Fornecedor Zeta Periféricos,20,60,14.0,True
+SKU016,Fornecedor Beta Imports,15,40,35.0,True
+SKU017,Fornecedor Gama Acessórios,7,100,7.0,True
+SKU018,Fornecedor Épsilon Wearables,30,50,25.0,True
