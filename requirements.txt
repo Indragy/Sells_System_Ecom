@@ -7,4 +7,5 @@ pytest>=8.0
 # Só necessários para rodar/testar a API web localmente (não usados pela CLI).
 # O deploy no Vercel usa api/requirements.txt, mais enxuto.
 fastapi>=0.110
+python-multipart>=0.0.9
 uvicorn>=0.29

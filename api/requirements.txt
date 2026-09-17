@@ -1,4 +1,5 @@
 fastapi>=0.110
+python-multipart>=0.0.9
 pandas>=2.2
 numpy>=1.26
 anthropic>=0.34

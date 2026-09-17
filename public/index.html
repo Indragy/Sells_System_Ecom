@@ -3,142 +3,437 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Agente de Compras — Relatório</title>
+<title>Agente de Compras</title>
 <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 <style>
   :root {
-    --bg: #f7f7f8;
-    --card: #ffffff;
-    --text: #1a1a1a;
-    --muted: #6b7280;
-    --border: #e5e7eb;
-    --accent: #b45309;
+    --bg: #f5f4f1;
+    --panel: #ffffff;
+    --panel-2: #faf9f6;
+    --text: #24211d;
+    --muted: #7a756c;
+    --border: #e7e3db;
+    --accent: #c2621f;
+    --accent-weak: rgba(194,98,31,0.12);
+    --user-bubble: #eee7da;
+    --danger: #b3261e;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #15161a;
-      --card: #1e1f24;
-      --text: #f2f2f3;
-      --muted: #9ca3af;
-      --border: #2e2f36;
-      --accent: #f59e0b;
+      --bg: #171614;
+      --panel: #211f1c;
+      --panel-2: #262420;
+      --text: #ece8e1;
+      --muted: #a39d92;
+      --border: #37342d;
+      --accent: #e08a4c;
+      --accent-weak: rgba(224,138,76,0.16);
+      --user-bubble: #322e27;
+      --danger: #ff6b60;
     }
   }
   * { box-sizing: border-box; }
-  body {
+  html, body {
+    height: 100%;
     margin: 0;
     background: var(--bg);
     color: var(--text);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    padding: 16px;
   }
-  .page { max-width: 860px; margin: 0 auto; }
-  header { margin: 24px 0; }
-  h1 { font-size: 1.5rem; margin: 0 0 4px; }
-  .subtitle { color: var(--muted); font-size: 0.95rem; }
-  .card {
-    background: var(--card);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 20px 24px;
-    margin-bottom: 16px;
+  body { display: flex; flex-direction: column; }
+
+  header {
+    border-bottom: 1px solid var(--border);
+    padding: 14px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-shrink: 0;
   }
-  button {
-    background: var(--accent);
-    color: #fff;
-    border: none;
-    border-radius: 8px;
-    padding: 10px 18px;
-    font-size: 0.95rem;
-    cursor: pointer;
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-icon {
+    width: 34px; height: 34px; border-radius: 9px;
+    background: var(--accent); color: #fff;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 700; font-size: 1rem; flex-shrink: 0;
   }
-  button:disabled { opacity: 0.6; cursor: default; }
-  .meta { display: flex; gap: 10px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+  .brand-text h1 { font-size: 1rem; margin: 0; line-height: 1.2; }
+  .brand-text .tag { font-size: 0.78rem; color: var(--muted); }
+  .header-right { display: flex; align-items: center; gap: 8px; }
   .badge {
-    display: inline-block;
-    font-size: 0.78rem;
-    padding: 3px 10px;
-    border-radius: 999px;
-    border: 1px solid var(--border);
-    color: var(--muted);
+    font-size: 0.74rem; padding: 3px 9px; border-radius: 999px;
+    border: 1px solid var(--border); color: var(--muted); white-space: nowrap;
   }
-  .badge.mock { background: rgba(107,114,128,0.12); }
-  .badge.anthropic { background: rgba(180,83,9,0.12); color: var(--accent); border-color: var(--accent); }
-  #erro { color: #dc2626; display: none; }
-  #relatorio table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 0.9rem; }
-  #relatorio th, #relatorio td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; }
-  #relatorio th { background: rgba(107,114,128,0.08); }
-  #relatorio h2 { margin-top: 28px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
-  #relatorio { display: none; line-height: 1.55; }
-  .placeholder { color: var(--muted); font-size: 0.9rem; }
+  .badge.anthropic { color: var(--accent); border-color: var(--accent); background: var(--accent-weak); }
+  .icon-btn {
+    width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--panel); color: var(--muted); cursor: pointer;
+    display: flex; align-items: center; justify-content: center; font-size: 0.95rem;
+  }
+  .icon-btn:hover { color: var(--text); }
+
+  #settings-panel {
+    display: none;
+    position: absolute; right: 16px; top: 58px;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    padding: 14px; width: 260px; box-shadow: 0 8px 24px rgba(0,0,0,0.15); z-index: 10;
+  }
+  #settings-panel label { font-size: 0.8rem; color: var(--muted); display: block; margin-bottom: 6px; }
+  #settings-panel input {
+    width: 100%; padding: 7px 9px; border-radius: 7px; border: 1px solid var(--border);
+    background: var(--panel-2); color: var(--text); font-size: 0.85rem;
+  }
+  #settings-panel button {
+    margin-top: 10px; width: 100%; padding: 7px; border-radius: 7px; border: none;
+    background: var(--accent); color: #fff; cursor: pointer; font-size: 0.85rem;
+  }
+
+  main {
+    flex: 1; overflow-y: auto;
+    display: flex; justify-content: center;
+  }
+  #thread {
+    width: 100%; max-width: 760px; padding: 20px 16px 12px;
+    display: flex; flex-direction: column; gap: 18px;
+  }
+
+  .welcome {
+    border: 1px solid var(--border); background: var(--panel); border-radius: 14px;
+    padding: 20px; color: var(--muted); font-size: 0.92rem; line-height: 1.6;
+  }
+  .welcome strong { color: var(--text); }
+  .welcome ul { margin: 10px 0 0; padding-left: 20px; }
+
+  .msg { display: flex; gap: 10px; max-width: 100%; }
+  .msg.user { justify-content: flex-end; }
+  .msg .avatar {
+    width: 26px; height: 26px; border-radius: 7px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 0.7rem; font-weight: 700; color: #fff; background: var(--accent);
+    margin-top: 2px;
+  }
+  .msg.user .avatar { background: var(--muted); order: 2; }
+  .bubble {
+    border-radius: 14px; padding: 12px 15px; font-size: 0.92rem; line-height: 1.55;
+    max-width: 640px;
+  }
+  .msg.assistant .bubble { background: var(--panel); border: 1px solid var(--border); }
+  .msg.user .bubble { background: var(--user-bubble); }
+  .bubble p { margin: 0 0 8px; }
+  .bubble p:last-child { margin-bottom: 0; }
+  .bubble table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 0.85rem; }
+  .bubble th, .bubble td { border: 1px solid var(--border); padding: 5px 8px; text-align: left; }
+  .bubble th { background: var(--panel-2); }
+  .bubble code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-size: 0.85em; }
+
+  .attachments-preview {
+    display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px;
+  }
+  .file-chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 0.76rem; padding: 4px 8px; border-radius: 999px;
+    background: var(--panel-2); border: 1px solid var(--border); color: var(--muted);
+  }
+
+  .documents { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+  .doc-card {
+    display: flex; align-items: center; justify-content: space-between;
+    border: 1px solid var(--border); background: var(--panel-2);
+    border-radius: 10px; padding: 8px 12px; font-size: 0.85rem;
+  }
+  .doc-card .doc-name { display: flex; align-items: center; gap: 8px; }
+  .doc-card .doc-icon {
+    width: 22px; height: 22px; border-radius: 6px; background: var(--accent-weak);
+    color: var(--accent); display: flex; align-items: center; justify-content: center;
+    font-size: 0.7rem; font-weight: 700;
+  }
+  .doc-card button {
+    border: 1px solid var(--border); background: var(--panel); color: var(--text);
+    border-radius: 7px; padding: 4px 10px; font-size: 0.78rem; cursor: pointer;
+  }
+  .doc-card button:hover { border-color: var(--accent); color: var(--accent); }
+
+  .typing { display: flex; gap: 4px; padding: 4px 0; }
+  .typing span {
+    width: 6px; height: 6px; border-radius: 50%; background: var(--muted);
+    animation: bounce 1.2s infinite ease-in-out;
+  }
+  .typing span:nth-child(2) { animation-delay: 0.15s; }
+  .typing span:nth-child(3) { animation-delay: 0.3s; }
+  @keyframes bounce { 0%, 80%, 100% { opacity: 0.3; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+
+  #error-banner {
+    display: none; max-width: 760px; margin: 0 auto; color: var(--danger);
+    font-size: 0.85rem; padding: 0 16px 8px;
+  }
+
+  footer {
+    border-top: 1px solid var(--border);
+    display: flex; justify-content: center; padding: 14px 16px 18px;
+    flex-shrink: 0; background: var(--bg);
+  }
+  #composer {
+    width: 100%; max-width: 760px;
+    border: 1px solid var(--border); background: var(--panel);
+    border-radius: 16px; padding: 8px 8px 8px 14px;
+  }
+  #pending-files { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0 8px; }
+  .pending-chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 0.78rem; padding: 4px 6px 4px 10px; border-radius: 999px;
+    background: var(--accent-weak); color: var(--accent); border: 1px solid var(--border);
+  }
+  .pending-chip button {
+    border: none; background: transparent; color: inherit; cursor: pointer;
+    font-size: 0.85rem; line-height: 1; padding: 0 2px;
+  }
+  #composer-row { display: flex; align-items: flex-end; gap: 8px; }
+  #composer textarea {
+    flex: 1; resize: none; border: none; outline: none; background: transparent;
+    color: var(--text); font-size: 0.92rem; font-family: inherit; line-height: 1.4;
+    max-height: 140px; padding: 6px 0;
+  }
+  #attach-btn, #send-btn {
+    width: 34px; height: 34px; border-radius: 10px; border: none; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  #attach-btn { background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); }
+  #send-btn { background: var(--accent); color: #fff; font-size: 1rem; }
+  #send-btn:disabled { opacity: 0.5; cursor: default; }
+  .hint { font-size: 0.72rem; color: var(--muted); text-align: center; margin-top: 8px; }
 </style>
 </head>
 <body>
-<div class="page">
-  <header>
-    <h1>Agente de Compras</h1>
-    <div class="subtitle">
-      Relatório de sugestões de compra por SKU. O sistema apenas recomenda —
-      nenhuma compra é feita automaticamente.
-    </div>
-  </header>
 
-  <div class="card">
-    <button id="btn-gerar">Gerar relatório</button>
-    <div class="meta">
-      <span id="badge-modo" class="badge" style="display:none;"></span>
-      <span id="badge-data" class="badge" style="display:none;"></span>
+<header>
+  <div class="brand">
+    <div class="brand-icon">AC</div>
+    <div class="brand-text">
+      <h1>Agente de Compras</h1>
+      <div class="tag">Especialista em vendas, estoque e fornecedores de e-commerce</div>
     </div>
-    <p id="erro"></p>
-    <p class="placeholder" id="placeholder">
-      Clique em "Gerar relatório" para rodar o pipeline (ingestão → análise → redação) sobre os
-      dados fictícios de vendas, estoque e fornecedores.
-    </p>
   </div>
+  <div class="header-right">
+    <span id="badge-modo" class="badge">verificando…</span>
+    <button class="icon-btn" id="settings-btn" title="Configurações" type="button">⚙</button>
+  </div>
+  <div id="settings-panel">
+    <label for="access-code-input">Código de acesso (se exigido)</label>
+    <input id="access-code-input" type="password" autocomplete="off" placeholder="Deixe em branco se não houver" />
+    <button id="save-access-code" type="button">Salvar</button>
+  </div>
+</header>
 
-  <div class="card" id="relatorio"></div>
-</div>
+<main><div id="thread">
+  <div class="welcome">
+    <strong>Como usar:</strong> anexe as 3 planilhas (<code>vendas.csv</code>, <code>estoque.csv</code>,
+    <code>fornecedores.csv</code>) e peça a análise — por exemplo, "analise as planilhas e sugira as
+    melhores opções de compra".
+    <ul>
+      <li>Os cálculos (velocidade de venda, cobertura, ponto de pedido, quantidade sugerida, margem) são
+      sempre feitos em código Python — a IA só prioriza, explica e redige.</li>
+      <li>Este sistema nunca compra sozinho: só recomenda. A decisão final é sempre sua.</li>
+      <li>Depois da análise, você recebe 3 documentos em markdown: vendas, estoque e plano de compras.</li>
+    </ul>
+  </div>
+</div></main>
+
+<p id="error-banner"></p>
+
+<footer>
+  <div id="composer">
+    <div id="pending-files"></div>
+    <div id="composer-row">
+      <button id="attach-btn" type="button" title="Anexar planilhas (.csv)">📎</button>
+      <input id="file-input" type="file" accept=".csv" multiple hidden />
+      <textarea id="msg-input" rows="1" placeholder="Peça a análise ou converse sobre os dados…"></textarea>
+      <button id="send-btn" type="button" title="Enviar">➤</button>
+    </div>
+  </div>
+</footer>
+<p class="hint">Este agente apenas recomenda compras — nenhum pedido é feito automaticamente.</p>
 
 <script>
-  const btn = document.getElementById('btn-gerar');
-  const erroEl = document.getElementById('erro');
-  const relatorioEl = document.getElementById('relatorio');
-  const placeholderEl = document.getElementById('placeholder');
+  const thread = document.getElementById('thread');
+  const msgInput = document.getElementById('msg-input');
+  const sendBtn = document.getElementById('send-btn');
+  const attachBtn = document.getElementById('attach-btn');
+  const fileInput = document.getElementById('file-input');
+  const pendingFilesEl = document.getElementById('pending-files');
+  const errorBanner = document.getElementById('error-banner');
   const badgeModo = document.getElementById('badge-modo');
-  const badgeData = document.getElementById('badge-data');
+  const settingsBtn = document.getElementById('settings-btn');
+  const settingsPanel = document.getElementById('settings-panel');
+  const accessCodeInput = document.getElementById('access-code-input');
 
-  btn.addEventListener('click', async () => {
-    btn.disabled = true;
-    btn.textContent = 'Gerando...';
-    erroEl.style.display = 'none';
-    badgeModo.style.display = 'none';
-    badgeData.style.display = 'none';
+  let pendingFiles = [];
+  let history = [];
+  let analysisContext = null;
+
+  function getAccessCode() {
+    try { return sessionStorage.getItem('accessCode') || ''; } catch { return ''; }
+  }
+  try { accessCodeInput.value = getAccessCode(); } catch {}
+
+  settingsBtn.addEventListener('click', () => {
+    settingsPanel.style.display = settingsPanel.style.display === 'block' ? 'none' : 'block';
+  });
+  document.getElementById('save-access-code').addEventListener('click', () => {
+    try { sessionStorage.setItem('accessCode', accessCodeInput.value || ''); } catch {}
+    settingsPanel.style.display = 'none';
+  });
+
+  attachBtn.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', () => {
+    for (const f of fileInput.files) {
+      if (pendingFiles.length >= 3) break;
+      if (!pendingFiles.some(existing => existing.name === f.name)) pendingFiles.push(f);
+    }
+    fileInput.value = '';
+    renderPendingFiles();
+  });
+
+  function renderPendingFiles() {
+    pendingFilesEl.innerHTML = '';
+    pendingFiles.forEach((f, i) => {
+      const chip = document.createElement('span');
+      chip.className = 'pending-chip';
+      chip.innerHTML = `${escapeHtml(f.name)} <button type="button" aria-label="remover">×</button>`;
+      chip.querySelector('button').addEventListener('click', () => {
+        pendingFiles.splice(i, 1);
+        renderPendingFiles();
+      });
+      pendingFilesEl.appendChild(chip);
+    });
+  }
+
+  function escapeHtml(s) {
+    return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  function addMessage(role, html, opts = {}) {
+    const row = document.createElement('div');
+    row.className = 'msg ' + role;
+    const avatar = document.createElement('div');
+    avatar.className = 'avatar';
+    avatar.textContent = role === 'user' ? 'Você'.slice(0,2) : 'AC';
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+    bubble.innerHTML = html;
+    row.appendChild(avatar);
+    row.appendChild(bubble);
+    thread.appendChild(row);
+    thread.scrollTop = thread.scrollHeight;
+    return bubble;
+  }
+
+  function renderDocuments(bubble, documents) {
+    if (!documents || !documents.length) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'documents';
+    documents.forEach(doc => {
+      const card = document.createElement('div');
+      card.className = 'doc-card';
+      card.innerHTML = `<span class="doc-name"><span class="doc-icon">MD</span>${escapeHtml(doc.name)}</span>`;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = 'Baixar';
+      btn.addEventListener('click', () => downloadFile(doc.name, doc.content));
+      card.appendChild(btn);
+      wrap.appendChild(card);
+    });
+    bubble.appendChild(wrap);
+  }
+
+  function downloadFile(name, content) {
+    const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function setModeBadge(modo) {
+    badgeModo.textContent = modo === 'anthropic' ? 'IA Anthropic ativa' : 'Modo mock (sem API)';
+    badgeModo.className = 'badge' + (modo === 'anthropic' ? ' anthropic' : '');
+  }
+
+  async function checkHealthAndMode() {
+    try {
+      await fetch('/api/health');
+      badgeModo.textContent = 'Pronto para começar';
+    } catch {
+      badgeModo.textContent = 'Offline';
+    }
+  }
+  checkHealthAndMode();
+
+  async function sendMessage() {
+    const text = msgInput.value.trim();
+    if (!text && pendingFiles.length === 0) return;
+
+    errorBanner.style.display = 'none';
+
+    const filesForRequest = pendingFiles.slice();
+    const chipsHtml = filesForRequest.length
+      ? `<div class="attachments-preview">${filesForRequest.map(f => `<span class="file-chip">📎 ${escapeHtml(f.name)}</span>`).join('')}</div>`
+      : '';
+    addMessage('user', `<p>${escapeHtml(text || '(planilhas anexadas)')}</p>${chipsHtml}`);
+
+    msgInput.value = '';
+    pendingFiles = [];
+    renderPendingFiles();
+    sendBtn.disabled = true;
+
+    const typingBubble = addMessage('assistant', '<div class="typing"><span></span><span></span><span></span></div>');
+
+    const form = new FormData();
+    form.append('message', text);
+    form.append('history', JSON.stringify(history));
+    form.append('analysis_context', analysisContext ? JSON.stringify(analysisContext) : 'null');
+    filesForRequest.forEach(f => form.append('files', f, f.name));
+
+    const headers = {};
+    const codigo = getAccessCode();
+    if (codigo) headers['X-Access-Code'] = codigo;
 
     try {
-      const resp = await fetch('/api/report');
-      const dados = await resp.json();
+      const resp = await fetch('/api/chat', { method: 'POST', headers, body: form });
+      const data = await resp.json();
 
       if (!resp.ok) {
-        throw new Error(dados.erro || 'Erro desconhecido ao gerar o relatório.');
+        throw new Error(data.detail || data.erro || 'Erro ao conversar com o agente.');
       }
 
-      placeholderEl.style.display = 'none';
-      relatorioEl.style.display = 'block';
-      relatorioEl.innerHTML = marked.parse(dados.markdown);
+      typingBubble.innerHTML = marked.parse(data.reply || '');
+      renderDocuments(typingBubble, data.documents);
 
-      badgeModo.textContent = dados.modo === 'anthropic' ? 'Gerado via API Anthropic' : 'Modo mock (sem API)';
-      badgeModo.className = 'badge ' + (dados.modo === 'anthropic' ? 'anthropic' : 'mock');
-      badgeModo.style.display = 'inline-block';
-
-      badgeData.textContent = 'Referência: ' + dados.data_referencia;
-      badgeData.style.display = 'inline-block';
+      history.push({ role: 'user', content: text || 'Planilhas anexadas.' });
+      history.push({ role: 'assistant', content: data.reply || '' });
+      if (data.analysis_context) analysisContext = data.analysis_context;
+      if (data.modo) setModeBadge(data.modo);
+      thread.scrollTop = thread.scrollHeight;
     } catch (err) {
-      erroEl.textContent = err.message;
-      erroEl.style.display = 'block';
+      typingBubble.parentElement.remove();
+      errorBanner.textContent = err.message;
+      errorBanner.style.display = 'block';
     } finally {
-      btn.disabled = false;
-      btn.textContent = 'Gerar relatório';
+      sendBtn.disabled = false;
     }
+  }
+
+  sendBtn.addEventListener('click', sendMessage);
+  msgInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage();
+    }
+  });
+  msgInput.addEventListener('input', () => {
+    msgInput.style.height = 'auto';
+    msgInput.style.height = Math.min(msgInput.scrollHeight, 140) + 'px';
   });
 </script>
 </body>

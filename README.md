@@ -22,10 +22,14 @@ enviado ao modelo deixa isso explícito e proíbe recalcular qualquer número.
 /src
   ingest.py     lê e valida as 3 planilhas (colunas obrigatórias e tipos)
   analysis.py   calcula velocidade, cobertura, ponto de pedido, qtd sugerida, margem
-  ai_report.py  monta o payload JSON e chama a API da Anthropic (ou gera mock)
-  main.py       CLI que roda o pipeline completo
+  ai_report.py  monta o payload JSON, o prompt de chat e chama a API da
+                Anthropic (ou gera mock); também monta os 3 documentos
+                markdown separados usados pelo chat
+  main.py       CLI que roda o pipeline completo (relatório único)
+/api/index.py   API FastAPI: serve o chat web e os endpoints /api/chat e /api/report
+/public/index.html Interface de chat (estilo Claude) servida pela API
 /tests          testes pytest para analysis.py
-/output         relatórios gerados (relatorio_compras_<data>.md)
+/output         relatórios gerados pela CLI (relatorio_compras_<data>.md)
 ```
 
 ## 1. Instalar dependências
@@ -111,51 +115,92 @@ Os testes cobrem os principais casos de `analysis.py`: SKU sem vendas
 recentes, SKU com estoque zerado, SKU com múltiplos fornecedores e SKU com
 estoque suficiente para os próximos 60 dias.
 
-## Visualizar via web (Vercel), sem terminal
+## Interface de chat (web), sem terminal
 
-Além da CLI, o projeto expõe o mesmo pipeline como uma API + página web,
-prontas para deploy no [Vercel](https://vercel.com):
+O projeto expõe o mesmo pipeline como um chat estilo Claude, pronto para
+deploy no [Vercel](https://vercel.com). Fluxo de uso:
 
-```
-/api/index.py     API FastAPI (endpoint GET /api/report) que roda o mesmo
-                   pipeline de src/main.py e devolve o markdown gerado
-/public/index.html Página estática com um botão "Gerar relatório" que
-                    chama a API e renderiza o markdown na tela
-vercel.json         Configuração de build/rotas (função Python + estáticos)
-```
+1. Anexe as 3 planilhas (`vendas.csv`, `estoque.csv`, `fornecedores.csv` —
+   identificadas pelo nome do arquivo, em qualquer ordem) e peça a análise,
+   por exemplo: *"analise as planilhas e sugira as melhores opções de
+   compra"*.
+2. O agente responde no chat com um resumo curto e gera **3 documentos
+   markdown separados**, prontos para baixar:
+   - `analise_vendas.md` — velocidade de venda por SKU/canal, destaques.
+   - `analise_estoque.md` — estoque atual, cobertura em dias, ruptura estimada.
+   - `plano_de_compras.md` — SKU, produto, quantidade sugerida, fornecedor
+     recomendado, custo estimado, urgência, justificativa e pontos críticos.
+3. Depois disso, você pode continuar a conversa (ex.: "por que o SKU008 está
+   crítico?") — o agente responde usando os mesmos números já calculados,
+   sem recalcular nada e sem inventar dados.
 
-**Passo a passo para publicar:**
+O assistente tem conhecimento de domínio (vendas multicanal, gestão de
+estoque, procurement) fixado em `SYSTEM_PROMPT_CHAT` em `src/ai_report.py` —
+já preparado mesmo antes de haver uma loja real conectada.
+
+**Passo a passo para publicar no Vercel:**
 
 1. Faça login em [vercel.com](https://vercel.com) e clique em "Add New… →
    Project".
 2. Importe este repositório do GitHub (`Indragy/sells_system_ecom`).
 3. O Vercel detecta o `vercel.json` automaticamente — não é necessário
    configurar build command nem output directory.
-4. (Opcional) Em **Project Settings → Environment Variables**, adicione
-   `ANTHROPIC_API_KEY` para que o relatório seja redigido pela IA. Sem essa
-   variável, a API roda em modo mock (sem custo).
+4. Em **Project Settings → Environment Variables**, configure:
+   - `ANTHROPIC_API_KEY` (opcional) — sem ela, o chat roda em modo mock
+     (documentos gerados diretamente dos dados, sem custo de API, mas sem
+     conversa livre).
+   - `APP_ACCESS_CODE` (recomendado antes de tornar a URL pública) — veja
+     a seção de Segurança abaixo.
 5. Clique em **Deploy**. A cada novo push na branch conectada, o Vercel
    republica automaticamente.
-
-Depois de publicado, abra a URL do projeto e clique em "Gerar relatório" —
-o pipeline roda sob demanda (a cada clique), sem precisar de terminal.
 
 **Testar localmente antes do deploy:**
 
 ```bash
 pip install -r requirements.txt
 uvicorn api.index:app --reload
-# abra http://127.0.0.1:8000 — a própria API serve a página em "/" e
-# responde a API em "/api/report", exatamente como no Vercel.
+# abra http://127.0.0.1:8000 — a própria API serve o chat em "/" e o
+# endpoint em "/api/chat", exatamente como no Vercel.
 ```
 
-> Nota: como cada clique em "Gerar relatório" executa o pipeline por
-> completo, se `ANTHROPIC_API_KEY` estiver configurada na Vercel, cada
-> clique também gera uma chamada real (e paga) à API da Anthropic.
+> Nota: cada mensagem no chat pode disparar uma chamada real à API da
+> Anthropic quando `ANTHROPIC_API_KEY` estiver configurada — isso tem
+> custo. O `APP_ACCESS_CODE` (abaixo) evita que a URL pública seja usada
+> por qualquer pessoa que a encontre.
 
-## Estrutura do relatório gerado
+## Segurança
 
-O markdown final sempre tem estas seções:
+Pensado desde já para a futura integração com as lojas reais do Mercado
+Livre e Shopee (estoque e fornecedores de verdade):
+
+- **A `ANTHROPIC_API_KEY` nunca sai do servidor.** Ela é lida apenas de
+  variável de ambiente em `api/index.py`/`src/ai_report.py`; o navegador
+  nunca a recebe, e ela nunca é logada.
+- **Código de acesso opcional (`APP_ACCESS_CODE`).** Se definida, todo
+  `/api/chat` e `/api/report` exige o header `X-Access-Code` correspondente
+  (a interface de chat pede esse código uma vez, no ícone de engrenagem, e
+  guarda em `sessionStorage` — nunca em disco). Sem essa variável, o acesso
+  fica aberto (conveniente só em desenvolvimento local).
+- **Uploads validados antes de tocar em pandas:** extensão `.csv`
+  obrigatória, no máximo 3 arquivos, limite de 2MB por arquivo — tudo em
+  memória, nada é gravado em disco.
+- **Erros nunca vazam detalhes internos:** falhas inesperadas retornam uma
+  mensagem genérica ao cliente; apenas erros de validação de dados
+  (`SchemaError`) retornam uma explicação específica, pensada para o
+  usuário corrigir a planilha.
+- **Sem CORS liberado:** a API só responde ao próprio front-end (mesma
+  origem); não há `Access-Control-Allow-Origin: *`.
+- **Para a integração futura com Mercado Livre/Shopee:** quando os tokens
+  de OAuth dessas plataformas entrarem no projeto, sigam o mesmo padrão já
+  usado aqui — só em variáveis de ambiente, nunca hard-coded ou versionados
+  no git — e tratem qualquer dado vindo da API do marketplace como entrada
+  não confiável (valide antes de repassar para `analysis.py`, do mesmo jeito
+  que `ingest.py` já valida as planilhas hoje).
+
+## Estrutura do relatório da CLI
+
+O `python src/main.py` (linha de comando) continua gerando um único
+relatório em markdown, com estas seções:
 
 1. **Resumo Executivo** — visão geral do estado das compras.
 2. **Lista Priorizada de Compras** — tabela com SKU, produto, quantidade

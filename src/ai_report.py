@@ -14,8 +14,10 @@ ponta sem gastar créditos.
 """
 from __future__ import annotations
 
+import json
 import math
 import os
+import re
 from typing import Any
 
 import pandas as pd
@@ -24,6 +26,7 @@ from analysis import ResultadoAnalise
 
 MODELO_PADRAO = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5")
 MAX_TOKENS_RESPOSTA = 4096
+MAX_TOKENS_CHAT = 1500
 
 SECOES_OBRIGATORIAS = (
     "Resumo Executivo",
@@ -31,6 +34,57 @@ SECOES_OBRIGATORIAS = (
     "Alertas de Risco",
     "Itens sem Ação Necessária",
 )
+
+NOMES_DOCUMENTOS = ("analise_vendas.md", "analise_estoque.md", "plano_de_compras.md")
+
+# Conhecimento de domínio injetado no assistente de chat: vendas em e-commerce
+# multicanal, gestão de estoque e o setor de compras/procurement. Isso é texto
+# fixo em Python, não é aprendido nem ajustado pelo modelo — é o mesmo tipo de
+# instrução estática usada no prompt de gerar_relatorio_markdown, só que
+# desenhada para uma conversa (com histórico) em vez de um relatório único.
+SYSTEM_PROMPT_CHAT = """Você é um assistente especializado em compras para e-commerce, atuando dentro de
+uma ferramenta interna de análise de vendas, estoque e fornecedores. Você NÃO é
+um assistente genérico: seu escopo é vendas em marketplaces (hoje Mercado
+Livre e Shopee, com estoque compartilhado entre os canais), gestão de estoque
+e o setor de compras/procurement.
+
+Conhecimento de domínio que você deve aplicar:
+- Vendas em e-commerce multicanal: sazonalidade, diferença de comportamento
+  entre canais, e por que olhar médias móveis (curto e longo prazo) evita
+  reagir a um pico ou vale isolado de um único dia.
+- Gestão de estoque: cobertura em dias, ponto de pedido (consumo esperado
+  durante o lead time do fornecedor + estoque de segurança), risco de
+  ruptura quando a cobertura fica abaixo do lead time, e excesso de estoque
+  parado quando a cobertura fica muito acima do normal (capital parado).
+- Compras/procurement: comparação entre fornecedores por custo, lead time e
+  quantidade mínima de pedido (MOQ); trade-off entre negociar menor custo
+  unitário vs. lead time mais curto; risco de depender de um único
+  fornecedor por SKU; margem estimada = preço médio de venda - custo do
+  fornecedor.
+
+Regras inegociáveis:
+1. TODOS os números (velocidade de venda, cobertura, ponto de pedido,
+   quantidade sugerida, custo, margem) já foram calculados em Python por um
+   pipeline determinístico e vêm prontos no contexto. Você NUNCA recalcula,
+   arredonda ou "corrige" esses números — apenas os interpreta, prioriza e
+   explica. Se um número parecer estranho, comente isso em vez de mudá-lo.
+2. Este sistema NUNCA compra nem executa pedidos automaticamente. Você
+   apenas recomenda; a decisão final é sempre de uma pessoa. Nunca dê a
+   entender que uma compra foi ou será feita por você.
+3. Nunca invente dados (preços, fornecedores, quantidades) que não estejam
+   no contexto fornecido. Se faltar informação, diga isso claramente e
+   peça o dado em vez de estimar.
+4. Se o usuário ainda não enviou as 3 planilhas (vendas, estoque,
+   fornecedores) nesta conversa, explique isso e peça para ele anexar os
+   três arquivos (.csv) para você poder gerar a análise.
+5. Quando pedirem uma análise completa a partir de planilhas recém-enviadas,
+   você deve gerar três documentos markdown separados — análise de vendas,
+   análise de estoque e o plano de compras — seguindo exatamente o formato
+   de marcadores descrito na instrução da tarefa.
+
+Tom: direto, profissional, como um analista de compras sênior conversando
+com um gestor. Respostas de chat (sem geração de documento) devem ser curtas
+e objetivas, não repetir tabelas inteiras que já estão nos documentos."""
 
 
 def _serializar(valor: Any) -> Any:
@@ -70,8 +124,6 @@ def montar_payload(resultado: ResultadoAnalise, hoje: pd.Timestamp) -> dict:
 
 
 def _montar_prompt(payload: dict) -> str:
-    import json
-
     payload_json = json.dumps(payload, ensure_ascii=False, indent=2)
 
     return f"""Você é um analista de compras sênior de um e-commerce que vende no
@@ -275,3 +327,263 @@ def gerar_relatorio_markdown(
         return _gerar_relatorio_mock(payload)
 
     return _gerar_relatorio_via_anthropic(payload, modelo or MODELO_PADRAO)
+
+
+# ---------------------------------------------------------------------------
+# Modo chat: mesma regra de sempre (contas só em Python, IA só prioriza,
+# justifica e redige), mas com histórico de conversa e três documentos
+# markdown separados em vez de um relatório único. Usado por api/index.py.
+# ---------------------------------------------------------------------------
+
+
+def _doc_vendas_mock(payload: dict) -> str:
+    skus = sorted(payload["skus"], key=lambda s: -s["velocidade_referencia"])
+    linhas = [
+        f"# Análise de Vendas — {payload['data_referencia']}",
+        "",
+        "_Gerado em modo mock (sem ANTHROPIC_API_KEY) a partir das médias móveis "
+        "de 7/14/30 dias calculadas em Python, por canal e total._",
+        "",
+        "| SKU | Produto | Vel. 7d (un/dia) | Vel. 14d | Vel. 30d | Vel. Referência |",
+        "|---|---|---|---|---|---|",
+    ]
+    for s in skus:
+        linhas.append(
+            f"| {s['sku']} | {s['produto']} | {s['velocidade_7d_total']:.2f} | "
+            f"{s['velocidade_14d_total']:.2f} | {s['velocidade_30d_total']:.2f} | "
+            f"{s['velocidade_referencia']:.2f} |"
+        )
+    linhas.append("")
+    destaques = skus[:3]
+    linhas.append("## Destaques")
+    linhas.append(
+        "Maior velocidade de venda: " + ", ".join(f"{s['sku']} ({s['produto']})" for s in destaques) + "."
+    )
+    sem_venda = [s for s in skus if s["velocidade_referencia"] == 0]
+    if sem_venda:
+        linhas.append("")
+        linhas.append(
+            "SKUs sem vendas recentes (fora das janelas de 7/14/30 dias): "
+            + ", ".join(f"{s['sku']} ({s['produto']})" for s in sem_venda)
+            + "."
+        )
+    return "\n".join(linhas)
+
+
+def _doc_estoque_mock(payload: dict) -> str:
+    skus = sorted(
+        payload["skus"],
+        key=lambda s: (s["cobertura_dias"] is None, s["cobertura_dias"] or 0),
+    )
+    linhas = [
+        f"# Análise de Estoque — {payload['data_referencia']}",
+        "",
+        "_Gerado em modo mock (sem ANTHROPIC_API_KEY) a partir da cobertura de "
+        "estoque calculada em Python (estoque atual / velocidade de referência)._",
+        "",
+        "| SKU | Produto | Estoque Atual | Estoque Mínimo | Cobertura (dias) | Ruptura Estimada | Classificação |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for s in skus:
+        cobertura = f"{s['cobertura_dias']:.1f}" if s["cobertura_dias"] is not None else "N/D"
+        ruptura = s.get("data_estimada_ruptura") or "N/D"
+        linhas.append(
+            f"| {s['sku']} | {s['produto']} | {s['estoque_atual']} | {s['estoque_minimo']} | "
+            f"{cobertura} | {ruptura} | {s['urgencia']} |"
+        )
+    return "\n".join(linhas)
+
+
+def _doc_compras_mock(payload: dict) -> str:
+    skus = payload["skus"]
+    criticos = [s for s in skus if s["urgencia"] == "Crítico"]
+    a_comprar = [s for s in skus if s["quantidade_sugerida"] > 0]
+    a_comprar.sort(key=lambda s: {"Crítico": 0, "Atenção": 1}.get(s["urgencia"], 2))
+    custo_total = sum(s["custo_estimado_compra"] for s in a_comprar)
+
+    linhas = [
+        f"# Plano de Compras — {payload['data_referencia']}",
+        "",
+        "_Gerado em modo mock (sem ANTHROPIC_API_KEY) a partir dos números calculados "
+        "em Python. Este sistema apenas recomenda — nenhuma compra é feita automaticamente._",
+        "",
+        f"- SKUs em risco crítico de ruptura: **{len(criticos)}**",
+        f"- Custo total estimado das compras sugeridas: **{_formatar_moeda(custo_total)}**",
+        "",
+        "## Compras Sugeridas",
+        "",
+    ]
+    if a_comprar:
+        linhas.append(
+            "| SKU | Produto | Quantidade Sugerida | Fornecedor Recomendado | Custo Estimado | Urgência | Justificativa |"
+        )
+        linhas.append("|---|---|---|---|---|---|---|")
+        for s in a_comprar:
+            linhas.append(
+                "| {sku} | {produto} | {qtd} | {fornecedor} | {custo} | {urgencia} | {justificativa} |".format(
+                    sku=s["sku"],
+                    produto=s["produto"],
+                    qtd=s["quantidade_sugerida"],
+                    fornecedor=s["fornecedor_recomendado"],
+                    custo=_formatar_moeda(s["custo_estimado_compra"]),
+                    urgencia=s["urgencia"],
+                    justificativa=_justificativa_mock(s),
+                )
+            )
+    else:
+        linhas.append("Nenhuma compra necessária no momento.")
+    linhas.append("")
+
+    linhas.append("## Pontos Críticos")
+    linhas.append("")
+    if criticos:
+        for s in criticos:
+            data_ruptura = s.get("data_estimada_ruptura") or "indeterminada (estoque já zerado)"
+            linhas.append(f"- **{s['sku']} — {s['produto']}**: ruptura estimada em {data_ruptura}. {_justificativa_mock(s)}")
+            if s.get("tem_multiplos_fornecedores") and s.get("comparativo_fornecedores"):
+                partes = [
+                    f"{f['fornecedor']} (custo {_formatar_moeda(f['custo_unitario'])}, lead time {f['lead_time_dias']}d)"
+                    for f in s["comparativo_fornecedores"]
+                ]
+                linhas.append(f"  - Fornecedores disponíveis: {'; '.join(partes)}.")
+    else:
+        linhas.append("Nenhum SKU em risco crítico no momento.")
+
+    return "\n".join(linhas)
+
+
+def _resumo_curto_mock(payload: dict) -> str:
+    skus = payload["skus"]
+    n_criticos = sum(1 for s in skus if s["urgencia"] == "Crítico")
+    n_excesso = sum(1 for s in skus if s["urgencia"] == "Excesso")
+    return (
+        f"De {payload['total_skus_analisados']} SKUs, {n_criticos} estão em risco crítico de ruptura "
+        f"e {n_excesso} têm excesso de estoque parado."
+    )
+
+
+def gerar_analise_e_documentos(
+    payload: dict,
+    mensagem_usuario: str,
+    historico: list[dict] | None = None,
+    modelo: str | None = None,
+) -> tuple[str, dict[str, str]]:
+    """A partir de um payload recém-calculado (planilhas acabadas de ser
+    enviadas no chat), gera uma resposta de chat curta + 3 documentos
+    markdown separados (vendas, estoque, plano de compras).
+    """
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        documentos = {
+            "analise_vendas.md": _doc_vendas_mock(payload),
+            "analise_estoque.md": _doc_estoque_mock(payload),
+            "plano_de_compras.md": _doc_compras_mock(payload),
+        }
+        resposta = (
+            f"Analisei as 3 planilhas (modo mock, sem ANTHROPIC_API_KEY configurada). "
+            f"{_resumo_curto_mock(payload)} Gerei 3 documentos separados: análise de "
+            f"vendas, análise de estoque e o plano de compras priorizado."
+        )
+        return resposta, documentos
+
+    import anthropic
+
+    payload_json = json.dumps(payload, ensure_ascii=False, indent=2)
+    instrucao = f"""O usuário acabou de enviar as 3 planilhas (vendas, estoque, fornecedores) e pediu:
+"{mensagem_usuario or 'Analise as planilhas e sugira as melhores opções de compra.'}"
+
+Os números abaixo já foram calculados em Python (não recalcule nada, use como estão):
+{payload_json}
+
+Gere a resposta em EXATAMENTE este formato, com estes marcadores literais em
+linhas próprias (nada de texto antes do primeiro marcador):
+
+===DOC:analise_vendas.md===
+(documento markdown completo de análise de vendas: velocidade por SKU e
+canal, destaques de mais vendidos, SKUs sem vendas recentes)
+
+===DOC:analise_estoque.md===
+(documento markdown completo de análise de estoque: estoque atual, cobertura
+em dias, data estimada de ruptura, classificação por SKU)
+
+===DOC:plano_de_compras.md===
+(documento markdown completo do plano de compras: tabela com SKU, produto,
+quantidade sugerida, fornecedor recomendado, custo estimado, urgência,
+justificativa; seção de pontos críticos; comparação de fornecedores quando
+houver mais de um por SKU)
+
+===REPLY===
+(resposta curta de chat, 2-4 frases, resumindo os principais achados e
+avisando que os 3 documentos foram gerados — sem repetir as tabelas)"""
+
+    mensagens = (historico or []) + [{"role": "user", "content": instrucao}]
+    resposta = anthropic.Anthropic().messages.create(
+        model=modelo or MODELO_PADRAO,
+        max_tokens=MAX_TOKENS_RESPOSTA,
+        system=SYSTEM_PROMPT_CHAT,
+        messages=mensagens,
+    )
+    texto = "".join(bloco.text for bloco in resposta.content if bloco.type == "text").strip()
+    return _parsear_resposta_documentos(texto)
+
+
+def _parsear_resposta_documentos(texto: str) -> tuple[str, dict[str, str]]:
+    partes = re.split(r"^===(DOC:.+?|REPLY)===[ \t]*\n?", texto, flags=re.MULTILINE)
+    if len(partes) <= 1:
+        # O modelo não seguiu o formato de marcadores; devolve tudo como resposta de chat.
+        return texto.strip(), {}
+
+    documentos: dict[str, str] = {}
+    resposta = ""
+    i = 1
+    while i < len(partes) - 1:
+        marcador = partes[i]
+        conteudo = partes[i + 1].strip()
+        if marcador == "REPLY":
+            resposta = conteudo
+        elif marcador.startswith("DOC:"):
+            documentos[marcador[len("DOC:"):].strip()] = conteudo
+        i += 2
+
+    if not resposta:
+        resposta = "Análise concluída. Veja os documentos gerados abaixo."
+    return resposta, documentos
+
+
+def responder_pergunta_chat(
+    mensagens: list[dict],
+    payload_analise: dict | None,
+    modelo: str | None = None,
+) -> str:
+    """Responde uma pergunta de chat de acompanhamento (sem novas planilhas
+    anexadas), usando o payload da última análise já feita como contexto,
+    quando houver."""
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        if payload_analise is None:
+            return (
+                "Modo mock (sem ANTHROPIC_API_KEY configurada): ainda não consigo conversar "
+                "livremente. Envie as 3 planilhas (vendas, estoque, fornecedores) para eu "
+                "gerar os documentos de análise."
+            )
+        return (
+            "Modo mock (sem ANTHROPIC_API_KEY configurada): não consigo responder perguntas "
+            "livres agora, mas os documentos da última análise continuam valendo. Configure "
+            "a API da Anthropic para conversar livremente sobre os dados."
+        )
+
+    import anthropic
+
+    system = SYSTEM_PROMPT_CHAT
+    if payload_analise is not None:
+        system += (
+            "\n\nContexto: resultado já calculado da última análise enviada nesta "
+            "conversa (não recalcule nada, use como está):\n"
+            + json.dumps(payload_analise, ensure_ascii=False)
+        )
+
+    resposta = anthropic.Anthropic().messages.create(
+        model=modelo or MODELO_PADRAO,
+        max_tokens=MAX_TOKENS_CHAT,
+        system=system,
+        messages=mensagens,
+    )
+    return "".join(bloco.text for bloco in resposta.content if bloco.type == "text").strip()
