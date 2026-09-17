@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Agente de Compras — Relatório</title>
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<style>
+  :root {
+    --bg: #f7f7f8;
+    --card: #ffffff;
+    --text: #1a1a1a;
+    --muted: #6b7280;
+    --border: #e5e7eb;
+    --accent: #b45309;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15161a;
+      --card: #1e1f24;
+      --text: #f2f2f3;
+      --muted: #9ca3af;
+      --border: #2e2f36;
+      --accent: #f59e0b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    padding: 16px;
+  }
+  .page { max-width: 860px; margin: 0 auto; }
+  header { margin: 24px 0; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  .subtitle { color: var(--muted); font-size: 0.95rem; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px 24px;
+    margin-bottom: 16px;
+  }
+  button {
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 18px;
+    font-size: 0.95rem;
+    cursor: pointer;
+  }
+  button:disabled { opacity: 0.6; cursor: default; }
+  .meta { display: flex; gap: 10px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+  .badge {
+    display: inline-block;
+    font-size: 0.78rem;
+    padding: 3px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    color: var(--muted);
+  }
+  .badge.mock { background: rgba(107,114,128,0.12); }
+  .badge.anthropic { background: rgba(180,83,9,0.12); color: var(--accent); border-color: var(--accent); }
+  #erro { color: #dc2626; display: none; }
+  #relatorio table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 0.9rem; }
+  #relatorio th, #relatorio td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; }
+  #relatorio th { background: rgba(107,114,128,0.08); }
+  #relatorio h2 { margin-top: 28px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+  #relatorio { display: none; line-height: 1.55; }
+  .placeholder { color: var(--muted); font-size: 0.9rem; }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <h1>Agente de Compras</h1>
+    <div class="subtitle">
+      Relatório de sugestões de compra por SKU. O sistema apenas recomenda —
+      nenhuma compra é feita automaticamente.
+    </div>
+  </header>
+
+  <div class="card">
+    <button id="btn-gerar">Gerar relatório</button>
+    <div class="meta">
+      <span id="badge-modo" class="badge" style="display:none;"></span>
+      <span id="badge-data" class="badge" style="display:none;"></span>
+    </div>
+    <p id="erro"></p>
+    <p class="placeholder" id="placeholder">
+      Clique em "Gerar relatório" para rodar o pipeline (ingestão → análise → redação) sobre os
+      dados fictícios de vendas, estoque e fornecedores.
+    </p>
+  </div>
+
+  <div class="card" id="relatorio"></div>
+</div>
+
+<script>
+  const btn = document.getElementById('btn-gerar');
+  const erroEl = document.getElementById('erro');
+  const relatorioEl = document.getElementById('relatorio');
+  const placeholderEl = document.getElementById('placeholder');
+  const badgeModo = document.getElementById('badge-modo');
+  const badgeData = document.getElementById('badge-data');
+
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    btn.textContent = 'Gerando...';
+    erroEl.style.display = 'none';
+    badgeModo.style.display = 'none';
+    badgeData.style.display = 'none';
+
+    try {
+      const resp = await fetch('/api/report');
+      const dados = await resp.json();
+
+      if (!resp.ok) {
+        throw new Error(dados.erro || 'Erro desconhecido ao gerar o relatório.');
+      }
+
+      placeholderEl.style.display = 'none';
+      relatorioEl.style.display = 'block';
+      relatorioEl.innerHTML = marked.parse(dados.markdown);
+
+      badgeModo.textContent = dados.modo === 'anthropic' ? 'Gerado via API Anthropic' : 'Modo mock (sem API)';
+      badgeModo.className = 'badge ' + (dados.modo === 'anthropic' ? 'anthropic' : 'mock');
+      badgeModo.style.display = 'inline-block';
+
+      badgeData.textContent = 'Referência: ' + dados.data_referencia;
+      badgeData.style.display = 'inline-block';
+    } catch (err) {
+      erroEl.textContent = err.message;
+      erroEl.style.display = 'block';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Gerar relatório';
+    }
+  });
+</script>
+</body>
+</html>

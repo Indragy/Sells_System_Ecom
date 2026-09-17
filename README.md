@@ -111,6 +111,49 @@ Os testes cobrem os principais casos de `analysis.py`: SKU sem vendas
 recentes, SKU com estoque zerado, SKU com múltiplos fornecedores e SKU com
 estoque suficiente para os próximos 60 dias.
 
+## Visualizar via web (Vercel), sem terminal
+
+Além da CLI, o projeto expõe o mesmo pipeline como uma API + página web,
+prontas para deploy no [Vercel](https://vercel.com):
+
+```
+/api/index.py     API FastAPI (endpoint GET /api/report) que roda o mesmo
+                   pipeline de src/main.py e devolve o markdown gerado
+/public/index.html Página estática com um botão "Gerar relatório" que
+                    chama a API e renderiza o markdown na tela
+vercel.json         Configuração de build/rotas (função Python + estáticos)
+```
+
+**Passo a passo para publicar:**
+
+1. Faça login em [vercel.com](https://vercel.com) e clique em "Add New… →
+   Project".
+2. Importe este repositório do GitHub (`Indragy/sells_system_ecom`).
+3. O Vercel detecta o `vercel.json` automaticamente — não é necessário
+   configurar build command nem output directory.
+4. (Opcional) Em **Project Settings → Environment Variables**, adicione
+   `ANTHROPIC_API_KEY` para que o relatório seja redigido pela IA. Sem essa
+   variável, a API roda em modo mock (sem custo).
+5. Clique em **Deploy**. A cada novo push na branch conectada, o Vercel
+   republica automaticamente.
+
+Depois de publicado, abra a URL do projeto e clique em "Gerar relatório" —
+o pipeline roda sob demanda (a cada clique), sem precisar de terminal.
+
+**Testar localmente antes do deploy:**
+
+```bash
+pip install -r requirements.txt
+uvicorn api.index:app --reload
+# abra http://127.0.0.1:8000 (sirva public/index.html com um servidor
+# estático simples, ex: `python -m http.server 5500 -d public`, e ajuste
+# a chamada fetch para http://127.0.0.1:8000/api/report se testar assim)
+```
+
+> Nota: como cada clique em "Gerar relatório" executa o pipeline por
+> completo, se `ANTHROPIC_API_KEY` estiver configurada na Vercel, cada
+> clique também gera uma chamada real (e paga) à API da Anthropic.
+
 ## Estrutura do relatório gerado
 
 O markdown final sempre tem estas seções:
