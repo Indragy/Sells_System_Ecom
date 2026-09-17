@@ -229,6 +229,38 @@ def _parse_booleano_pt(serie: pd.Series) -> pd.Series:
     return serie.map(_converter)
 
 
+# Ano primeiro (AAAA-MM-DD ou AAAA/MM/DD, com ou sem hora) é uma data sem
+# ambiguidade — nunca deve ser tratada como "dia primeiro". Só o restante
+# (ex.: DD/MM/AAAA) é ambíguo o suficiente para precisar de dayfirst.
+_PADRAO_DATA_ANO_PRIMEIRO = re.compile(r"^\d{4}[-/]\d{1,2}[-/]\d{1,2}([ T].*)?$")
+
+
+def _parse_data_tolerante(serie: pd.Series) -> pd.Series:
+    """Converte uma coluna de datas tolerando tanto formato ano-primeiro
+    (AAAA-MM-DD, sempre ano-mês-dia — nunca ambíguo) quanto formatos
+    ambíguos como DD/MM/AAAA (assume dia primeiro, padrão brasileiro).
+
+    Fazer isso por linha evita dois problemas do pd.to_datetime(dayfirst=True)
+    puro: (1) ele tenta inferir um único formato para a coluna inteira e
+    quebra quando datas ISO "ambíguas" (ex.: 2026-05-03) aparecem junto com
+    outras que não cabem nesse formato; (2) mesmo quando não quebra, aplicar
+    dayfirst a uma data ano-primeiro pode trocar dia e mês silenciosamente.
+    """
+    textos = serie.astype("string")
+    ano_primeiro = textos.str.match(_PADRAO_DATA_ANO_PRIMEIRO, na=False)
+
+    resultado = pd.Series(pd.NaT, index=serie.index, dtype="datetime64[ns]")
+    if ano_primeiro.any():
+        resultado.loc[ano_primeiro] = pd.to_datetime(
+            textos[ano_primeiro], format="ISO8601", errors="raise"
+        )
+    if (~ano_primeiro).any():
+        resultado.loc[~ano_primeiro] = pd.to_datetime(
+            textos[~ano_primeiro], dayfirst=True, errors="raise", format="mixed"
+        )
+    return resultado
+
+
 def _validar_colunas(df: pd.DataFrame, esperado: dict[str, str], nome_planilha: str) -> None:
     faltando = [c for c in esperado if c not in df.columns]
     if faltando:
@@ -243,7 +275,7 @@ def _converter_tipos(df: pd.DataFrame, esperado: dict[str, str], nome_planilha: 
     for coluna, tipo in esperado.items():
         try:
             if tipo == "datetime64[ns]":
-                df[coluna] = pd.to_datetime(df[coluna], errors="raise", dayfirst=True)
+                df[coluna] = _parse_data_tolerante(df[coluna])
             elif tipo == "string":
                 df[coluna] = df[coluna].astype("string").str.strip()
             elif tipo == "bool":

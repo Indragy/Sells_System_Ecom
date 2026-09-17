@@ -87,6 +87,24 @@ def test_avisos_relatam_todos_os_mapeamentos_e_defaults_aplicados():
     assert "ativo" in texto_avisos
 
 
+def test_datas_iso_ano_primeiro_com_dia_ambiguo_nao_quebram_nem_trocam_dia_e_mes():
+    # Regressão: um pd.to_datetime(dayfirst=True) ingênuo tenta inferir um único
+    # formato para a coluna inteira e quebra (ou pior, troca dia/mês em
+    # silêncio) quando datas ano-primeiro "ambíguas" (dia <= 12) aparecem,
+    # como "2026-05-03". Datas ano-primeiro nunca são ambíguas de verdade.
+    vendas = """data,sku,canal,quantidade,preco_unitario
+2026-05-03,SKU001,Mercado Livre,3,89.90
+2026-05-13,SKU001,Shopee,2,92.50
+2026-05-25,SKU001,Mercado Livre,1,90.00
+"""
+    dados = carregar_dados(_bytes(vendas), _bytes(ESTOQUE_MUNDO_REAL), _bytes(FORNECEDORES_MUNDO_REAL))
+
+    primeira_data = dados.vendas["data"].iloc[0]
+    assert primeira_data.year == 2026
+    assert primeira_data.month == 5  # maio, não trocado para dia 5
+    assert primeira_data.day == 3
+
+
 def test_coluna_realmente_ausente_sem_sinonimo_ainda_e_erro():
     # "canal" não tem como ser inferido se a planilha simplesmente não o traz
     # de nenhuma forma reconhecida — isso continua sendo um erro de schema,
