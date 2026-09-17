@@ -79,7 +79,21 @@ SINONIMOS_VENDAS: dict[str, set[str]] = {
         "unit_price",
         "valor_unitario_venda",
     },
+    # Opcional: se a planilha trouxer o status do pedido, usamos para excluir
+    # pedidos cancelados/devolvidos do faturamento e da velocidade de venda
+    # (ver _filtrar_pedidos_validos). Não é uma coluna obrigatória — planilhas
+    # sem essa informação continuam funcionando normalmente, somando tudo.
+    "status_pedido": {"status_pedido", "status", "situacao_pedido", "status_da_venda", "status_venda"},
 }
+
+# Só pedidos com um desses status contam para faturamento e velocidade de
+# venda — pedido Cancelado ou Devolvido não é uma venda de verdade, mesmo que
+# tenha uma linha em vendas.csv. Comparação sempre normalizada (minúsculo,
+# sem acento — ver _normalizar_nome), por isso já estão escritos na forma
+# normalizada aqui. Qualquer status fora desta lista (incluindo "cancelado",
+# "devolvido", "pendente", "processando" etc.) é excluído, e o motivo é
+# sempre reportado em `avisos` — nunca descartado silenciosamente.
+STATUS_VENDA_VALIDOS_NORMALIZADOS = {"entregue", "em_transito"}
 
 SINONIMOS_ESTOQUE: dict[str, set[str]] = {
     "sku": SINONIMOS_VENDAS["sku"],
@@ -291,6 +305,30 @@ def _converter_tipos(df: pd.DataFrame, esperado: dict[str, str], nome_planilha: 
     return df
 
 
+def _filtrar_pedidos_validos(df: pd.DataFrame, avisos: list[str] | None) -> pd.DataFrame:
+    """Se a planilha trouxer uma coluna de status do pedido, remove pedidos
+    Cancelado/Devolvido/pendentes etc. antes de qualquer cálculo de
+    faturamento ou velocidade de venda — um pedido cancelado não é uma venda
+    real, mesmo tendo uma linha em vendas.csv. Sem essa coluna, não filtra
+    nada (comportamento anterior, preservado)."""
+    if "status_pedido" not in df.columns:
+        return df
+
+    status_normalizado = df["status_pedido"].astype("string").fillna("").map(_normalizar_nome)
+    mascara_valida = status_normalizado.isin(STATUS_VENDA_VALIDOS_NORMALIZADOS)
+
+    n_excluidos = int((~mascara_valida).sum())
+    if n_excluidos > 0 and avisos is not None:
+        status_excluidos = sorted(df.loc[~mascara_valida, "status_pedido"].astype(str).unique())
+        avisos.append(
+            f"vendas.csv: {n_excluidos} pedido(s) excluído(s) do faturamento e da velocidade de "
+            "venda por status não confirmado (mantidos apenas Entregue/Em Trânsito) — status "
+            f"encontrados e excluídos: {', '.join(status_excluidos)}"
+        )
+
+    return df.loc[mascara_valida].reset_index(drop=True)
+
+
 def ler_vendas(caminho: str | Path, avisos: list[str] | None = None) -> pd.DataFrame:
     df = pd.read_csv(caminho)
     df, novos_avisos = _mapear_colunas(df, SINONIMOS_VENDAS, None, "vendas.csv")
@@ -308,6 +346,8 @@ def ler_vendas(caminho: str | Path, avisos: list[str] | None = None) -> pd.DataF
     canais_invalidos = set(df["canal"].unique()) - CANAIS_VALIDOS
     if canais_invalidos:
         raise SchemaError(f"vendas.csv: canais desconhecidos: {canais_invalidos}")
+
+    df = _filtrar_pedidos_validos(df, avisos)
 
     return df
 

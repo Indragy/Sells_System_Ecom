@@ -105,6 +105,35 @@ def test_datas_iso_ano_primeiro_com_dia_ambiguo_nao_quebram_nem_trocam_dia_e_mes
     assert primeira_data.day == 3
 
 
+def test_pedidos_cancelados_e_devolvidos_sao_excluidos_do_faturamento():
+    # Regressão: sem filtro de status, o sistema somava TODA linha de
+    # vendas.csv no faturamento e na velocidade de venda, inclusive pedidos
+    # Cancelado/Devolvido — inflando os dois números. Só Entregue/Em Trânsito
+    # devem contar como venda de verdade.
+    vendas_com_status = """data,sku,canal,quantidade,preco_unitario,status_pedido
+2026-08-01,SKU001,Mercado Livre,10,100.00,Entregue
+2026-08-05,SKU001,Mercado Livre,5,100.00,Em Transito
+2026-08-10,SKU001,Mercado Livre,20,100.00,Cancelado
+2026-08-15,SKU001,Mercado Livre,8,100.00,Devolvido
+"""
+    dados = carregar_dados(_bytes(vendas_com_status), _bytes(ESTOQUE_MUNDO_REAL), _bytes(FORNECEDORES_MUNDO_REAL))
+
+    assert len(dados.vendas) == 2  # só as linhas Entregue e Em Trânsito sobrevivem
+    faturamento = (dados.vendas["quantidade"] * dados.vendas["preco_unitario"]).sum()
+    assert faturamento == pytest.approx(1500.0)  # 10*100 + 5*100, não 4.300 (com Cancelado/Devolvido)
+
+    texto_avisos = " ".join(dados.avisos)
+    assert "Cancelado" in texto_avisos
+    assert "Devolvido" in texto_avisos
+
+
+def test_vendas_sem_coluna_de_status_continua_somando_tudo_como_antes():
+    # Planilhas sem informação de status (como o dataset fictício do projeto)
+    # não sofrem nenhum filtro — comportamento anterior preservado.
+    dados = _carregar_mundo_real()
+    assert len(dados.vendas) == 2  # as 2 linhas de VENDAS_MUNDO_REAL, nenhuma excluída
+
+
 def test_coluna_realmente_ausente_sem_sinonimo_ainda_e_erro():
     # "canal" não tem como ser inferido se a planilha simplesmente não o traz
     # de nenhuma forma reconhecida — isso continua sendo um erro de schema,
