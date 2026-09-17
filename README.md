@@ -145,9 +145,8 @@ o pipeline roda sob demanda (a cada clique), sem precisar de terminal.
 ```bash
 pip install -r requirements.txt
 uvicorn api.index:app --reload
-# abra http://127.0.0.1:8000 (sirva public/index.html com um servidor
-# estático simples, ex: `python -m http.server 5500 -d public`, e ajuste
-# a chamada fetch para http://127.0.0.1:8000/api/report se testar assim)
+# abra http://127.0.0.1:8000 — a própria API serve a página em "/" e
+# responde a API em "/api/report", exatamente como no Vercel.
 ```
 
 > Nota: como cada clique em "Gerar relatório" executa o pipeline por

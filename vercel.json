@@ -3,15 +3,10 @@
     {
       "src": "api/index.py",
       "use": "@vercel/python",
-      "config": { "includeFiles": ["data/**", "src/**"] }
-    },
-    {
-      "src": "public/**",
-      "use": "@vercel/static"
+      "config": { "includeFiles": ["data/**", "src/**", "public/**"] }
     }
   ],
-  "rewrites": [
-    { "source": "/api/(.*)", "destination": "/api/index.py" },
-    { "source": "/(.*)", "destination": "/public/$1" }
+  "routes": [
+    { "src": "/(.*)", "dest": "api/index.py" }
   ]
 }

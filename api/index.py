@@ -18,9 +18,10 @@ from pathlib import Path
 
 import pandas as pd
 from fastapi import FastAPI
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
+PUBLIC_DIR = ROOT_DIR / "public"
 sys.path.insert(0, str(ROOT_DIR / "src"))
 
 from ai_report import gerar_relatorio_markdown  # noqa: E402
@@ -28,6 +29,15 @@ from analysis import analisar_skus  # noqa: E402
 from ingest import SchemaError, carregar_dados  # noqa: E402
 
 app = FastAPI(title="Agente de Compras - API")
+
+
+@app.get("/")
+def home() -> FileResponse:
+    # Toda requisição (página e API) passa por esta função no Vercel; a
+    # própria FastAPI decide, pelo path, se serve a página ou os endpoints
+    # abaixo. Isso evita misturar builds de função Python com build estático
+    # no mesmo vercel.json (combinação não suportada pelo Vercel).
+    return FileResponse(PUBLIC_DIR / "index.html")
 
 
 @app.get("/api/health")
