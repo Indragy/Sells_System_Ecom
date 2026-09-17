@@ -119,6 +119,7 @@ async def chat(
     arquivos_validos = [f for f in files if f is not None and f.filename]
     payload: Optional[dict] = contexto_anterior
     arquivos_novos = False
+    avisos_ingestao: list[str] = []
 
     if arquivos_validos:
         _validar_uploads(arquivos_validos)
@@ -176,11 +177,16 @@ async def chat(
         )
         payload = montar_payload(resultado, hoje)
         arquivos_novos = True
+        avisos_ingestao = dados_carregados.avisos
 
     try:
         reply, documentos = gerar_resposta_chat(message, payload, arquivos_novos, historico)
     except Exception as exc:  # erro de API da Anthropic (chave inválida, rate limit, etc.)
         return JSONResponse({"erro": f"Falha ao conversar com a IA: {exc}"}, status_code=502)
+
+    if avisos_ingestao:
+        nota = "_Observação: para ler suas planilhas, assumi automaticamente: " + "; ".join(avisos_ingestao) + "._"
+        reply = f"{reply}\n\n{nota}"
 
     return JSONResponse(
         {

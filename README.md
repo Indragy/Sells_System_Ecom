@@ -120,11 +120,25 @@ estoque suficiente para os próximos 60 dias.
 O projeto expõe o mesmo pipeline como um chat estilo Claude, pronto para
 deploy no [Vercel](https://vercel.com). Fluxo de uso:
 
-1. Anexe as 3 planilhas (`vendas.csv`, `estoque.csv`, `fornecedores.csv` —
-   identificadas pelo nome do arquivo, em qualquer ordem). Só anexar não
-   gera nada sozinho: o agente confirma o recebimento e espera você pedir a
-   análise (ex.: *"analise as planilhas e sugira as melhores opções de
-   compra"*) — pode ser na mesma mensagem ou em uma mensagem seguinte.
+1. Anexe as 3 planilhas **na mesma mensagem** (`vendas.csv`, `estoque.csv`,
+   `fornecedores.csv` — identificadas pelo nome do arquivo, em qualquer
+   ordem; arquivos de mensagens anteriores não são somados aos de uma nova
+   mensagem). Só anexar não gera nada sozinho: o agente confirma o
+   recebimento e espera você pedir a análise (ex.: *"analise as planilhas e
+   sugira as melhores opções de compra"*) — pode ser na mesma mensagem ou em
+   uma mensagem seguinte.
+
+   A leitura das planilhas é tolerante a variações comuns do mundo real —
+   não precisa ter exatamente os nomes de coluna do dataset fictício deste
+   projeto. `src/ingest.py` reconhece sinônimos (ex.: `data_venda`,
+   `prazo_entrega_dias`, `preco_custo_unitario`, `estoque_disponivel`),
+   números em formato brasileiro (`R$ 1.234,56`), datas `dd/mm/aaaa`, e
+   assume valores padrão seguros para colunas realmente opcionais que
+   faltarem (`ativo`, `estoque_minimo`, `deposito`) — nunca inventando dados
+   de negócio (preço, custo, quantidade). Tudo que foi mapeado ou assumido
+   aparece no final da resposta do chat, para transparência. Se uma coluna
+   essencial (ex.: `canal`) não existir de nenhuma forma reconhecível, o
+   agente ainda assim recusa com uma mensagem clara em vez de adivinhar.
 2. Quando você pedir a análise, o agente responde no chat com um resumo
    curto e gera **3 documentos markdown separados**, prontos para baixar:
    - `analise_vendas.md` — velocidade de venda por SKU/canal, destaques.

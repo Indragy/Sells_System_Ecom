@@ -1,14 +1,26 @@
 """
 Ingestão e validação das 3 planilhas de entrada (vendas, estoque, fornecedores).
 
-Responsabilidade única deste módulo: ler os CSVs com pandas, garantir que as
-colunas obrigatórias existem, converter tipos e devolver DataFrames limpos.
-Nenhuma regra de negócio (cálculo de velocidade, cobertura, sugestão de
-compra etc.) vive aqui — isso é responsabilidade de `analysis.py`.
+Responsabilidade deste módulo: ler os CSVs com pandas, tolerar variações comuns
+de formato do mundo real (nomes de coluna diferentes, números em formato
+brasileiro com vírgula decimal, datas dd/mm/aaaa, booleanos em português),
+garantir que as colunas obrigatórias existem, converter tipos e devolver
+DataFrames limpos. Nenhuma regra de negócio (cálculo de velocidade, cobertura,
+sugestão de compra etc.) vive aqui — isso é responsabilidade de `analysis.py`.
+
+IMPORTANTE: esta flexibilidade é só sobre COMO os dados chegam (nomes de
+coluna, formatação), nunca sobre O QUE eles significam. Nenhum valor
+numérico de negócio (preço, custo, quantidade) é inventado ou estimado —
+quando uma coluna realmente não existe e não tem um padrão seguro (ex.: um
+booleano "ativo" que, por convenção, default para True), o erro de schema
+continua sendo levantado normalmente. Todo mapeamento/suposição feito é
+reportado em `avisos`, para o usuário sempre saber o que foi assumido.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+import re
+import unicodedata
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pandas as pd
@@ -18,7 +30,8 @@ class SchemaError(Exception):
     """Levantado quando uma planilha não tem as colunas/tipos esperados."""
 
 
-# Colunas obrigatórias e o tipo-alvo de cada uma, por planilha.
+# Colunas obrigatórias e o tipo-alvo de cada uma, por planilha (nomes canônicos,
+# depois que os sinônimos abaixo já foram aplicados).
 VENDAS_COLUNAS = {
     "data": "datetime64[ns]",
     "sku": "string",
@@ -47,6 +60,175 @@ FORNECEDORES_COLUNAS = {
 CANAIS_VALIDOS = {"Mercado Livre", "Shopee"}
 
 
+# ---------------------------------------------------------------------------
+# Normalização de nomes de coluna: aceita variações comuns do mundo real
+# (outra planilha, outro ERP, export diferente) sem exigir que o usuário
+# renomeie nada. A comparação é sempre feita em minúsculo e sem acento.
+# ---------------------------------------------------------------------------
+
+SINONIMOS_VENDAS: dict[str, set[str]] = {
+    "data": {"data", "data_venda", "data_pedido", "dt_venda", "data_da_venda", "order_date", "data_compra"},
+    "sku": {"sku", "codigo_sku", "codigo_produto", "id_produto", "cod_sku", "cod_produto"},
+    "canal": {"canal", "canal_venda", "marketplace", "plataforma", "canal_de_venda"},
+    "quantidade": {"quantidade", "qtd", "qtde", "quantidade_vendida", "unidades", "quant"},
+    "preco_unitario": {
+        "preco_unitario",
+        "valor_unitario",
+        "preco_venda",
+        "preco_venda_unitario",
+        "unit_price",
+        "valor_unitario_venda",
+    },
+}
+
+SINONIMOS_ESTOQUE: dict[str, set[str]] = {
+    "sku": SINONIMOS_VENDAS["sku"],
+    "produto": {"produto", "nome_produto", "descricao", "descricao_produto", "nome_do_produto"},
+    "estoque_atual": {
+        "estoque_atual",
+        "estoque_disponivel",
+        "saldo_estoque",
+        "quantidade_estoque",
+        "estoque",
+        "qtd_estoque",
+    },
+    "estoque_minimo": {
+        "estoque_minimo",
+        "estoque_seguranca",
+        "estoque_de_seguranca",
+        "minimo",
+        "estoque_min",
+    },
+    "deposito": {"deposito", "armazem", "local_estoque", "warehouse", "centro_distribuicao"},
+}
+
+SINONIMOS_FORNECEDORES: dict[str, set[str]] = {
+    "sku": SINONIMOS_VENDAS["sku"],
+    "fornecedor": {"fornecedor", "nome_fornecedor", "supplier", "razao_social_fornecedor"},
+    "lead_time_dias": {
+        "lead_time_dias",
+        "prazo_entrega_dias",
+        "lead_time",
+        "tempo_entrega_dias",
+        "prazo_entrega",
+        "prazo_de_entrega_dias",
+    },
+    "quantidade_minima_pedido": {
+        "quantidade_minima_pedido",
+        "pedido_minimo_unidades",
+        "moq",
+        "quantidade_minima",
+        "pedido_minimo",
+        "qtd_minima_pedido",
+    },
+    "custo_unitario": {
+        "custo_unitario",
+        "preco_custo_unitario",
+        "custo",
+        "valor_custo",
+        "preco_custo",
+        "preco_de_custo",
+    },
+    "ativo": {"ativo", "status_ativo", "fornecedor_ativo", "situacao"},
+}
+
+# Colunas opcionais: se realmente não existirem (nem por sinônimo), assume-se
+# este valor-padrão em vez de falhar — sempre reportado em `avisos`. Nenhuma
+# delas é um dado de negócio sensível (preço, custo, quantidade); são todas
+# metadados ou convenções seguras (ex.: fornecedor listado é considerado ativo
+# até dizerem o contrário).
+DEFAULTS_ESTOQUE = {"estoque_minimo": 0, "deposito": "Não informado"}
+DEFAULTS_FORNECEDORES = {"ativo": True}
+
+
+def _normalizar_nome(nome: str) -> str:
+    """minúsculo, sem acento, sem espaços/símbolos — para comparar nomes de coluna."""
+    texto = str(nome).strip().lower()
+    texto = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode("ascii")
+    texto = re.sub(r"[^a-z0-9]+", "_", texto).strip("_")
+    return texto
+
+
+def _mapear_colunas(
+    df: pd.DataFrame,
+    sinonimos: dict[str, set[str]],
+    defaults: dict | None,
+    nome_planilha: str,
+) -> tuple[pd.DataFrame, list[str]]:
+    """Renomeia colunas para os nomes canônicos usando o dicionário de sinônimos
+    (comparação normalizada) e preenche defaults para colunas opcionais ausentes.
+    Retorna o DataFrame ajustado e a lista de avisos (o que foi mapeado/assumido).
+    """
+    avisos: list[str] = []
+    normalizados = {_normalizar_nome(c): c for c in df.columns}
+    renomear: dict[str, str] = {}
+
+    for canonico, variantes in sinonimos.items():
+        if canonico in df.columns:
+            continue
+        for variante in variantes:
+            if variante in normalizados:
+                original = normalizados[variante]
+                renomear[original] = canonico
+                avisos.append(f"{nome_planilha}: coluna '{original}' interpretada como '{canonico}'")
+                break
+
+    df = df.rename(columns=renomear)
+
+    for coluna, valor_padrao in (defaults or {}).items():
+        if coluna not in df.columns:
+            df[coluna] = valor_padrao
+            avisos.append(f"{nome_planilha}: coluna '{coluna}' ausente, assumida como {valor_padrao!r}")
+
+    return df, avisos
+
+
+# ---------------------------------------------------------------------------
+# Parsing tolerante de números, datas e booleanos em formatos comuns no Brasil.
+# ---------------------------------------------------------------------------
+
+
+def _parse_numero_br(serie: pd.Series) -> pd.Series:
+    """Converte uma coluna que pode estar em formato brasileiro (ex.: "R$ 1.234,56",
+    "1234,56") ou já numérico. Só mexe em valores que não são numéricos de cara."""
+    if pd.api.types.is_numeric_dtype(serie):
+        return serie
+
+    def _limpar(valor: object) -> object:
+        if valor is None or (isinstance(valor, float) and pd.isna(valor)):
+            return valor
+        texto = str(valor).strip()
+        texto = re.sub(r"[^\d,.\-]", "", texto)  # remove "R$", espaços, etc.
+        if "," in texto and "." in texto:
+            texto = texto.replace(".", "").replace(",", ".")  # 1.234,56 -> 1234.56
+        elif "," in texto:
+            texto = texto.replace(",", ".")  # 1234,56 -> 1234.56
+        return texto
+
+    return serie.map(_limpar)
+
+
+VALORES_VERDADEIROS_PT = {"true", "1", "sim", "s", "ativo", "yes", "y"}
+VALORES_FALSOS_PT = {"false", "0", "nao", "não", "n", "inativo", "no"}
+
+
+def _parse_booleano_pt(serie: pd.Series) -> pd.Series:
+    if serie.dtype == bool:
+        return serie
+
+    def _converter(valor: object) -> bool:
+        if isinstance(valor, bool):
+            return valor
+        texto = _normalizar_nome(str(valor))
+        if texto in VALORES_VERDADEIROS_PT:
+            return True
+        if texto in VALORES_FALSOS_PT:
+            return False
+        raise ValueError(f"valor booleano não reconhecido: {valor!r}")
+
+    return serie.map(_converter)
+
+
 def _validar_colunas(df: pd.DataFrame, esperado: dict[str, str], nome_planilha: str) -> None:
     faltando = [c for c in esperado if c not in df.columns]
     if faltando:
@@ -61,11 +243,13 @@ def _converter_tipos(df: pd.DataFrame, esperado: dict[str, str], nome_planilha: 
     for coluna, tipo in esperado.items():
         try:
             if tipo == "datetime64[ns]":
-                df[coluna] = pd.to_datetime(df[coluna], errors="raise")
+                df[coluna] = pd.to_datetime(df[coluna], errors="raise", dayfirst=True)
             elif tipo == "string":
                 df[coluna] = df[coluna].astype("string").str.strip()
             elif tipo == "bool":
-                df[coluna] = df[coluna].astype("bool")
+                df[coluna] = _parse_booleano_pt(df[coluna]).astype("bool")
+            elif tipo in ("float64", "int64"):
+                df[coluna] = _parse_numero_br(df[coluna]).astype(tipo)
             else:
                 df[coluna] = df[coluna].astype(tipo)
         except (ValueError, TypeError) as exc:
@@ -75,8 +259,12 @@ def _converter_tipos(df: pd.DataFrame, esperado: dict[str, str], nome_planilha: 
     return df
 
 
-def ler_vendas(caminho: str | Path) -> pd.DataFrame:
+def ler_vendas(caminho: str | Path, avisos: list[str] | None = None) -> pd.DataFrame:
     df = pd.read_csv(caminho)
+    df, novos_avisos = _mapear_colunas(df, SINONIMOS_VENDAS, None, "vendas.csv")
+    if avisos is not None:
+        avisos.extend(novos_avisos)
+
     _validar_colunas(df, VENDAS_COLUNAS, "vendas.csv")
     df = _converter_tipos(df, VENDAS_COLUNAS, "vendas.csv")
 
@@ -92,8 +280,12 @@ def ler_vendas(caminho: str | Path) -> pd.DataFrame:
     return df
 
 
-def ler_estoque(caminho: str | Path) -> pd.DataFrame:
+def ler_estoque(caminho: str | Path, avisos: list[str] | None = None) -> pd.DataFrame:
     df = pd.read_csv(caminho)
+    df, novos_avisos = _mapear_colunas(df, SINONIMOS_ESTOQUE, DEFAULTS_ESTOQUE, "estoque.csv")
+    if avisos is not None:
+        avisos.extend(novos_avisos)
+
     _validar_colunas(df, ESTOQUE_COLUNAS, "estoque.csv")
     df = _converter_tipos(df, ESTOQUE_COLUNAS, "estoque.csv")
 
@@ -106,8 +298,12 @@ def ler_estoque(caminho: str | Path) -> pd.DataFrame:
     return df
 
 
-def ler_fornecedores(caminho: str | Path) -> pd.DataFrame:
+def ler_fornecedores(caminho: str | Path, avisos: list[str] | None = None) -> pd.DataFrame:
     df = pd.read_csv(caminho)
+    df, novos_avisos = _mapear_colunas(df, SINONIMOS_FORNECEDORES, DEFAULTS_FORNECEDORES, "fornecedores.csv")
+    if avisos is not None:
+        avisos.extend(novos_avisos)
+
     _validar_colunas(df, FORNECEDORES_COLUNAS, "fornecedores.csv")
     df = _converter_tipos(df, FORNECEDORES_COLUNAS, "fornecedores.csv")
 
@@ -126,6 +322,7 @@ class DadosCarregados:
     vendas: pd.DataFrame
     estoque: pd.DataFrame
     fornecedores: pd.DataFrame
+    avisos: list[str] = field(default_factory=list)
 
 
 def carregar_dados(
@@ -133,10 +330,14 @@ def carregar_dados(
     caminho_estoque: str | Path,
     caminho_fornecedores: str | Path,
 ) -> DadosCarregados:
-    """Lê e valida as 3 planilhas, verificando também a consistência entre elas."""
-    vendas = ler_vendas(caminho_vendas)
-    estoque = ler_estoque(caminho_estoque)
-    fornecedores = ler_fornecedores(caminho_fornecedores)
+    """Lê e valida as 3 planilhas, verificando também a consistência entre elas.
+    Tolera nomes de coluna alternativos e formatos numéricos/data comuns — o que
+    foi mapeado ou assumido fica em `avisos`, para transparência com o usuário.
+    """
+    avisos: list[str] = []
+    vendas = ler_vendas(caminho_vendas, avisos)
+    estoque = ler_estoque(caminho_estoque, avisos)
+    fornecedores = ler_fornecedores(caminho_fornecedores, avisos)
 
     skus_estoque = set(estoque["sku"])
     skus_fornecedores = set(fornecedores["sku"])
@@ -146,4 +347,4 @@ def carregar_dados(
             f"Existem SKUs no estoque sem nenhum fornecedor cadastrado: {sorted(sem_fornecedor)}"
         )
 
-    return DadosCarregados(vendas=vendas, estoque=estoque, fornecedores=fornecedores)
+    return DadosCarregados(vendas=vendas, estoque=estoque, fornecedores=fornecedores, avisos=avisos)
