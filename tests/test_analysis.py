@@ -422,3 +422,73 @@ def test_analisar_skus_calcula_dias_cobertura_e_custo_mensalizado_por_sku():
     assert linha["quantidade_sugerida"] == 500  # imposto pelo MOQ
     assert linha["dias_cobertura_compra_sugerida"] > 100
     assert linha["custo_mensalizado_compra"] < linha["custo_estimado_compra"]
+
+
+# ---------------------------------------------------------------------------
+# 7. Horizonte de reposição nunca pode ser menor que o lead time do fornecedor
+# ---------------------------------------------------------------------------
+def test_quantidade_sugerida_nao_zera_quando_lead_time_passa_do_horizonte_padrao():
+    # Regressão: calcular_ponto_pedido já usa lead_time_dias, mas
+    # calcular_quantidade_sugerida usava sempre um horizonte fixo de 30 dias.
+    # Com lead_time_dias > 30, um SKU podia estar abaixo do ponto de pedido
+    # (logo "Atenção"/"Crítico") e ainda assim receber quantidade_sugerida == 0,
+    # sumindo silenciosamente da lista de compras sugeridas.
+    velocidade_referencia = 0.89
+    estoque_atual = 67
+    estoque_seguranca = 29
+    lead_time_dias = 50
+
+    ponto_pedido = calcular_ponto_pedido(velocidade_referencia, lead_time_dias, estoque_seguranca)
+    assert estoque_atual <= ponto_pedido  # pré-condição do cenário: já no ponto de pedido
+
+    urgencia = classificar_urgencia(
+        estoque_atual=estoque_atual,
+        velocidade_referencia=velocidade_referencia,
+        cobertura_dias=calcular_cobertura(estoque_atual, velocidade_referencia),
+        lead_time_dias=lead_time_dias,
+        ponto_pedido=ponto_pedido,
+    )
+    assert urgencia == "Atenção"
+
+    quantidade = calcular_quantidade_sugerida(
+        estoque_atual=estoque_atual,
+        velocidade_referencia=velocidade_referencia,
+        ponto_pedido=ponto_pedido,
+        estoque_seguranca=estoque_seguranca,
+        quantidade_minima_pedido=1,
+        lead_time_dias=lead_time_dias,
+    )
+    assert quantidade > 0  # antes da correção: 0, mesmo estando em "Atenção"
+
+
+def test_analisar_skus_nao_deixa_sku_em_atencao_sumir_das_compras_sugeridas():
+    # Mesmo cenário do teste acima, mas de ponta a ponta via analisar_skus,
+    # reproduzindo o BUG 4 do relatório de auditoria (SKU "Atenção" ausente
+    # da tabela de Compras Sugeridas sem nenhuma explicação).
+    vendas = _vendas_df(
+        [
+            {"data": d, "sku": "SKU_LEAD_LONGO", "canal": "Mercado Livre", "quantidade": 1, "preco_unitario": 40.0}
+            for d in pd.date_range("2026-08-18", "2026-09-16", freq="1D").strftime("%Y-%m-%d")
+        ]
+    )
+    estoque = _estoque_df(
+        [{"sku": "SKU_LEAD_LONGO", "produto": "Produto com Lead Time Longo", "estoque_atual": 67, "estoque_minimo": 29, "deposito": "Central"}]
+    )
+    fornecedores = _fornecedores_df(
+        [
+            {
+                "sku": "SKU_LEAD_LONGO",
+                "fornecedor": "Fornecedor Distante",
+                "lead_time_dias": 50,
+                "quantidade_minima_pedido": 1,
+                "custo_unitario": 10.0,
+                "ativo": True,
+            }
+        ]
+    )
+
+    resultado = analisar_skus(vendas, estoque, fornecedores, hoje=HOJE)
+    linha = resultado.resumo.set_index("sku").loc["SKU_LEAD_LONGO"]
+
+    assert linha["urgencia"] == "Atenção"
+    assert linha["quantidade_sugerida"] > 0

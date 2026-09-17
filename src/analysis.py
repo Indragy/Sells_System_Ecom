@@ -101,16 +101,27 @@ def calcular_quantidade_sugerida(
     ponto_pedido: float,
     estoque_seguranca: int,
     quantidade_minima_pedido: int,
+    lead_time_dias: int = 0,
     horizonte_cobertura_alvo_dias: int = HORIZONTE_COBERTURA_ALVO_DIAS,
 ) -> int:
     """Quantidade sugerida de compra, respeitando a quantidade mínima de pedido (MOQ)
     do fornecedor. Só sugere compra quando o estoque está no ponto de pedido ou abaixo
     dele; caso contrário a quantidade sugerida é 0 (nenhuma ação necessária agora).
+
+    O horizonte de reposição usado é sempre pelo menos `lead_time_dias`: quando o
+    lead time do fornecedor é maior que `horizonte_cobertura_alvo_dias` (30), usar
+    só os 30 dias padrão podia zerar `necessidade_bruta` mesmo com
+    `estoque_atual <= ponto_pedido` (que já usa `lead_time_dias` na sua fórmula) —
+    ou seja, um SKU classificado "Atenção"/"Crítico" (abaixo do ponto de pedido)
+    podia sair com quantidade sugerida 0 e sumir da lista de compras, sem nenhuma
+    explicação. Usando `max(horizonte_cobertura_alvo_dias, lead_time_dias)`, sempre
+    que `estoque_atual <= ponto_pedido` a quantidade sugerida é garantidamente > 0.
     """
     if estoque_atual > ponto_pedido:
         return 0
 
-    necessidade_bruta = velocidade_referencia * horizonte_cobertura_alvo_dias + estoque_seguranca - estoque_atual
+    horizonte_efetivo = max(horizonte_cobertura_alvo_dias, lead_time_dias)
+    necessidade_bruta = velocidade_referencia * horizonte_efetivo + estoque_seguranca - estoque_atual
     necessidade_bruta = max(necessidade_bruta, 0.0)
 
     if necessidade_bruta <= 0:
@@ -333,6 +344,7 @@ def analisar_skus(
             ponto_pedido=ponto_pedido,
             estoque_seguranca=estoque_minimo,
             quantidade_minima_pedido=int(fornecedor_recomendado["quantidade_minima_pedido"]),
+            lead_time_dias=lead_time_dias,
         )
         urgencia = classificar_urgencia(
             estoque_atual=estoque_atual,
