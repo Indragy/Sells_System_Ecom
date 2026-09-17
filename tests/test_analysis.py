@@ -1,0 +1,257 @@
+"""
+Testes para src/analysis.py.
+
+Cobre os 4 cenários pedidos:
+  1. SKU sem vendas recentes
+  2. SKU com estoque zerado
+  3. SKU com múltiplos fornecedores
+  4. SKU com estoque suficiente para os próximos 60 dias
+
+Cada teste monta DataFrames mínimos em memória (sem depender dos CSVs em
+/data) para isolar exatamente a regra de negócio testada.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+
+from analysis import (  # noqa: E402
+    analisar_skus,
+    calcular_cobertura,
+    calcular_data_ruptura,
+    calcular_ponto_pedido,
+    calcular_quantidade_sugerida,
+    calcular_velocidade_vendas,
+    classificar_urgencia,
+    comparar_fornecedores,
+)
+
+HOJE = pd.Timestamp("2026-09-17")
+
+
+def _vendas_df(linhas: list[dict]) -> pd.DataFrame:
+    df = pd.DataFrame(linhas)
+    df["data"] = pd.to_datetime(df["data"])
+    return df
+
+
+def _estoque_df(linhas: list[dict]) -> pd.DataFrame:
+    return pd.DataFrame(linhas)
+
+
+def _fornecedores_df(linhas: list[dict]) -> pd.DataFrame:
+    return pd.DataFrame(linhas)
+
+
+# ---------------------------------------------------------------------------
+# 1. SKU sem vendas recentes
+# ---------------------------------------------------------------------------
+def test_sku_sem_vendas_recentes_tem_velocidade_zero_e_sem_cobertura():
+    vendas = _vendas_df(
+        [
+            # única venda há 90 dias, fora de todas as janelas (7/14/30 dias)
+            {"data": "2026-06-19", "sku": "SKU_X", "canal": "Mercado Livre", "quantidade": 5, "preco_unitario": 10.0},
+        ]
+    )
+
+    velocidades = calcular_velocidade_vendas(vendas, HOJE)
+
+    assert velocidades.loc["SKU_X", "velocidade_7d_total"] == 0.0
+    assert velocidades.loc["SKU_X", "velocidade_30d_total"] == 0.0
+    assert velocidades.loc["SKU_X", "velocidade_referencia"] == 0.0
+
+    # sem velocidade, cobertura e data de ruptura não são calculáveis (None, não erro/infinito)
+    cobertura = calcular_cobertura(estoque_atual=50, velocidade_referencia=0.0)
+    assert cobertura is None
+    assert calcular_data_ruptura(HOJE, cobertura) is None
+
+
+def test_sku_sem_vendas_recentes_com_estoque_e_classificado_como_excesso():
+    urgencia = classificar_urgencia(
+        estoque_atual=50,
+        velocidade_referencia=0.0,
+        cobertura_dias=None,
+        lead_time_dias=15,
+        ponto_pedido=10.0,
+    )
+    assert urgencia == "Excesso"
+
+
+def test_sku_sem_vendas_e_sem_estoque_e_sem_giro_nao_excesso():
+    urgencia = classificar_urgencia(
+        estoque_atual=0,
+        velocidade_referencia=0.0,
+        cobertura_dias=None,
+        lead_time_dias=15,
+        ponto_pedido=10.0,
+    )
+    assert urgencia == "Sem Giro"
+
+
+# ---------------------------------------------------------------------------
+# 2. SKU com estoque zerado
+# ---------------------------------------------------------------------------
+def test_sku_estoque_zerado_com_demanda_ativa_e_critico():
+    urgencia = classificar_urgencia(
+        estoque_atual=0,
+        velocidade_referencia=3.0,
+        cobertura_dias=0.0,
+        lead_time_dias=10,
+        ponto_pedido=40.0,
+    )
+    assert urgencia == "Crítico"
+
+
+def test_sku_estoque_zerado_sugere_compra_respeitando_moq():
+    ponto_pedido = calcular_ponto_pedido(velocidade_referencia=3.0, lead_time_dias=10, estoque_seguranca=5)
+    quantidade = calcular_quantidade_sugerida(
+        estoque_atual=0,
+        velocidade_referencia=3.0,
+        ponto_pedido=ponto_pedido,
+        estoque_seguranca=5,
+        quantidade_minima_pedido=200,  # MOQ bem maior que a necessidade calculada
+    )
+    # necessidade bruta = 3*30 + 5 - 0 = 95, mas MOQ é 200 -> deve respeitar o MOQ
+    assert quantidade == 200
+
+
+def test_sku_estoque_zerado_end_to_end_via_analisar_skus():
+    vendas = _vendas_df(
+        [
+            {"data": "2026-09-10", "sku": "SKU_ZERADO", "canal": "Mercado Livre", "quantidade": 4, "preco_unitario": 50.0},
+            {"data": "2026-09-12", "sku": "SKU_ZERADO", "canal": "Shopee", "quantidade": 3, "preco_unitario": 48.0},
+        ]
+    )
+    estoque = _estoque_df(
+        [{"sku": "SKU_ZERADO", "produto": "Produto Zerado", "estoque_atual": 0, "estoque_minimo": 5, "deposito": "Central"}]
+    )
+    fornecedores = _fornecedores_df(
+        [
+            {
+                "sku": "SKU_ZERADO",
+                "fornecedor": "Fornecedor Único",
+                "lead_time_dias": 10,
+                "quantidade_minima_pedido": 20,
+                "custo_unitario": 15.0,
+                "ativo": True,
+            }
+        ]
+    )
+
+    resultado = analisar_skus(vendas, estoque, fornecedores, hoje=HOJE)
+    linha = resultado.resumo.set_index("sku").loc["SKU_ZERADO"]
+
+    assert linha["urgencia"] == "Crítico"
+    assert linha["quantidade_sugerida"] > 0
+    assert linha["cobertura_dias"] == 0.0
+
+
+# ---------------------------------------------------------------------------
+# 3. SKU com múltiplos fornecedores
+# ---------------------------------------------------------------------------
+def test_comparar_fornecedores_calcula_margem_de_cada_um():
+    fornecedores_sku = _fornecedores_df(
+        [
+            {"sku": "SKU_MULTI", "fornecedor": "Fornecedor A", "lead_time_dias": 10, "quantidade_minima_pedido": 50, "custo_unitario": 20.0, "ativo": True},
+            {"sku": "SKU_MULTI", "fornecedor": "Fornecedor B", "lead_time_dias": 25, "quantidade_minima_pedido": 100, "custo_unitario": 15.0, "ativo": True},
+        ]
+    )
+
+    tabela = comparar_fornecedores(fornecedores_sku, preco_venda_medio=30.0)
+
+    assert len(tabela) == 2
+    # ordenado por custo unitário crescente -> Fornecedor B (mais barato) primeiro
+    assert tabela.iloc[0]["fornecedor"] == "Fornecedor B"
+    assert tabela.iloc[0]["margem_estimada"] == pytest.approx(15.0)
+    assert tabela.iloc[0]["margem_percentual"] == pytest.approx(0.5)
+    assert tabela.iloc[1]["fornecedor"] == "Fornecedor A"
+    assert tabela.iloc[1]["margem_estimada"] == pytest.approx(10.0)
+
+
+def test_analisar_skus_recomenda_fornecedor_mais_barato_e_registra_comparativo():
+    vendas = _vendas_df(
+        [
+            {"data": "2026-09-10", "sku": "SKU_MULTI", "canal": "Mercado Livre", "quantidade": 5, "preco_unitario": 30.0},
+        ]
+    )
+    estoque = _estoque_df(
+        [{"sku": "SKU_MULTI", "produto": "Produto Multi Fornecedor", "estoque_atual": 100, "estoque_minimo": 10, "deposito": "Central"}]
+    )
+    fornecedores = _fornecedores_df(
+        [
+            {"sku": "SKU_MULTI", "fornecedor": "Fornecedor A", "lead_time_dias": 10, "quantidade_minima_pedido": 50, "custo_unitario": 20.0, "ativo": True},
+            {"sku": "SKU_MULTI", "fornecedor": "Fornecedor B", "lead_time_dias": 25, "quantidade_minima_pedido": 100, "custo_unitario": 15.0, "ativo": True},
+        ]
+    )
+
+    resultado = analisar_skus(vendas, estoque, fornecedores, hoje=HOJE)
+    linha = resultado.resumo.set_index("sku").loc["SKU_MULTI"]
+
+    assert linha["n_fornecedores"] == 2
+    assert bool(linha["tem_multiplos_fornecedores"]) is True
+    assert linha["fornecedor_recomendado"] == "Fornecedor B"  # mais barato
+    assert "SKU_MULTI" in resultado.comparativo_fornecedores
+    assert len(resultado.comparativo_fornecedores["SKU_MULTI"]) == 2
+
+
+# ---------------------------------------------------------------------------
+# 4. SKU com estoque suficiente para os próximos 60 dias
+# ---------------------------------------------------------------------------
+def test_sku_com_60_dias_de_cobertura_nao_gera_sugestao_de_compra():
+    velocidade_referencia = 2.0
+    estoque_atual = int(velocidade_referencia * 60)  # exatamente 60 dias de cobertura
+
+    ponto_pedido = calcular_ponto_pedido(velocidade_referencia, lead_time_dias=15, estoque_seguranca=10)
+    quantidade = calcular_quantidade_sugerida(
+        estoque_atual=estoque_atual,
+        velocidade_referencia=velocidade_referencia,
+        ponto_pedido=ponto_pedido,
+        estoque_seguranca=10,
+        quantidade_minima_pedido=50,
+    )
+    urgencia = classificar_urgencia(
+        estoque_atual=estoque_atual,
+        velocidade_referencia=velocidade_referencia,
+        cobertura_dias=calcular_cobertura(estoque_atual, velocidade_referencia),
+        lead_time_dias=15,
+        ponto_pedido=ponto_pedido,
+    )
+
+    assert quantidade == 0
+    assert urgencia in {"OK", "Excesso"}
+
+
+def test_sku_com_estoque_excedente_end_to_end_e_classificado_sem_acao():
+    vendas = _vendas_df(
+        [
+            {"data": d, "sku": "SKU_FOLGADO", "canal": "Mercado Livre", "quantidade": 1, "preco_unitario": 25.0}
+            for d in pd.date_range("2026-08-19", "2026-09-16", freq="3D").strftime("%Y-%m-%d")
+        ]
+    )
+    estoque = _estoque_df(
+        [{"sku": "SKU_FOLGADO", "produto": "Produto com Estoque Alto", "estoque_atual": 500, "estoque_minimo": 5, "deposito": "Central"}]
+    )
+    fornecedores = _fornecedores_df(
+        [
+            {
+                "sku": "SKU_FOLGADO",
+                "fornecedor": "Fornecedor Único",
+                "lead_time_dias": 10,
+                "quantidade_minima_pedido": 30,
+                "custo_unitario": 12.0,
+                "ativo": True,
+            }
+        ]
+    )
+
+    resultado = analisar_skus(vendas, estoque, fornecedores, hoje=HOJE)
+    linha = resultado.resumo.set_index("sku").loc["SKU_FOLGADO"]
+
+    assert linha["cobertura_dias"] > 60
+    assert linha["quantidade_sugerida"] == 0
+    assert linha["urgencia"] == "Excesso"

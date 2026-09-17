@@ -1,0 +1,292 @@
+"""
+Cálculos de compras por SKU.
+
+*** IMPORTANTE ***
+TODOS os cálculos numéricos deste sistema (velocidade de venda, cobertura de
+estoque, ponto de pedido, quantidade sugerida de compra, margem por
+fornecedor) acontecem exclusivamente aqui, em código Python determinístico
+com pandas. Nada disso é delegado a um modelo de linguagem.
+
+O papel da IA, implementado em `ai_report.py`, é *ler os números já prontos*
+e apenas priorizar, justificar e redigir o relatório em linguagem natural —
+a IA nunca refaz, arredonda ou "corrige" nenhuma conta feita aqui. Isso é
+reforçado explicitamente no prompt enviado ao modelo.
+
+Este módulo não lê arquivos nem chama APIs externas: recebe os DataFrames já
+validados por `ingest.py` e devolve DataFrames/estruturas com os resultados.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+import pandas as pd
+
+JANELAS_DIAS = (7, 14, 30)
+CANAIS = {"Mercado Livre": "ml", "Shopee": "shopee"}
+
+# Peso dado a cada janela ao compor a "velocidade de referência" usada nas
+# demais contas (ponto de pedido, quantidade sugerida etc.). Dá mais peso ao
+# curto prazo, mas sem ignorar a tendência de 30 dias.
+PESOS_VELOCIDADE_REFERENCIA = {7: 0.5, 14: 0.3, 30: 0.2}
+
+HORIZONTE_COBERTURA_ALVO_DIAS = 30  # até quantos dias de estoque a compra sugerida deve cobrir
+LIMIAR_EXCESSO_DIAS = 60  # cobertura acima disso é considerada estoque parado
+
+
+def calcular_velocidade_vendas(vendas: pd.DataFrame, hoje: pd.Timestamp) -> pd.DataFrame:
+    """Velocidade de venda (unidades/dia) por SKU, em médias móveis de 7/14/30 dias,
+    total e por canal. SKUs sem nenhuma venda no período aparecem com velocidade 0.0
+    (não com NaN), pois "sem vendas recentes" é um resultado válido, não um erro.
+    """
+    skus = sorted(vendas["sku"].unique())
+    linhas = []
+    for sku in skus:
+        vendas_sku = vendas[vendas["sku"] == sku]
+        linha: dict[str, object] = {"sku": sku}
+        for janela in JANELAS_DIAS:
+            corte_inicio = hoje - pd.Timedelta(days=janela)
+            sub = vendas_sku[(vendas_sku["data"] >= corte_inicio) & (vendas_sku["data"] < hoje)]
+            linha[f"velocidade_{janela}d_total"] = sub["quantidade"].sum() / janela
+            for canal_nome, canal_sufixo in CANAIS.items():
+                qtd_canal = sub.loc[sub["canal"] == canal_nome, "quantidade"].sum()
+                linha[f"velocidade_{janela}d_{canal_sufixo}"] = qtd_canal / janela
+        linhas.append(linha)
+
+    df = pd.DataFrame(linhas).set_index("sku")
+
+    pesos_soma = sum(PESOS_VELOCIDADE_REFERENCIA.values())
+    df["velocidade_referencia"] = sum(
+        df[f"velocidade_{janela}d_total"] * peso
+        for janela, peso in PESOS_VELOCIDADE_REFERENCIA.items()
+    ) / pesos_soma
+
+    return df
+
+
+def calcular_cobertura(estoque_atual: int, velocidade_referencia: float) -> float | None:
+    """Cobertura de estoque em dias. Retorna None quando não há velocidade de venda
+    (não dá para estimar quantos dias um estoque "dura" se não há consumo)."""
+    if velocidade_referencia <= 0:
+        return None
+    return estoque_atual / velocidade_referencia
+
+
+def calcular_data_ruptura(hoje: pd.Timestamp, cobertura_dias: float | None) -> pd.Timestamp | None:
+    """Data estimada em que o estoque chega a zero, assumindo velocidade constante."""
+    if cobertura_dias is None:
+        return None
+    return hoje + pd.Timedelta(days=cobertura_dias)
+
+
+def escolher_fornecedor_recomendado(fornecedores_sku: pd.DataFrame) -> pd.Series:
+    """Escolhe o fornecedor recomendado para um SKU entre os ativos: menor custo
+    unitário primeiro, com o menor lead time como critério de desempate."""
+    ativos = fornecedores_sku[fornecedores_sku["ativo"]]
+    if ativos.empty:
+        ativos = fornecedores_sku  # fallback: nenhum ativo, considera todos
+    escolhido = ativos.sort_values(["custo_unitario", "lead_time_dias"]).iloc[0]
+    return escolhido
+
+
+def calcular_ponto_pedido(velocidade_referencia: float, lead_time_dias: int, estoque_seguranca: int) -> float:
+    """Ponto de pedido = consumo esperado durante o lead time do fornecedor + estoque
+    de segurança. Quando o estoque disponível cai até esse nível, é hora de comprar."""
+    return velocidade_referencia * lead_time_dias + estoque_seguranca
+
+
+def calcular_quantidade_sugerida(
+    estoque_atual: int,
+    velocidade_referencia: float,
+    ponto_pedido: float,
+    estoque_seguranca: int,
+    quantidade_minima_pedido: int,
+    horizonte_cobertura_alvo_dias: int = HORIZONTE_COBERTURA_ALVO_DIAS,
+) -> int:
+    """Quantidade sugerida de compra, respeitando a quantidade mínima de pedido (MOQ)
+    do fornecedor. Só sugere compra quando o estoque está no ponto de pedido ou abaixo
+    dele; caso contrário a quantidade sugerida é 0 (nenhuma ação necessária agora).
+    """
+    if estoque_atual > ponto_pedido:
+        return 0
+
+    necessidade_bruta = velocidade_referencia * horizonte_cobertura_alvo_dias + estoque_seguranca - estoque_atual
+    necessidade_bruta = max(necessidade_bruta, 0.0)
+
+    if necessidade_bruta <= 0:
+        return 0
+
+    quantidade = max(necessidade_bruta, quantidade_minima_pedido)
+    return math.ceil(quantidade)
+
+
+def classificar_urgencia(
+    estoque_atual: int,
+    velocidade_referencia: float,
+    cobertura_dias: float | None,
+    lead_time_dias: int,
+    ponto_pedido: float,
+) -> str:
+    """Classifica a urgência de ação para o SKU:
+    - "Crítico": estoque zerado com demanda ativa, ou cobertura menor que o lead
+      time do fornecedor (o pedido não chega a tempo de evitar ruptura).
+    - "Atenção": estoque já no ponto de pedido ou abaixo, mas ainda há cobertura
+      maior que o lead time (dá tempo de agir sem ruptura iminente).
+    - "Excesso": sem risco de ruptura e cobertura muito acima do normal (estoque
+      parado) ou item sem nenhuma venda recente mas com estoque em mãos.
+    - "Sem Giro": sem vendas recentes e sem estoque relevante — não há ação de
+      compra a fazer nem excesso a resolver.
+    - "OK": nenhuma das situações acima; estoque saudável.
+    """
+    if estoque_atual <= 0:
+        return "Crítico" if velocidade_referencia > 0 else "Sem Giro"
+
+    if velocidade_referencia == 0:
+        return "Excesso" if estoque_atual > 0 else "Sem Giro"
+
+    if cobertura_dias is not None and cobertura_dias <= lead_time_dias:
+        return "Crítico"
+    if estoque_atual <= ponto_pedido:
+        return "Atenção"
+    if cobertura_dias is not None and cobertura_dias > LIMIAR_EXCESSO_DIAS:
+        return "Excesso"
+    return "OK"
+
+
+def calcular_preco_venda_medio(vendas: pd.DataFrame, sku: str) -> float | None:
+    """Preço médio de venda (ponderado pela quantidade) do SKU em todo o histórico
+    disponível. Usado como referência para estimar margem por fornecedor."""
+    vendas_sku = vendas[vendas["sku"] == sku]
+    if vendas_sku.empty or vendas_sku["quantidade"].sum() == 0:
+        return None
+    receita = (vendas_sku["quantidade"] * vendas_sku["preco_unitario"]).sum()
+    return receita / vendas_sku["quantidade"].sum()
+
+
+def comparar_fornecedores(fornecedores_sku: pd.DataFrame, preco_venda_medio: float | None) -> pd.DataFrame:
+    """Tabela comparativa de margem por fornecedor de um SKU. Só é relevante quando
+    o SKU tem mais de um fornecedor cadastrado (permite decidir qual usar)."""
+    tabela = fornecedores_sku[
+        ["fornecedor", "lead_time_dias", "quantidade_minima_pedido", "custo_unitario", "ativo"]
+    ].copy()
+    if preco_venda_medio is None:
+        tabela["margem_estimada"] = None
+        tabela["margem_percentual"] = None
+    else:
+        tabela["margem_estimada"] = preco_venda_medio - tabela["custo_unitario"]
+        tabela["margem_percentual"] = tabela["margem_estimada"] / preco_venda_medio
+    return tabela.sort_values("custo_unitario").reset_index(drop=True)
+
+
+@dataclass
+class ResultadoAnalise:
+    """Resultado completo da análise: uma linha resumo por SKU e, para os SKUs com
+    mais de um fornecedor, a tabela comparativa de margem."""
+
+    resumo: pd.DataFrame
+    comparativo_fornecedores: dict[str, pd.DataFrame] = field(default_factory=dict)
+
+
+def analisar_skus(
+    vendas: pd.DataFrame,
+    estoque: pd.DataFrame,
+    fornecedores: pd.DataFrame,
+    hoje: pd.Timestamp | None = None,
+) -> ResultadoAnalise:
+    """Executa a análise completa por SKU. Todas as contas são feitas aqui; nenhuma
+    chamada de rede ou de IA acontece neste módulo."""
+    if hoje is None:
+        hoje = (vendas["data"].max() + pd.Timedelta(days=1)) if not vendas.empty else pd.Timestamp.today().normalize()
+
+    velocidades = calcular_velocidade_vendas(vendas, hoje)
+
+    linhas = []
+    comparativos: dict[str, pd.DataFrame] = {}
+
+    for _, item_estoque in estoque.iterrows():
+        sku = item_estoque["sku"]
+        fornecedores_sku = fornecedores[fornecedores["sku"] == sku]
+        if fornecedores_sku.empty:
+            raise ValueError(f"SKU {sku} não possui fornecedor cadastrado.")
+
+        vel_row = velocidades.loc[sku] if sku in velocidades.index else pd.Series(
+            {f"velocidade_{j}d_total": 0.0 for j in JANELAS_DIAS} | {"velocidade_referencia": 0.0}
+        )
+        velocidade_referencia = float(vel_row["velocidade_referencia"])
+
+        estoque_atual = int(item_estoque["estoque_atual"])
+        estoque_minimo = int(item_estoque["estoque_minimo"])
+
+        fornecedor_recomendado = escolher_fornecedor_recomendado(fornecedores_sku)
+        lead_time_dias = int(fornecedor_recomendado["lead_time_dias"])
+
+        cobertura_dias = calcular_cobertura(estoque_atual, velocidade_referencia)
+        data_ruptura = calcular_data_ruptura(hoje, cobertura_dias)
+        ponto_pedido = calcular_ponto_pedido(velocidade_referencia, lead_time_dias, estoque_minimo)
+        quantidade_sugerida = calcular_quantidade_sugerida(
+            estoque_atual=estoque_atual,
+            velocidade_referencia=velocidade_referencia,
+            ponto_pedido=ponto_pedido,
+            estoque_seguranca=estoque_minimo,
+            quantidade_minima_pedido=int(fornecedor_recomendado["quantidade_minima_pedido"]),
+        )
+        urgencia = classificar_urgencia(
+            estoque_atual=estoque_atual,
+            velocidade_referencia=velocidade_referencia,
+            cobertura_dias=cobertura_dias,
+            lead_time_dias=lead_time_dias,
+            ponto_pedido=ponto_pedido,
+        )
+
+        preco_venda_medio = calcular_preco_venda_medio(vendas, sku)
+        margem_estimada = (
+            preco_venda_medio - float(fornecedor_recomendado["custo_unitario"])
+            if preco_venda_medio is not None
+            else None
+        )
+        margem_percentual = (
+            margem_estimada / preco_venda_medio if margem_estimada is not None and preco_venda_medio else None
+        )
+
+        custo_estimado_compra = quantidade_sugerida * float(fornecedor_recomendado["custo_unitario"])
+
+        tem_multiplos_fornecedores = len(fornecedores_sku) > 1
+        if tem_multiplos_fornecedores:
+            comparativos[sku] = comparar_fornecedores(fornecedores_sku, preco_venda_medio)
+
+        linhas.append(
+            {
+                "sku": sku,
+                "produto": item_estoque["produto"],
+                "estoque_atual": estoque_atual,
+                "estoque_minimo": estoque_minimo,
+                "velocidade_7d_total": float(vel_row["velocidade_7d_total"]),
+                "velocidade_14d_total": float(vel_row["velocidade_14d_total"]),
+                "velocidade_30d_total": float(vel_row["velocidade_30d_total"]),
+                "velocidade_referencia": velocidade_referencia,
+                "cobertura_dias": cobertura_dias,
+                "data_estimada_ruptura": data_ruptura,
+                "fornecedor_recomendado": fornecedor_recomendado["fornecedor"],
+                "lead_time_dias": lead_time_dias,
+                "custo_unitario": float(fornecedor_recomendado["custo_unitario"]),
+                "quantidade_minima_pedido": int(fornecedor_recomendado["quantidade_minima_pedido"]),
+                "ponto_pedido": ponto_pedido,
+                "quantidade_sugerida": quantidade_sugerida,
+                "custo_estimado_compra": custo_estimado_compra,
+                "urgencia": urgencia,
+                "preco_venda_medio": preco_venda_medio,
+                "margem_estimada": margem_estimada,
+                "margem_percentual": margem_percentual,
+                "n_fornecedores": len(fornecedores_sku),
+                "tem_multiplos_fornecedores": tem_multiplos_fornecedores,
+            }
+        )
+
+    ordem_urgencia = {"Crítico": 0, "Atenção": 1, "OK": 2, "Excesso": 3, "Sem Giro": 4}
+    resumo = pd.DataFrame(linhas)
+    resumo["_ordem_urgencia"] = resumo["urgencia"].map(ordem_urgencia)
+    resumo = resumo.sort_values(["_ordem_urgencia", "cobertura_dias"], na_position="last").drop(
+        columns="_ordem_urgencia"
+    ).reset_index(drop=True)
+
+    return ResultadoAnalise(resumo=resumo, comparativo_fornecedores=comparativos)

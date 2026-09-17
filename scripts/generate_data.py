@@ -13,6 +13,7 @@ Reprodutível via seed fixo. Rode com: python scripts/generate_data.py
 from __future__ import annotations
 
 import datetime as dt
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -20,7 +21,11 @@ import pandas as pd
 
 SEED = 42
 N_DAYS = 60
-DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+ROOT_DIR = Path(__file__).resolve().parent.parent
+DATA_DIR = ROOT_DIR / "data"
+
+sys.path.insert(0, str(ROOT_DIR / "src"))
+from analysis import calcular_velocidade_vendas  # noqa: E402  (import após ajustar sys.path)
 
 # Catálogo de produtos com perfil de venda (média de unidades/dia por canal).
 # "perfil" só é usado para gerar os dados; não existe na planilha final.
@@ -98,32 +103,51 @@ def gerar_vendas(rng: np.random.Generator) -> pd.DataFrame:
     return df
 
 
-def velocidade_30d(vendas: pd.DataFrame, sku: str) -> float:
-    hoje = dt.date(2026, 9, 17)
-    corte = hoje - dt.timedelta(days=30)
-    sub = vendas[(vendas["sku"] == sku) & (pd.to_datetime(vendas["data"]).dt.date > corte)]
-    return sub["quantidade"].sum() / 30.0
+def calcular_velocidades_referencia(vendas: pd.DataFrame) -> pd.Series:
+    """Reusa a mesma função de analysis.py para calibrar o estoque fictício contra
+    exatamente a velocidade de referência que a análise real vai calcular depois
+    (evita SKUs "normais" caírem na fronteira Crítico/OK por causa de arredondamento)."""
+    vendas_dt = vendas.copy()
+    vendas_dt["data"] = pd.to_datetime(vendas_dt["data"])
+    hoje = pd.Timestamp(dt.date(2026, 9, 17))
+    velocidades = calcular_velocidade_vendas(vendas_dt, hoje)
+    return velocidades["velocidade_referencia"]
+
+
+def _lead_time_fornecedor_recomendado(sku: str) -> int:
+    """Espelha a escolha do fornecedor recomendado em analysis.py (menor custo
+    unitário, desempate por menor lead time), para calibrar o estoque gerado."""
+    fornecedores_ordenados = sorted(FORNECEDORES[sku], key=lambda f: (f[3], f[1]))
+    return fornecedores_ordenados[0][1]
+
+
+# SKUs "normais" escolhidos para ficarem propositalmente perto do ponto de
+# pedido (cenário de "Atenção": ainda dá tempo de agir, mas já é hora de comprar).
+SKUS_EM_ATENCAO = {"SKU002", "SKU016"}
 
 
 def gerar_estoque(vendas: pd.DataFrame) -> pd.DataFrame:
+    velocidades_referencia = calcular_velocidades_referencia(vendas)
     linhas = []
     for sku, produto, _ml, _shopee, _preco, perfil in CATALOGO:
-        vel = velocidade_30d(vendas, sku)
-        vel = max(vel, 0.05)  # evita zero absoluto
-        lead_time = FORNECEDORES[sku][0][1]
+        vel = max(float(velocidades_referencia.get(sku, 0.0)), 0.05)  # evita zero absoluto
+        lead_time = _lead_time_fornecedor_recomendado(sku)
+        estoque_minimo = int(round(vel * 7))
 
         if perfil == "rapido":
             # Estoque cobre bem menos que o lead time do fornecedor -> risco de ruptura.
             estoque_atual = int(round(vel * lead_time * 0.35))
-            estoque_minimo = int(round(vel * 10))
         elif perfil == "lento":
             # Estoque parado, cobertura bem acima de 60 dias -> excesso.
             estoque_atual = int(round(vel * 220)) + 40
             estoque_minimo = int(round(vel * 15)) + 5
         else:
-            dias_cobertura_alvo = 20
-            estoque_atual = int(round(vel * dias_cobertura_alvo))
-            estoque_minimo = int(round(vel * 7))
+            # Cobertura folgada em relação ao lead time do próprio fornecedor,
+            # para não disparar falso risco de ruptura em itens saudáveis.
+            estoque_atual = int(round(vel * (1.5 * lead_time + 12)))
+            if sku in SKUS_EM_ATENCAO:
+                ponto_pedido_aprox = vel * lead_time + estoque_minimo
+                estoque_atual = int(round(ponto_pedido_aprox * 0.85))
 
         linhas.append(
             {
