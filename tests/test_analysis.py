@@ -25,6 +25,7 @@ from analysis import (  # noqa: E402
     calcular_cobertura,
     calcular_data_ruptura,
     calcular_indicadores_financeiros,
+    calcular_mensalizacao_compra,
     calcular_ponto_pedido,
     calcular_quantidade_sugerida,
     calcular_velocidade_vendas,
@@ -331,3 +332,93 @@ def test_analisar_skus_inclui_indicadores_financeiros_no_resultado():
 
     assert "faturamento_total_periodo" in resultado.financeiro
     assert "classificacao_saude_compra" in resultado.financeiro
+
+
+# ---------------------------------------------------------------------------
+# 6. Mensalização de compras infladas por MOQ (pedido mínimo do fornecedor)
+# ---------------------------------------------------------------------------
+def test_compra_que_dura_muito_mais_que_o_horizonte_e_mensalizada_para_baixo():
+    # MOQ obriga comprar 500 unidades de um item que vende ~0.81/dia — a compra
+    # dura ~617 dias. Cobrar o custo inteiro contra só 30 dias é injusto.
+    dias_cobertura, custo_mensalizado = calcular_mensalizacao_compra(
+        quantidade_sugerida=500, velocidade_referencia=0.81, custo_estimado_compra=4675.0
+    )
+    assert dias_cobertura == pytest.approx(500 / 0.81)
+    assert custo_mensalizado < 4675.0
+    assert custo_mensalizado == pytest.approx(4675.0 * (30 / (500 / 0.81)))
+
+
+def test_compra_que_dura_exatamente_o_horizonte_nao_e_descontada():
+    dias_cobertura, custo_mensalizado = calcular_mensalizacao_compra(
+        quantidade_sugerida=21, velocidade_referencia=0.7, custo_estimado_compra=1033.0
+    )
+    assert dias_cobertura == pytest.approx(30.0, abs=0.1)
+    assert custo_mensalizado == pytest.approx(1033.0)
+
+
+def test_compra_sem_velocidade_de_venda_usa_custo_cheio_por_seguranca():
+    dias_cobertura, custo_mensalizado = calcular_mensalizacao_compra(
+        quantidade_sugerida=10, velocidade_referencia=0.0, custo_estimado_compra=500.0
+    )
+    assert dias_cobertura is None
+    assert custo_mensalizado == pytest.approx(500.0)
+
+
+def test_saude_financeira_usa_custo_mensalizado_nao_o_desembolso_bruto():
+    # Faturamento baixo, mas a única compra sugerida tem MOQ alto e dura muitos
+    # meses: o desembolso imediato pareceria "impagável" contra 30 dias de
+    # faturamento, mas o impacto mensal real é pequeno — não deveria dar "crítico".
+    vendas = _vendas_df(
+        [
+            {"data": "2026-08-01", "sku": "SKU_MOQ", "canal": "Mercado Livre", "quantidade": 50, "preco_unitario": 100.0},
+            {"data": "2026-08-30", "sku": "SKU_MOQ", "canal": "Mercado Livre", "quantidade": 50, "preco_unitario": 100.0},
+        ]
+    )
+    resumo = pd.DataFrame(
+        {
+            "quantidade_sugerida": [500],
+            "custo_estimado_compra": [4675.0],
+            "custo_mensalizado_compra": [227.20],
+        }
+    )
+
+    financeiro = calcular_indicadores_financeiros(vendas, resumo)
+
+    assert financeiro["custo_total_compras_sugeridas"] == pytest.approx(4675.0)
+    assert financeiro["custo_mensalizado_compras_sugeridas"] == pytest.approx(227.20)
+    # Contra o desembolso bruto (R$4.675) o faturamento projetado (R$10.000)
+    # já daria "crítico" seria falso positivo; usando o custo mensalizado
+    # (R$227,20) a classificação correta é "saudável".
+    assert financeiro["classificacao_saude_compra"] == "saudavel"
+    assert financeiro["saldo_projetado_apos_compras"] > 0
+
+
+def test_analisar_skus_calcula_dias_cobertura_e_custo_mensalizado_por_sku():
+    vendas = _vendas_df(
+        [
+            {"data": d, "sku": "SKU_MOQ", "canal": "Mercado Livre", "quantidade": 1, "preco_unitario": 50.0}
+            for d in pd.date_range("2026-08-18", "2026-09-16", freq="1D").strftime("%Y-%m-%d")
+        ]
+    )
+    estoque = _estoque_df(
+        [{"sku": "SKU_MOQ", "produto": "Produto com MOQ alto", "estoque_atual": 0, "estoque_minimo": 5, "deposito": "Central"}]
+    )
+    fornecedores = _fornecedores_df(
+        [
+            {
+                "sku": "SKU_MOQ",
+                "fornecedor": "Fornecedor MOQ Alto",
+                "lead_time_dias": 10,
+                "quantidade_minima_pedido": 500,
+                "custo_unitario": 9.35,
+                "ativo": True,
+            }
+        ]
+    )
+
+    resultado = analisar_skus(vendas, estoque, fornecedores, hoje=HOJE)
+    linha = resultado.resumo.set_index("sku").loc["SKU_MOQ"]
+
+    assert linha["quantidade_sugerida"] == 500  # imposto pelo MOQ
+    assert linha["dias_cobertura_compra_sugerida"] > 100
+    assert linha["custo_mensalizado_compra"] < linha["custo_estimado_compra"]

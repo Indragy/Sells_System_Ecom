@@ -163,6 +163,36 @@ def calcular_preco_venda_medio(vendas: pd.DataFrame, sku: str) -> float | None:
     return receita / vendas_sku["quantidade"].sum()
 
 
+def calcular_mensalizacao_compra(
+    quantidade_sugerida: int,
+    velocidade_referencia: float,
+    custo_estimado_compra: float,
+    horizonte_dias: int = HORIZONTE_COBERTURA_ALVO_DIAS,
+) -> tuple[float | None, float]:
+    """Quando a quantidade mínima de pedido (MOQ) de um fornecedor obriga a
+    comprar muito mais do que o necessário para `horizonte_dias`, a compra
+    resultante dura bem mais que esse horizonte — às vezes muitos meses.
+    Cobrar o custo TOTAL dessa compra contra apenas `horizonte_dias` de
+    faturamento é enganoso (parece "impagável" mesmo quando é, na verdade,
+    um investimento pontual que se paga ao longo de vários meses).
+
+    Retorna (dias_de_cobertura_que_a_compra_fornece, custo_mensalizado): o
+    custo já dividido proporcionalmente pelo tempo real que a compra vai
+    durar, para comparação justa com o faturamento de um único horizonte.
+    Sem velocidade de venda não há como estimar duração — usa-se o custo
+    cheio (mais conservador) nesse caso.
+    """
+    if velocidade_referencia <= 0 or quantidade_sugerida <= 0:
+        return None, custo_estimado_compra
+
+    dias_cobertura_compra = quantidade_sugerida / velocidade_referencia
+    if dias_cobertura_compra <= 0:
+        return dias_cobertura_compra, custo_estimado_compra
+
+    fator_mensalizacao = min(1.0, horizonte_dias / dias_cobertura_compra)
+    return dias_cobertura_compra, custo_estimado_compra * fator_mensalizacao
+
+
 def calcular_indicadores_financeiros(
     vendas: pd.DataFrame,
     resumo: pd.DataFrame,
@@ -189,14 +219,26 @@ def calcular_indicadores_financeiros(
     faturamento_diario_medio = faturamento_total_periodo / dias_periodo if dias_periodo > 0 else 0.0
     faturamento_projetado_horizonte = faturamento_diario_medio * horizonte_dias
 
-    custo_total_compras_sugeridas = float(
-        resumo.loc[resumo["quantidade_sugerida"] > 0, "custo_estimado_compra"].sum()
-    )
+    a_comprar = resumo.loc[resumo["quantidade_sugerida"] > 0]
+    # Desembolso imediato: quanto sai do caixa agora para fechar todos os pedidos
+    # sugeridos, à vista — não depende de quanto tempo o estoque comprado dura.
+    custo_total_compras_sugeridas = float(a_comprar["custo_estimado_compra"].sum())
+    # Impacto mensal equivalente: o mesmo desembolso, mas com compras que duram
+    # mais que `horizonte_dias` (comum quando o pedido mínimo do fornecedor
+    # obriga a comprar muito mais do que o necessário) contabilizadas apenas
+    # pela fração proporcional a esse horizonte — ver calcular_mensalizacao_compra.
+    # É essa versão que se compara de forma justa ao faturamento projetado.
+    if "custo_mensalizado_compra" in a_comprar.columns:
+        custo_mensalizado_compras_sugeridas = float(a_comprar["custo_mensalizado_compra"].sum())
+    else:
+        custo_mensalizado_compras_sugeridas = custo_total_compras_sugeridas
 
-    saldo_projetado_apos_compras = faturamento_projetado_horizonte - custo_total_compras_sugeridas
+    saldo_projetado_apos_compras = faturamento_projetado_horizonte - custo_mensalizado_compras_sugeridas
 
     if faturamento_projetado_horizonte > 0:
-        percentual_faturamento_comprometido = custo_total_compras_sugeridas / faturamento_projetado_horizonte * 100
+        percentual_faturamento_comprometido = (
+            custo_mensalizado_compras_sugeridas / faturamento_projetado_horizonte * 100
+        )
     else:
         percentual_faturamento_comprometido = None
 
@@ -216,6 +258,7 @@ def calcular_indicadores_financeiros(
         "horizonte_projecao_dias": horizonte_dias,
         "faturamento_projetado_horizonte": faturamento_projetado_horizonte,
         "custo_total_compras_sugeridas": custo_total_compras_sugeridas,
+        "custo_mensalizado_compras_sugeridas": custo_mensalizado_compras_sugeridas,
         "saldo_projetado_apos_compras": saldo_projetado_apos_compras,
         "percentual_faturamento_comprometido": percentual_faturamento_comprometido,
         "classificacao_saude_compra": classificacao_saude_compra,
@@ -310,6 +353,11 @@ def analisar_skus(
         )
 
         custo_estimado_compra = quantidade_sugerida * float(fornecedor_recomendado["custo_unitario"])
+        dias_cobertura_compra, custo_mensalizado_compra = calcular_mensalizacao_compra(
+            quantidade_sugerida=quantidade_sugerida,
+            velocidade_referencia=velocidade_referencia,
+            custo_estimado_compra=custo_estimado_compra,
+        )
 
         tem_multiplos_fornecedores = len(fornecedores_sku) > 1
         if tem_multiplos_fornecedores:
@@ -334,6 +382,8 @@ def analisar_skus(
                 "ponto_pedido": ponto_pedido,
                 "quantidade_sugerida": quantidade_sugerida,
                 "custo_estimado_compra": custo_estimado_compra,
+                "dias_cobertura_compra_sugerida": dias_cobertura_compra,
+                "custo_mensalizado_compra": custo_mensalizado_compra,
                 "urgencia": urgencia,
                 "preco_venda_medio": preco_venda_medio,
                 "margem_estimada": margem_estimada,

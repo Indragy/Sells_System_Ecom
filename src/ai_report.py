@@ -66,13 +66,23 @@ Conhecimento de domínio que você deve aplicar:
   que sai); por que uma sugestão de compra só é saudável quando o custo
   total é uma fração razoável do faturamento esperado no mesmo período —
   gastar mais para repor estoque do que a empresa fatura nesse horizonte é
-  um sinal de alerta financeiro, não um detalhe menor. O campo `financeiro`
-  do contexto já traz faturamento do período, faturamento projetado para o
-  horizonte de compra, custo total das compras sugeridas, saldo projetado e
-  uma classificação (`saudavel`/`atencao`/`critico`/`sem_referencia`) — use
-  esses números (já calculados, nunca refeitos por você) para comentar a
-  saúde financeira do plano quando for gerar os documentos, especialmente
-  se a classificação for `critico`.
+  um sinal de alerta financeiro, não um detalhe menor. Também entenda que
+  o pedido mínimo de um fornecedor (MOQ) pode obrigar a comprar muito mais
+  do que o necessário para o horizonte de 30 dias — essa compra vai durar
+  vários meses em estoque, então NÃO é correto comparar o custo cheio dela
+  contra só um mês de faturamento (isso exagera o risco). O campo
+  `financeiro` do contexto já traz: faturamento do período, faturamento
+  projetado para o horizonte de compra, `custo_total_compras_sugeridas`
+  (desembolso imediato à vista, independente de quanto tempo dura),
+  `custo_mensalizado_compras_sugeridas` (o mesmo custo já rateado pelo
+  tempo real que a compra cobre — é este que deve ser comparado ao
+  faturamento projetado), saldo projetado (baseado no mensalizado) e uma
+  classificação (`saudavel`/`atencao`/`critico`/`sem_referencia`). Use
+  esses números exatamente como estão (nunca refaça a conta) para comentar
+  a saúde financeira do plano quando for gerar os documentos — se o
+  desembolso imediato parecer alto mas o mensalizado for saudável, deixe
+  isso claro em vez de soar alarmista à toa; se mesmo o mensalizado for
+  `critico`, avise com destaque.
 
 Regras inegociáveis:
 1. TODOS os números (velocidade de venda, cobertura, ponto de pedido,
@@ -467,6 +477,8 @@ def _secao_saude_financeira(financeiro: dict) -> list[str]:
     rotulo = CLASSIFICACAO_SAUDE_COMPRA_LABELS.get(classificacao, classificacao)
     percentual = financeiro.get("percentual_faturamento_comprometido")
     horizonte = financeiro.get("horizonte_projecao_dias", 30)
+    custo_bruto = financeiro.get("custo_total_compras_sugeridas")
+    custo_mensalizado = financeiro.get("custo_mensalizado_compras_sugeridas", custo_bruto)
 
     linhas = [
         "## Saúde Financeira da Compra",
@@ -475,14 +487,25 @@ def _secao_saude_financeira(financeiro: dict) -> list[str]:
         f"**{_formatar_moeda(financeiro.get('faturamento_total_periodo'))}**",
         f"- Faturamento projetado para os próximos {horizonte} dias (no ritmo atual de vendas): "
         f"**{_formatar_moeda(financeiro.get('faturamento_projetado_horizonte'))}**",
-        f"- Custo total das compras sugeridas: **{_formatar_moeda(financeiro.get('custo_total_compras_sugeridas'))}**",
-        f"- Saldo projetado após as compras: **{_formatar_moeda(financeiro.get('saldo_projetado_apos_compras'))}**",
+        f"- Desembolso imediato necessário para fechar todos os pedidos sugeridos: "
+        f"**{_formatar_moeda(custo_bruto)}**",
     ]
+
+    if custo_mensalizado is not None and custo_bruto is not None and abs(custo_mensalizado - custo_bruto) > 0.01:
+        linhas.append(
+            f"- Impacto mensal equivalente: **{_formatar_moeda(custo_mensalizado)}** — quando o pedido "
+            "mínimo de um fornecedor obriga a comprar mais do que o necessário para "
+            f"{horizonte} dias, essa compra dura mais tempo em estoque; por isso o custo é "
+            "rateado pelo período real que ela cobre, em vez de jogado inteiro contra um único "
+            "mês de faturamento (o que exageraria o risco)."
+        )
+
+    linhas.append(f"- Saldo projetado após as compras: **{_formatar_moeda(financeiro.get('saldo_projetado_apos_compras'))}**")
 
     if percentual is not None:
         linhas.append(
-            f"- As compras sugeridas comprometem **{percentual:.1f}%** do faturamento projetado "
-            f"— classificação: **{rotulo}**."
+            f"- O impacto mensal das compras sugeridas representa **{percentual:.1f}%** do faturamento "
+            f"projetado — classificação: **{rotulo}**."
         )
     else:
         linhas.append(
@@ -492,11 +515,17 @@ def _secao_saude_financeira(financeiro: dict) -> list[str]:
 
     if classificacao == "critico":
         linhas.append(
-            "  - **Atenção**: o custo das compras sugeridas ultrapassa o faturamento projetado. "
-            "Isso costuma acontecer quando vários SKUs estão críticos ao mesmo tempo, ou o "
-            "faturamento do período é baixo. Considere priorizar primeiro os itens \"Crítico\" "
-            "da tabela abaixo, negociar prazo de pagamento com fornecedores, ou revisar se todas "
-            "as quantidades sugeridas realmente precisam ser compradas de uma vez."
+            "  - **Atenção**: mesmo já considerando que compras grandes (por pedido mínimo do "
+            "fornecedor) duram vários meses, o impacto mensal ainda ultrapassa o faturamento "
+            "projetado. Isso costuma acontecer quando vários SKUs estão críticos ao mesmo tempo, "
+            "ou o faturamento do período é baixo. Considere priorizar primeiro os itens "
+            "\"Crítico\" da tabela abaixo, negociar prazo de pagamento com fornecedores, ou "
+            "revisar se todas as quantidades sugeridas realmente precisam ser compradas de uma vez."
+        )
+    elif custo_mensalizado is not None and custo_bruto is not None and custo_mensalizado < custo_bruto:
+        linhas.append(
+            "  - O desembolso imediato pode parecer alto isoladamente, mas como essas compras vão "
+            "durar vários meses em estoque, o impacto real no caixa mensal é saudável."
         )
 
     linhas.append("")
@@ -580,8 +609,8 @@ def _resumo_curto(payload: dict) -> str:
     if percentual is not None:
         rotulo = CLASSIFICACAO_SAUDE_COMPRA_LABELS.get(financeiro.get("classificacao_saude_compra"), "")
         frase += (
-            f" As compras sugeridas comprometem {percentual:.1f}% do faturamento projetado "
-            f"({rotulo})."
+            f" O impacto mensal das compras sugeridas representa {percentual:.1f}% do faturamento "
+            f"projetado ({rotulo})."
         )
     return frase
 

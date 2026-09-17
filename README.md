@@ -147,11 +147,28 @@ deploy no [Vercel](https://vercel.com). Fluxo de uso:
      recomendado, custo estimado, urgência, justificativa e pontos críticos.
      Também traz uma seção de **Saúde Financeira da Compra**: faturamento do
      período, faturamento projetado para o horizonte de compra (30 dias, no
-     ritmo atual de vendas), custo total das compras sugeridas, saldo
-     projetado e uma classificação (Saudável/Atenção/Crítico) — para que uma
-     sugestão de compra nunca apareça sem contexto de quanto a empresa
-     fatura. Tudo calculado em `analysis.calcular_indicadores_financeiros`,
-     nunca pela IA.
+     ritmo atual de vendas), desembolso imediato necessário, saldo projetado
+     e uma classificação (Saudável/Atenção/Crítico) — para que uma sugestão
+     de compra nunca apareça sem contexto de quanto a empresa fatura. Tudo
+     calculado em `analysis.calcular_indicadores_financeiros`, nunca pela IA.
+
+     **Importante sobre pedido mínimo (MOQ):** quando um fornecedor exige
+     comprar mais unidades do que o necessário para 30 dias, essa compra vai
+     durar vários meses em estoque. Comparar o custo *cheio* dela contra só
+     um mês de faturamento exageraria o risco (poderia acusar "crítico"
+     mesmo com as finanças saudáveis). Por isso o sistema calcula também um
+     **custo mensalizado** (`analysis.calcular_mensalizacao_compra`): o
+     mesmo custo, rateado pelo tempo real que a compra cobre — é esse valor
+     que entra na classificação de saúde, com o desembolso imediato bruto
+     sempre mostrado ao lado, sem ser escondido.
+
+     **Sobre o termo "lucro":** o `saldo_projetado_apos_compras` é uma
+     conta de fluxo de caixa (faturamento esperado menos custo mensal
+     equivalente de reposição de estoque), não um cálculo contábil de lucro
+     líquido (que também descontaria o custo dos produtos já vendidos,
+     impostos, despesas fixas etc.). Isso já existe por SKU nos campos
+     `margem_estimada`/`margem_percentual` (preço médio de venda menos
+     custo do fornecedor).
 3. Depois disso, você pode continuar a conversa (ex.: "por que o SKU008 está
    crítico?") — o agente responde usando os mesmos números já calculados,
    sem recalcular nada e sem inventar dados.

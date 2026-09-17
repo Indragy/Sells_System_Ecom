@@ -413,10 +413,18 @@
       { rotulo: 'Críticos', valor: contar('Crítico'), cor: CORES_URGENCIA['Crítico'].fg },
       { rotulo: 'Em atenção', valor: contar('Atenção'), cor: CORES_URGENCIA['Atenção'].fg },
       { rotulo: 'Excesso de estoque', valor: contar('Excesso'), cor: CORES_URGENCIA['Excesso'].fg },
-      { rotulo: 'Custo de compra sugerido', valor: formatarMoeda(custoTotal), cor: '#24211d' },
+      { rotulo: 'Desembolso imediato (compras)', valor: formatarMoeda(custoTotal), cor: '#24211d' },
     ];
 
     if (financeiro && financeiro.faturamento_projetado_horizonte !== undefined) {
+      const custoMensalizado = financeiro.custo_mensalizado_compras_sugeridas;
+      if (custoMensalizado !== undefined && Math.abs(custoMensalizado - custoTotal) > 0.01) {
+        cartoes.push({
+          rotulo: 'Impacto mensal equivalente',
+          valor: formatarMoeda(custoMensalizado),
+          cor: '#24211d',
+        });
+      }
       cartoes.push(
         { rotulo: `Faturamento projetado (${financeiro.horizonte_projecao_dias || 30}d)`, valor: formatarMoeda(financeiro.faturamento_projetado_horizonte), cor: '#24211d' },
         { rotulo: 'Saldo projetado após compras', valor: formatarMoeda(financeiro.saldo_projetado_apos_compras), cor: (financeiro.saldo_projetado_apos_compras || 0) < 0 ? CORES_SAUDE_COMPRA.critico.fg : CORES_SAUDE_COMPRA.saudavel.fg },
