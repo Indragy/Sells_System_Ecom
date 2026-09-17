@@ -90,40 +90,33 @@ Regras inegociáveis:
    resposta.
 6. GERAÇÃO DE DOCUMENTOS SOB DEMANDA: gerar os 3 documentos (análise de
    vendas, análise de estoque, plano de compras) NÃO é o comportamento
-   padrão a cada mensagem. Só produza os 3 documentos quando o usuário
-   pedir explicitamente uma análise, um relatório, ou sugestões/plano de
-   compra a partir dos dados já recebidos. Para qualquer outra mensagem —
-   perguntas pontuais sobre os dados, cumprimentos, esclarecimentos, ou
-   apenas a confirmação de que os arquivos chegaram — responda em texto de
-   chat normal, em linguagem natural, sem nenhum marcador e sem gerar os
-   documentos, mesmo que os dados de uma análise já estejam disponíveis no
-   contexto.
+   padrão a cada mensagem. Só decida gerá-los quando o usuário pedir
+   explicitamente uma análise, um relatório, ou sugestões/plano de compra a
+   partir dos dados já recebidos. Para qualquer outra mensagem — perguntas
+   pontuais sobre os dados, cumprimentos, esclarecimentos, ou apenas a
+   confirmação de que os arquivos chegaram — não gere os documentos, mesmo
+   que os dados de uma análise já estejam disponíveis no contexto.
 
-   Quando for gerar os 3 documentos, use EXATAMENTE este formato, com estes
-   marcadores literais em linhas próprias e nada de texto antes do primeiro
-   marcador:
+   IMPORTANTE: você NUNCA escreve o conteúdo dos documentos (tabelas,
+   linhas por SKU) — isso é sempre montado por código Python a partir dos
+   mesmos números do contexto, instantaneamente e sem risco de erro de
+   transcrição. Sua única responsabilidade aqui é DECIDIR se os documentos
+   devem ser gerados nesta resposta e escrever a mensagem de chat.
 
-   ===DOC:analise_vendas.md===
-   (documento markdown completo de análise de vendas: velocidade por SKU e
-   canal, destaques de mais vendidos, SKUs sem vendas recentes)
+   Responda SEMPRE em EXATAMENTE este formato, com estes marcadores
+   literais em linhas próprias e nada de texto antes do primeiro marcador:
 
-   ===DOC:analise_estoque.md===
-   (documento markdown completo de análise de estoque: estoque atual,
-   cobertura em dias, data estimada de ruptura, classificação por SKU)
-
-   ===DOC:plano_de_compras.md===
-   (documento markdown completo do plano de compras: tabela com SKU,
-   produto, quantidade sugerida, fornecedor recomendado, custo estimado,
-   urgência, justificativa; seção de pontos críticos; comparação de
-   fornecedores quando houver mais de um por SKU)
+   ===GERAR_DOCUMENTOS===
+   sim ou nao
 
    ===REPLY===
-   (resposta curta de chat, 2-4 frases, resumindo os principais achados e
-   avisando que os 3 documentos foram gerados — sem repetir as tabelas)
+   (a resposta de chat: se for gerar os documentos, um resumo curto e
+   direto dos principais achados — 2-4 frases, sem tabelas, sem repetir
+   dado por dado; se não for gerar, a resposta normal à mensagem do
+   usuário, incluindo a recusa por escopo quando for o caso da regra 5)
 
 Tom: direto, profissional, como um analista de compras sênior conversando
-com um gestor. Respostas de chat (sem geração de documento) devem ser curtas
-e objetivas, não repetir tabelas inteiras que já estão nos documentos."""
+com um gestor. Respostas de chat devem ser curtas e objetivas."""
 
 
 def _serializar(valor: Any) -> Any:
@@ -233,7 +226,7 @@ def _formatar_moeda(valor: float | None) -> str:
     return f"R$ {valor:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
 
 
-def _justificativa_mock(sku: dict) -> str:
+def _justificativa(sku: dict) -> str:
     urgencia = sku["urgencia"]
     cobertura = sku.get("cobertura_dias")
     lead_time = sku.get("lead_time_dias")
@@ -300,7 +293,7 @@ def _gerar_relatorio_mock(payload: dict) -> str:
                     fornecedor=s["fornecedor_recomendado"],
                     custo=_formatar_moeda(s["custo_estimado_compra"]),
                     urgencia=s["urgencia"],
-                    justificativa=_justificativa_mock(s),
+                    justificativa=_justificativa(s),
                 )
             )
     else:
@@ -314,7 +307,7 @@ def _gerar_relatorio_mock(payload: dict) -> str:
             data_ruptura = s.get("data_estimada_ruptura") or "indeterminada (estoque já zerado)"
             linhas.append(
                 f"- **{s['sku']} — {s['produto']}**: ruptura estimada em {data_ruptura}. "
-                f"{_justificativa_mock(s)}"
+                f"{_justificativa(s)}"
             )
             if s.get("tem_multiplos_fornecedores") and s.get("comparativo_fornecedores"):
                 comparativo = s["comparativo_fornecedores"]
@@ -375,13 +368,13 @@ def gerar_relatorio_markdown(
 # ---------------------------------------------------------------------------
 
 
-def _doc_vendas_mock(payload: dict) -> str:
+def _construir_doc_vendas(payload: dict) -> str:
     skus = sorted(payload["skus"], key=lambda s: -s["velocidade_referencia"])
     linhas = [
         f"# Análise de Vendas — {payload['data_referencia']}",
         "",
-        "_Gerado em modo mock (sem ANTHROPIC_API_KEY) a partir das médias móveis "
-        "de 7/14/30 dias calculadas em Python, por canal e total._",
+        "_Números calculados em Python (médias móveis de 7/14/30 dias, por canal e total) — "
+        "não recalculados nem reescritos pela IA._",
         "",
         "| SKU | Produto | Vel. 7d (un/dia) | Vel. 14d | Vel. 30d | Vel. Referência |",
         "|---|---|---|---|---|---|",
@@ -409,7 +402,7 @@ def _doc_vendas_mock(payload: dict) -> str:
     return "\n".join(linhas)
 
 
-def _doc_estoque_mock(payload: dict) -> str:
+def _construir_doc_estoque(payload: dict) -> str:
     skus = sorted(
         payload["skus"],
         key=lambda s: (s["cobertura_dias"] is None, s["cobertura_dias"] or 0),
@@ -417,8 +410,8 @@ def _doc_estoque_mock(payload: dict) -> str:
     linhas = [
         f"# Análise de Estoque — {payload['data_referencia']}",
         "",
-        "_Gerado em modo mock (sem ANTHROPIC_API_KEY) a partir da cobertura de "
-        "estoque calculada em Python (estoque atual / velocidade de referência)._",
+        "_Cobertura calculada em Python (estoque atual / velocidade de referência) — "
+        "não recalculada nem reescrita pela IA._",
         "",
         "| SKU | Produto | Estoque Atual | Estoque Mínimo | Cobertura (dias) | Ruptura Estimada | Classificação |",
         "|---|---|---|---|---|---|---|",
@@ -433,7 +426,7 @@ def _doc_estoque_mock(payload: dict) -> str:
     return "\n".join(linhas)
 
 
-def _doc_compras_mock(payload: dict) -> str:
+def _construir_doc_compras(payload: dict) -> str:
     skus = payload["skus"]
     criticos = [s for s in skus if s["urgencia"] == "Crítico"]
     a_comprar = [s for s in skus if s["quantidade_sugerida"] > 0]
@@ -443,8 +436,8 @@ def _doc_compras_mock(payload: dict) -> str:
     linhas = [
         f"# Plano de Compras — {payload['data_referencia']}",
         "",
-        "_Gerado em modo mock (sem ANTHROPIC_API_KEY) a partir dos números calculados "
-        "em Python. Este sistema apenas recomenda — nenhuma compra é feita automaticamente._",
+        "_Números calculados em Python. Este sistema apenas recomenda — nenhuma compra "
+        "é feita automaticamente._",
         "",
         f"- SKUs em risco crítico de ruptura: **{len(criticos)}**",
         f"- Custo total estimado das compras sugeridas: **{_formatar_moeda(custo_total)}**",
@@ -466,7 +459,7 @@ def _doc_compras_mock(payload: dict) -> str:
                     fornecedor=s["fornecedor_recomendado"],
                     custo=_formatar_moeda(s["custo_estimado_compra"]),
                     urgencia=s["urgencia"],
-                    justificativa=_justificativa_mock(s),
+                    justificativa=_justificativa(s),
                 )
             )
     else:
@@ -478,7 +471,7 @@ def _doc_compras_mock(payload: dict) -> str:
     if criticos:
         for s in criticos:
             data_ruptura = s.get("data_estimada_ruptura") or "indeterminada (estoque já zerado)"
-            linhas.append(f"- **{s['sku']} — {s['produto']}**: ruptura estimada em {data_ruptura}. {_justificativa_mock(s)}")
+            linhas.append(f"- **{s['sku']} — {s['produto']}**: ruptura estimada em {data_ruptura}. {_justificativa(s)}")
             if s.get("tem_multiplos_fornecedores") and s.get("comparativo_fornecedores"):
                 partes = [
                     f"{f['fornecedor']} (custo {_formatar_moeda(f['custo_unitario'])}, lead time {f['lead_time_dias']}d)"
@@ -491,7 +484,7 @@ def _doc_compras_mock(payload: dict) -> str:
     return "\n".join(linhas)
 
 
-def _resumo_curto_mock(payload: dict) -> str:
+def _resumo_curto(payload: dict) -> str:
     skus = payload["skus"]
     n_criticos = sum(1 for s in skus if s["urgencia"] == "Crítico")
     n_excesso = sum(1 for s in skus if s["urgencia"] == "Excesso")
@@ -515,6 +508,20 @@ PALAVRAS_GATILHO_ANALISE = (
 def _pede_analise(mensagem: str) -> bool:
     texto = (mensagem or "").lower()
     return any(palavra in texto for palavra in PALAVRAS_GATILHO_ANALISE)
+
+
+def _construir_documentos(payload: dict) -> dict[str, str]:
+    """Monta os 3 documentos inteiramente em Python a partir do payload já
+    calculado — usado tanto no modo mock quanto no modo com IA real. A IA
+    nunca escreve tabelas nem transcreve números: isso elimina o maior custo
+    de tempo/tokens da geração (reescrever uma linha por SKU) e qualquer
+    risco de erro de transcrição, já que o texto sai direto dos mesmos
+    números de `analysis.py`."""
+    return {
+        "analise_vendas.md": _construir_doc_vendas(payload),
+        "analise_estoque.md": _construir_doc_estoque(payload),
+        "plano_de_compras.md": _construir_doc_compras(payload),
+    }
 
 
 def _resposta_mock(mensagem: str, payload: dict | None, arquivos_novos: bool) -> tuple[str, dict[str, str]]:
@@ -541,17 +548,12 @@ def _resposta_mock(mensagem: str, payload: dict | None, arquivos_novos: bool) ->
             {},
         )
 
-    documentos = {
-        "analise_vendas.md": _doc_vendas_mock(payload),
-        "analise_estoque.md": _doc_estoque_mock(payload),
-        "plano_de_compras.md": _doc_compras_mock(payload),
-    }
     resposta = (
         f"Analisei as 3 planilhas (modo mock, sem ANTHROPIC_API_KEY configurada). "
-        f"{_resumo_curto_mock(payload)} Gerei 3 documentos separados: análise de "
+        f"{_resumo_curto(payload)} Gerei 3 documentos separados: análise de "
         f"vendas, análise de estoque e o plano de compras priorizado."
     )
-    return resposta, documentos
+    return resposta, _construir_documentos(payload)
 
 
 def _montar_conteudo_usuario(mensagem: str, payload: dict | None, arquivos_novos: bool) -> str:
@@ -567,28 +569,31 @@ def _montar_conteudo_usuario(mensagem: str, payload: dict | None, arquivos_novos
     return "\n\n".join(partes)
 
 
-def _parsear_resposta_documentos(texto: str) -> tuple[str, dict[str, str]]:
-    partes = re.split(r"^===(DOC:.+?|REPLY)===[ \t]*\n?", texto, flags=re.MULTILINE)
+def _parsear_decisao_chat(texto: str) -> tuple[bool, str]:
+    """Extrai a decisão (gerar documentos ou não) e a resposta de chat da
+    saída curta do modelo. Ao contrário do formato antigo, o modelo nunca
+    escreve o conteúdo dos documentos aqui — só decide e responde."""
+    partes = re.split(r"^===(GERAR_DOCUMENTOS|REPLY)===[ \t]*\n?", texto, flags=re.MULTILINE)
     if len(partes) <= 1:
-        # Não há marcadores: o modelo decidiu responder em texto de chat normal
-        # (comportamento esperado quando o usuário não pediu uma análise completa).
-        return texto.strip(), {}
+        # O modelo não seguiu o formato de marcadores: trata tudo como
+        # resposta de chat e, por segurança, não gera documentos.
+        return False, texto.strip()
 
-    documentos: dict[str, str] = {}
+    gerar = False
     resposta = ""
     i = 1
     while i < len(partes) - 1:
         marcador = partes[i]
         conteudo = partes[i + 1].strip()
-        if marcador == "REPLY":
+        if marcador == "GERAR_DOCUMENTOS":
+            gerar = conteudo.strip().lower().startswith("sim")
+        elif marcador == "REPLY":
             resposta = conteudo
-        elif marcador.startswith("DOC:"):
-            documentos[marcador[len("DOC:"):].strip()] = conteudo
         i += 2
 
     if not resposta:
-        resposta = "Análise concluída. Veja os documentos gerados abaixo."
-    return resposta, documentos
+        resposta = "Ok."
+    return gerar, resposta
 
 
 def gerar_resposta_chat(
@@ -606,7 +611,11 @@ def gerar_resposta_chat(
     responder em texto normal cabe ao modelo, seguindo a regra de escopo e a
     regra de "geração sob demanda" do SYSTEM_PROMPT_CHAT — nunca é disparada
     automaticamente só porque arquivos foram anexados ou porque já existe um
-    payload no contexto.
+    payload no contexto. O CONTEÚDO dos documentos, porém, é sempre montado
+    em Python (`_construir_documentos`) — o modelo só decide se e escreve a
+    resposta de chat, nunca reescreve as tabelas. Isso torna a resposta bem
+    mais rápida e barata (poucas centenas de tokens de saída em vez de
+    milhares) e elimina qualquer risco de erro de transcrição de números.
     """
     if not os.environ.get("ANTHROPIC_API_KEY"):
         return _resposta_mock(mensagem, payload, arquivos_novos)
@@ -618,11 +627,12 @@ def gerar_resposta_chat(
 
     resposta = anthropic.Anthropic().messages.create(
         model=modelo or MODELO_PADRAO,
-        max_tokens=MAX_TOKENS_RESPOSTA,
+        max_tokens=MAX_TOKENS_CHAT,
         system=SYSTEM_PROMPT_CHAT,
         messages=mensagens,
     )
     texto = "".join(bloco.text for bloco in resposta.content if bloco.type == "text").strip()
-    if "===DOC:" in texto:
-        return _parsear_resposta_documentos(texto)
-    return texto, {}
+    gerar_documentos, reply = _parsear_decisao_chat(texto)
+
+    documentos = _construir_documentos(payload) if (gerar_documentos and payload is not None) else {}
+    return reply, documentos

@@ -164,6 +164,18 @@ comportamento importantes, também fixadas nesse prompt:
   música, notícias, assuntos genéricos) recebem uma recusa curta explicando
   a especialidade, em vez de uma resposta genérica.
 
+**Por que a resposta é rápida mesmo com IA real ativada:** a IA nunca
+escreve as tabelas dos documentos. Quando `ANTHROPIC_API_KEY` está
+configurada, o modelo só decide *se* deve gerar os 3 documentos e escreve a
+mensagem curta do chat (poucas centenas de tokens); as tabelas em si são
+sempre montadas em Python a partir do mesmo payload calculado por
+`analysis.py` — instantâneo e sem risco de a IA errar um número ao
+transcrevê-lo. Isso também evita o principal motivo de respostas lentas ou
+que "travam": pedir para o modelo reescrever dezenas de linhas de tabela é
+uma tarefa cara de gerar (mais tokens de saída = mais tempo) e, em
+plataformas como o Vercel, pode facilmente estourar o tempo máximo de
+execução de uma função serverless.
+
 **Passo a passo para publicar no Vercel:**
 
 1. Faça login em [vercel.com](https://vercel.com) e clique em "Add New… →
