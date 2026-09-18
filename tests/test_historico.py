@@ -1,0 +1,222 @@
+"""
+Testes para src/historico.py: motor de agregação por período (janelas móveis
+e períodos de calendário) e a preparação de registros para o histórico
+persistente.
+
+Cada teste de métricas recalcula o valor esperado manualmente com pandas puro
+(filtro + soma direto no DataFrame de teste, sem chamar calcular_metricas_periodo
+duas vezes) e compara com o resultado de consultar_periodo — exatamente a
+verificação "antes/depois direto dos dados brutos" pedida na auditoria, agora
+para o motor de períodos.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+
+from historico import (  # noqa: E402
+    PERIODOS_NOMEADOS,
+    calcular_metricas_periodo,
+    consultar_periodo,
+    limites_ano,
+    limites_mes,
+    limites_semana,
+    limites_trimestre,
+    preparar_pedidos_para_upsert,
+)
+
+REFERENCIA = pd.Timestamp("2026-09-17")
+
+
+def _pedidos_df() -> pd.DataFrame:
+    linhas = [
+        # row1: só no ano
+        {"data": "2026-01-15", "sku": "SKU_A", "canal": "Mercado Livre", "categoria": "Eletronicos", "quantidade": 5, "preco_unitario": 100.0, "status_normalizado": "entregue"},
+        # row2: trimestre (Q3) e ano
+        {"data": "2026-07-05", "sku": "SKU_A", "canal": "Shopee", "categoria": "Eletronicos", "quantidade": 3, "preco_unitario": 50.0, "status_normalizado": "entregue"},
+        # row3: trimestre e ano, CANCELADO (não conta em faturamento, conta em cancelamento)
+        {"data": "2026-08-20", "sku": "SKU_B", "canal": "Mercado Livre", "categoria": "Casa", "quantidade": 2, "preco_unitario": 200.0, "status_normalizado": "cancelado"},
+        # row4: mês, trimestre, últimos 30 dias e ano
+        {"data": "2026-09-01", "sku": "SKU_A", "canal": "Mercado Livre", "categoria": "Eletronicos", "quantidade": 10, "preco_unitario": 20.0, "status_normalizado": "entregue"},
+        # row5: mês, trimestre, últimos 30 dias e ano, DEVOLVIDO
+        {"data": "2026-09-10", "sku": "SKU_B", "canal": "Shopee", "categoria": "Casa", "quantidade": 4, "preco_unitario": 30.0, "status_normalizado": "devolvido"},
+        # row6: mês, trimestre, últimos 30 dias e ano
+        {"data": "2026-09-15", "sku": "SKU_A", "canal": "Mercado Livre", "categoria": "Eletronicos", "quantidade": 1, "preco_unitario": 20.0, "status_normalizado": "entregue"},
+        # row7: no dia da referência -> conta em mês/trimestre/ano, mas fora de "últimos 30 dias" ([início, fim) exclui o próprio dia de referência)
+        {"data": "2026-09-17", "sku": "SKU_C", "canal": "Shopee", "categoria": "Brinquedos", "quantidade": 6, "preco_unitario": 15.0, "status_normalizado": "em_transito"},
+        # row8: mês anterior (agosto), mas ainda no trimestre e no ano, e dentro de "últimos 30 dias"
+        {"data": "2026-08-25", "sku": "SKU_D", "canal": "Mercado Livre", "categoria": "Eletronicos", "quantidade": 2, "preco_unitario": 40.0, "status_normalizado": "entregue"},
+    ]
+    df = pd.DataFrame(linhas)
+    df["data"] = pd.to_datetime(df["data"])
+    return df
+
+
+# ---------------------------------------------------------------------------
+# Limites de calendário
+# ---------------------------------------------------------------------------
+def test_limites_mes_trimestre_ano_batem_com_calendario():
+    assert limites_mes(REFERENCIA) == (pd.Timestamp("2026-09-01"), pd.Timestamp("2026-10-01"))
+    assert limites_trimestre(REFERENCIA) == (pd.Timestamp("2026-07-01"), pd.Timestamp("2026-10-01"))
+    assert limites_ano(REFERENCIA) == (pd.Timestamp("2026-01-01"), pd.Timestamp("2027-01-01"))
+
+
+def test_semana_atual_comeca_na_segunda_e_dura_7_dias_e_contem_a_referencia():
+    inicio, fim = limites_semana(REFERENCIA)
+    assert inicio.weekday() == 0  # segunda-feira
+    assert (fim - inicio) == pd.Timedelta(days=7)
+    assert inicio <= REFERENCIA < fim
+
+
+def test_periodos_anteriores_apontam_exatamente_para_o_periodo_anterior():
+    # Referência está no 3º trimestre (jul-set) de 2026 -> mês anterior é
+    # agosto, trimestre anterior é abr-jun, ano anterior é 2025.
+    assert PERIODOS_NOMEADOS["mes_anterior"](REFERENCIA) == (pd.Timestamp("2026-08-01"), pd.Timestamp("2026-09-01"))
+    assert PERIODOS_NOMEADOS["trimestre_anterior"](REFERENCIA) == (
+        pd.Timestamp("2026-04-01"),
+        pd.Timestamp("2026-07-01"),
+    )
+    assert PERIODOS_NOMEADOS["ano_anterior"](REFERENCIA) == (pd.Timestamp("2025-01-01"), pd.Timestamp("2026-01-01"))
+
+
+# ---------------------------------------------------------------------------
+# Métricas: cada teste recalcula manualmente com pandas e compara exatamente
+# ---------------------------------------------------------------------------
+def test_metricas_mes_atual_batem_com_recalculo_manual():
+    pedidos = _pedidos_df()
+    resultado = consultar_periodo(pedidos, "mes_atual", REFERENCIA)
+
+    # Recalculado manualmente, direto do DataFrame bruto, sem usar
+    # calcular_metricas_periodo: linhas de setembro/2026 são row4, row5, row6, row7.
+    do_mes = pedidos[(pedidos["data"] >= "2026-09-01") & (pedidos["data"] < "2026-10-01")]
+    assert len(do_mes) == 4
+    validos_manual = do_mes[do_mes["status_normalizado"].isin({"entregue", "em_transito", "sem_status"})]
+    faturamento_manual = float((validos_manual["quantidade"] * validos_manual["preco_unitario"]).sum())
+
+    assert resultado["periodo"] == "mes_atual"
+    assert resultado["n_pedidos_total"] == 4
+    assert resultado["n_pedidos_validos"] == 3
+    assert resultado["n_pedidos_cancelados_ou_devolvidos"] == 1
+    assert resultado["taxa_cancelamento_percentual"] == pytest.approx(25.0)
+    assert resultado["faturamento_total"] == pytest.approx(faturamento_manual)
+    assert resultado["faturamento_total"] == pytest.approx(310.0)  # 10*20 + 1*20 + 6*15
+    assert resultado["unidades_total"] == pytest.approx(17.0)
+    assert resultado["ticket_medio"] == pytest.approx(310.0 / 3)
+    assert resultado["por_canal"]["Mercado Livre"] == {"faturamento": pytest.approx(220.0), "unidades": pytest.approx(11.0), "pedidos": 2}
+    assert resultado["por_canal"]["Shopee"] == {"faturamento": pytest.approx(90.0), "unidades": pytest.approx(6.0), "pedidos": 1}
+    assert resultado["por_sku"]["SKU_A"]["pedidos"] == 2
+    assert resultado["por_sku"]["SKU_C"]["faturamento"] == pytest.approx(90.0)
+    assert resultado["por_categoria"]["Eletronicos"]["faturamento"] == pytest.approx(220.0)
+
+
+def test_metricas_trimestre_atual_batem_com_recalculo_manual():
+    pedidos = _pedidos_df()
+    resultado = consultar_periodo(pedidos, "trimestre_atual", REFERENCIA)
+
+    do_trimestre = pedidos[(pedidos["data"] >= "2026-07-01") & (pedidos["data"] < "2026-10-01")]
+    assert len(do_trimestre) == 7  # row2, row3, row4, row5, row6, row7, row8 (jul a set)
+    validos_manual = do_trimestre[do_trimestre["status_normalizado"].isin({"entregue", "em_transito", "sem_status"})]
+    faturamento_manual = float((validos_manual["quantidade"] * validos_manual["preco_unitario"]).sum())
+
+    assert resultado["faturamento_total"] == pytest.approx(faturamento_manual)
+    assert resultado["faturamento_total"] == pytest.approx(540.0)  # 150+200+20+90+80
+    assert resultado["unidades_total"] == pytest.approx(22.0)
+    assert resultado["n_pedidos_total"] == 7
+    assert resultado["n_pedidos_cancelados_ou_devolvidos"] == 2
+    assert resultado["taxa_cancelamento_percentual"] == pytest.approx((2 / 7) * 100)
+    assert resultado["ticket_medio"] == pytest.approx(540.0 / 5)
+
+
+def test_metricas_ano_atual_batem_com_recalculo_manual():
+    pedidos = _pedidos_df()
+    resultado = consultar_periodo(pedidos, "ano_atual", REFERENCIA)
+
+    do_ano = pedidos[(pedidos["data"] >= "2026-01-01") & (pedidos["data"] < "2027-01-01")]
+    assert len(do_ano) == 8  # todas as linhas de teste são de 2026
+    validos_manual = do_ano[do_ano["status_normalizado"].isin({"entregue", "em_transito", "sem_status"})]
+    faturamento_manual = float((validos_manual["quantidade"] * validos_manual["preco_unitario"]).sum())
+
+    assert resultado["faturamento_total"] == pytest.approx(faturamento_manual)
+    assert resultado["faturamento_total"] == pytest.approx(1040.0)
+    assert resultado["unidades_total"] == pytest.approx(27.0)
+    assert resultado["n_pedidos_total"] == 8
+    assert resultado["n_pedidos_validos"] == 6
+    assert resultado["taxa_cancelamento_percentual"] == pytest.approx(25.0)
+
+
+def test_metricas_ultimos_30_dias_batem_com_recalculo_manual_e_exclui_o_proprio_dia_de_referencia():
+    pedidos = _pedidos_df()
+    resultado = consultar_periodo(pedidos, "ultimos_30_dias", REFERENCIA)
+
+    inicio_esperado = REFERENCIA - pd.Timedelta(days=30)
+    do_periodo = pedidos[(pedidos["data"] >= inicio_esperado) & (pedidos["data"] < REFERENCIA)]
+    assert len(do_periodo) == 5  # row3, row4, row5, row6, row8 (row7 é no próprio dia de referência, excluído)
+    assert "2026-09-17" not in do_periodo["data"].astype(str).values
+
+    validos_manual = do_periodo[do_periodo["status_normalizado"].isin({"entregue", "em_transito", "sem_status"})]
+    faturamento_manual = float((validos_manual["quantidade"] * validos_manual["preco_unitario"]).sum())
+
+    assert resultado["faturamento_total"] == pytest.approx(faturamento_manual)
+    assert resultado["faturamento_total"] == pytest.approx(300.0)  # row4(200) + row6(20) + row8(80)
+    assert resultado["n_pedidos_total"] == 5
+    assert resultado["n_pedidos_validos"] == 3
+    assert resultado["taxa_cancelamento_percentual"] == pytest.approx(40.0)
+
+
+def test_periodo_sem_nenhum_pedido_fica_zerado_sem_dividir_por_zero():
+    pedidos = _pedidos_df()
+    resultado = consultar_periodo(pedidos, "ultimos_7_dias", pd.Timestamp("2020-01-01"))
+
+    assert resultado["n_pedidos_total"] == 0
+    assert resultado["faturamento_total"] == 0.0
+    assert resultado["ticket_medio"] is None
+    assert resultado["taxa_cancelamento_percentual"] is None
+
+
+def test_consultar_periodo_com_nome_invalido_levanta_erro():
+    with pytest.raises(ValueError):
+        consultar_periodo(_pedidos_df(), "periodo_que_nao_existe", REFERENCIA)
+
+
+# ---------------------------------------------------------------------------
+# Preparação de registros para upsert (dedup por id_pedido)
+# ---------------------------------------------------------------------------
+def test_preparar_pedidos_usa_id_pedido_da_planilha_quando_presente():
+    df = pd.DataFrame(
+        [
+            {
+                "id_pedido": "PED-123",
+                "data": pd.Timestamp("2026-09-01"),
+                "sku": "SKU_A",
+                "canal": "Mercado Livre",
+                "quantidade": 2,
+                "preco_unitario": 10.0,
+                "status_normalizado": "entregue",
+            }
+        ]
+    )
+    registros = preparar_pedidos_para_upsert(df)
+    assert registros[0]["id_pedido"] == "PED-123"
+    assert registros[0]["preco_total"] == pytest.approx(20.0)
+
+
+def test_preparar_pedidos_gera_id_sintetico_estavel_quando_ausente():
+    linha = {
+        "data": pd.Timestamp("2026-09-01"),
+        "sku": "SKU_A",
+        "canal": "Mercado Livre",
+        "quantidade": 2,
+        "preco_unitario": 10.0,
+        "status_normalizado": "entregue",
+    }
+    df = pd.DataFrame([linha, linha])  # mesma linha duas vezes (ex.: reimportação do mesmo arquivo)
+
+    registros = preparar_pedidos_para_upsert(df)
+
+    assert registros[0]["id_pedido"] == registros[1]["id_pedido"]  # estável -> mesma venda gera o mesmo id
+    assert registros[0]["id_pedido"].startswith("sint_")

@@ -25,6 +25,8 @@ enviado ao modelo deixa isso explícito e proíbe recalcular qualquer número.
   ai_report.py  monta o payload JSON, o prompt de chat e chama a API da
                 Anthropic (ou gera mock); também monta os 3 documentos
                 markdown separados usados pelo chat
+  historico.py  histórico persistente de pedidos (opcional, via Supabase) e
+                motor de agregação por período (janelas móveis e calendário)
   main.py       CLI que roda o pipeline completo (relatório único)
 /api/index.py   API FastAPI: serve o chat web e os endpoints /api/chat e /api/report
 /public/index.html Interface de chat (estilo Claude) servida pela API
@@ -213,6 +215,8 @@ execução de uma função serverless.
      conversa livre).
    - `APP_ACCESS_CODE` (recomendado antes de tornar a URL pública) — veja
      a seção de Segurança abaixo.
+   - `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` (opcional) — ativa o
+     histórico persistente de pedidos, veja a seção abaixo.
 5. Clique em **Deploy**. A cada novo push na branch conectada, o Vercel
    republica automaticamente.
 
@@ -229,6 +233,56 @@ uvicorn api.index:app --reload
 > Anthropic quando `ANTHROPIC_API_KEY` estiver configurada — isso tem
 > custo. O `APP_ACCESS_CODE` (abaixo) evita que a URL pública seja usada
 > por qualquer pessoa que a encontre.
+
+## Histórico persistente de pedidos (opcional)
+
+Por padrão, cada análise só enxerga os dados do upload mais recente — não há
+memória entre uploads. `src/historico.py` adiciona uma camada opcional que
+guarda **todo pedido já importado, para sempre**, em um banco Postgres
+(Supabase), permitindo consultas por período mesmo depois de vários uploads
+diferentes.
+
+Como funciona:
+
+- Cada linha de `vendas.csv` é gravada na tabela `pedidos_historico`, com
+  dedup por `id_pedido` (ou um id gerado a partir do conteúdo da linha,
+  quando a planilha não traz um identificador de pedido) — reenviar o mesmo
+  arquivo nunca duplica pedidos, e um upload novo nunca apaga o histórico
+  já importado (é sempre um upsert incremental).
+- Cada importação registra um snapshot em `snapshots_importacao` (quantas
+  linhas vieram, quantas eram novas vs. já existentes) — só para auditoria,
+  nunca usado em nenhum cálculo de negócio.
+- O motor de agregação (`historico.calcular_metricas_periodo` /
+  `consultar_periodo`) é puro Python/pandas, sem I/O — calcula faturamento,
+  unidades, número de pedidos, ticket médio, taxa de cancelamento e a
+  quebra por canal/categoria/SKU, tanto para janelas móveis (7, 30, 90, 180,
+  365 dias) quanto para períodos de calendário (semana, mês, trimestre,
+  semestre, ano — atual e anterior). Veja `tests/test_historico.py` para os
+  cálculos de referência (recalculados manualmente com pandas puro e
+  comparados exatamente).
+- Consulte via `GET /api/historico` (lista os períodos disponíveis) e
+  `GET /api/historico/<periodo>` (ex.: `/api/historico/mes_atual`,
+  `/api/historico/trimestre_anterior`).
+
+**Ativar:**
+
+1. Crie um projeto Supabase (gratuito) em [supabase.com](https://supabase.com)
+   ou use um que já tenha.
+2. Em **Project Settings → API**, copie a **Project URL** e a chave
+   **service_role** (não a `anon`/`public` — o backend precisa da service
+   role para gravar no banco; ela nunca deve ir para o navegador).
+3. Configure `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` como variáveis de
+   ambiente (no Vercel: Project Settings → Environment Variables; local:
+   `export`).
+4. As tabelas (`pedidos_historico`, `snapshots_importacao`) já têm Row Level
+   Security habilitado e sem nenhuma policy pública — só a `service_role`
+   (usada pelo backend) consegue ler/gravar; o navegador nunca acessa o
+   Supabase diretamente.
+
+Sem essas variáveis configuradas, o histórico persistente fica
+silenciosamente inativo: a análise de cada upload continua funcionando
+normalmente (como sempre funcionou), e `/api/historico/<periodo>` responde
+`501` explicando o que falta em vez de quebrar.
 
 ## Segurança
 

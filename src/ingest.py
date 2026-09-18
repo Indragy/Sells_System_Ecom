@@ -84,6 +84,12 @@ SINONIMOS_VENDAS: dict[str, set[str]] = {
     # (ver _filtrar_pedidos_validos). Não é uma coluna obrigatória — planilhas
     # sem essa informação continuam funcionando normalmente, somando tudo.
     "status_pedido": {"status_pedido", "status", "situacao_pedido", "status_da_venda", "status_venda"},
+    # Opcional: identificador único do pedido, usado só pelo histórico
+    # persistente (src/historico.py) para dedup entre uploads diferentes do
+    # mesmo pedido. Não afeta nada em analysis.py. Sem essa coluna, o
+    # histórico persistente gera um id sintético a partir do conteúdo da
+    # linha (ver historico.py).
+    "id_pedido": {"id_pedido", "numero_pedido", "order_id", "id_venda", "codigo_pedido", "num_pedido"},
 }
 
 # Só pedidos com um desses status contam para faturamento e velocidade de
@@ -305,6 +311,17 @@ def _converter_tipos(df: pd.DataFrame, esperado: dict[str, str], nome_planilha: 
     return df
 
 
+def _status_normalizado(df: pd.DataFrame) -> pd.Series:
+    """Status do pedido normalizado (minúsculo, sem acento). Planilhas sem a
+    coluna de status recebem "sem_status" em toda linha — usado pelo histórico
+    persistente (src/historico.py) para tratar "sem informação de status"
+    como venda válida, igual ao comportamento retrocompatível desta função."""
+    if "status_pedido" not in df.columns:
+        return pd.Series("sem_status", index=df.index, dtype="string")
+    normalizado = df["status_pedido"].astype("string").fillna("").map(_normalizar_nome)
+    return normalizado.mask(normalizado == "", "sem_status")
+
+
 def _filtrar_pedidos_validos(df: pd.DataFrame, avisos: list[str] | None) -> pd.DataFrame:
     """Se a planilha trouxer uma coluna de status do pedido, remove pedidos
     Cancelado/Devolvido/pendentes etc. antes de qualquer cálculo de
@@ -314,7 +331,9 @@ def _filtrar_pedidos_validos(df: pd.DataFrame, avisos: list[str] | None) -> pd.D
     if "status_pedido" not in df.columns:
         return df
 
-    status_normalizado = df["status_pedido"].astype("string").fillna("").map(_normalizar_nome)
+    status_normalizado = (
+        df["status_normalizado"] if "status_normalizado" in df.columns else _status_normalizado(df)
+    )
     mascara_valida = status_normalizado.isin(STATUS_VENDA_VALIDOS_NORMALIZADOS)
 
     n_excluidos = int((~mascara_valida).sum())
@@ -329,7 +348,14 @@ def _filtrar_pedidos_validos(df: pd.DataFrame, avisos: list[str] | None) -> pd.D
     return df.loc[mascara_valida].reset_index(drop=True)
 
 
-def ler_vendas(caminho: str | Path, avisos: list[str] | None = None) -> pd.DataFrame:
+def ler_vendas_completa(caminho: str | Path, avisos: list[str] | None = None) -> pd.DataFrame:
+    """Como `ler_vendas`, mas SEM aplicar o filtro de status: inclui também
+    pedidos Cancelado/Devolvido/pendentes etc., com uma coluna extra
+    `status_normalizado`. Usado só pelo histórico persistente
+    (src/historico.py), que precisa da taxa de cancelamento por período e
+    quer guardar todo pedido já visto, não somente os válidos para
+    faturamento. `analisar_skus` e o restante do pipeline continuam usando
+    exclusivamente `ler_vendas` (só pedidos válidos)."""
     df = pd.read_csv(caminho)
     df, novos_avisos = _mapear_colunas(df, SINONIMOS_VENDAS, None, "vendas.csv")
     if avisos is not None:
@@ -347,9 +373,14 @@ def ler_vendas(caminho: str | Path, avisos: list[str] | None = None) -> pd.DataF
     if canais_invalidos:
         raise SchemaError(f"vendas.csv: canais desconhecidos: {canais_invalidos}")
 
-    df = _filtrar_pedidos_validos(df, avisos)
-
+    df["status_normalizado"] = _status_normalizado(df)
     return df
+
+
+def ler_vendas(caminho: str | Path, avisos: list[str] | None = None) -> pd.DataFrame:
+    df = ler_vendas_completa(caminho, avisos)
+    df = _filtrar_pedidos_validos(df, avisos)
+    return df.drop(columns=["status_normalizado"])
 
 
 def ler_estoque(caminho: str | Path, avisos: list[str] | None = None) -> pd.DataFrame:

@@ -1,0 +1,373 @@
+"""
+Histórico persistente de pedidos e motor de agregação por período.
+
+Duas responsabilidades bem separadas, de propósito:
+
+  1. Agregação pura (calcular_metricas_periodo, limites_*, consultar_periodo):
+     funções determinísticas sobre um DataFrame em memória, sem nenhum I/O —
+     100% testáveis com pandas puro, seguindo a mesma filosofia de
+     src/analysis.py ("todo número é calculado em Python, nunca pela IA").
+     Estas funções não sabem nem precisam saber que existe um banco de dados.
+
+  2. Persistência (upsert_pedidos, buscar_historico_completo): fala com o
+     Postgres do Supabase via o cliente oficial, para manter um histórico de
+     pedidos que sobrevive entre uploads diferentes (dedup por id_pedido,
+     nunca sobrescrito — cada upload faz upsert, preservando tudo que já foi
+     importado antes).
+
+Se as variáveis de ambiente SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY não
+estiverem configuradas, as funções de persistência levantam
+`HistoricoIndisponivel` em vez de quebrar em algum erro de conexão — o
+histórico persistente é um recurso ADICIONAL; o restante do sistema (ingest,
+analysis, chat) continua funcionando 100% sem banco de dados nenhum, como
+sempre funcionou.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+from dataclasses import dataclass
+from typing import Callable
+
+import pandas as pd
+
+from ingest import STATUS_VENDA_VALIDOS_NORMALIZADOS
+
+# ---------------------------------------------------------------------------
+# 1. Limites de período (janelas móveis e períodos de calendário)
+# ---------------------------------------------------------------------------
+
+# Janelas móveis: [referência - N dias, referência), mesma convenção de
+# calcular_velocidade_vendas em analysis.py (>= início, < fim).
+JANELAS_MOVEIS_DIAS: dict[str, int] = {
+    "ultimos_7_dias": 7,
+    "ultimos_30_dias": 30,
+    "ultimos_90_dias": 90,
+    "ultimos_180_dias": 180,
+    "ultimos_365_dias": 365,
+}
+
+
+def limites_janela_movel(referencia: pd.Timestamp, dias: int) -> tuple[pd.Timestamp, pd.Timestamp]:
+    fim = pd.Timestamp(referencia).normalize()
+    inicio = fim - pd.Timedelta(days=dias)
+    return inicio, fim
+
+
+def limites_semana(referencia: pd.Timestamp) -> tuple[pd.Timestamp, pd.Timestamp]:
+    """Semana ISO: segunda-feira a domingo (fim exclusivo = próxima segunda)."""
+    referencia = pd.Timestamp(referencia).normalize()
+    inicio = referencia - pd.Timedelta(days=referencia.weekday())
+    fim = inicio + pd.Timedelta(days=7)
+    return inicio, fim
+
+
+def limites_mes(referencia: pd.Timestamp) -> tuple[pd.Timestamp, pd.Timestamp]:
+    referencia = pd.Timestamp(referencia).normalize()
+    inicio = referencia.replace(day=1)
+    fim = inicio + pd.DateOffset(months=1)
+    return inicio, pd.Timestamp(fim)
+
+
+def limites_trimestre(referencia: pd.Timestamp) -> tuple[pd.Timestamp, pd.Timestamp]:
+    referencia = pd.Timestamp(referencia).normalize()
+    mes_inicio_trimestre = ((referencia.month - 1) // 3) * 3 + 1
+    inicio = pd.Timestamp(year=referencia.year, month=mes_inicio_trimestre, day=1)
+    fim = inicio + pd.DateOffset(months=3)
+    return inicio, pd.Timestamp(fim)
+
+
+def limites_semestre(referencia: pd.Timestamp) -> tuple[pd.Timestamp, pd.Timestamp]:
+    referencia = pd.Timestamp(referencia).normalize()
+    mes_inicio_semestre = 1 if referencia.month <= 6 else 7
+    inicio = pd.Timestamp(year=referencia.year, month=mes_inicio_semestre, day=1)
+    fim = inicio + pd.DateOffset(months=6)
+    return inicio, pd.Timestamp(fim)
+
+
+def limites_ano(referencia: pd.Timestamp) -> tuple[pd.Timestamp, pd.Timestamp]:
+    referencia = pd.Timestamp(referencia).normalize()
+    inicio = pd.Timestamp(year=referencia.year, month=1, day=1)
+    fim = pd.Timestamp(year=referencia.year + 1, month=1, day=1)
+    return inicio, fim
+
+
+def _referencia_periodo_anterior(
+    referencia: pd.Timestamp, limites_periodo_atual: Callable[[pd.Timestamp], tuple[pd.Timestamp, pd.Timestamp]]
+) -> pd.Timestamp:
+    """Um dia antes do início do período atual sempre cai dentro do período
+    imediatamente anterior — funciona igual para semana, mês, trimestre,
+    semestre e ano, sem precisar de uma regra de subtração por tipo."""
+    inicio_atual, _ = limites_periodo_atual(referencia)
+    return inicio_atual - pd.Timedelta(days=1)
+
+
+LimitesFn = Callable[[pd.Timestamp], tuple[pd.Timestamp, pd.Timestamp]]
+
+PERIODOS_NOMEADOS: dict[str, LimitesFn] = {
+    **{
+        nome: (lambda referencia, _dias=dias: limites_janela_movel(referencia, _dias))
+        for nome, dias in JANELAS_MOVEIS_DIAS.items()
+    },
+    "semana_atual": limites_semana,
+    "semana_anterior": lambda referencia: limites_semana(_referencia_periodo_anterior(referencia, limites_semana)),
+    "mes_atual": limites_mes,
+    "mes_anterior": lambda referencia: limites_mes(_referencia_periodo_anterior(referencia, limites_mes)),
+    "trimestre_atual": limites_trimestre,
+    "trimestre_anterior": lambda referencia: limites_trimestre(
+        _referencia_periodo_anterior(referencia, limites_trimestre)
+    ),
+    "semestre_atual": limites_semestre,
+    "semestre_anterior": lambda referencia: limites_semestre(
+        _referencia_periodo_anterior(referencia, limites_semestre)
+    ),
+    "ano_atual": limites_ano,
+    "ano_anterior": lambda referencia: limites_ano(_referencia_periodo_anterior(referencia, limites_ano)),
+}
+
+
+# ---------------------------------------------------------------------------
+# 2. Métricas por período
+# ---------------------------------------------------------------------------
+
+# "sem_status" (planilha sem coluna de status) conta como venda válida, para
+# não mudar o comportamento de quem nunca informou status de pedido.
+_STATUS_CONSIDERADOS_VENDA = STATUS_VENDA_VALIDOS_NORMALIZADOS | {"sem_status"}
+
+
+def _metricas_zeradas() -> dict:
+    return {
+        "n_pedidos_total": 0,
+        "n_pedidos_validos": 0,
+        "n_pedidos_cancelados_ou_devolvidos": 0,
+        "taxa_cancelamento_percentual": None,
+        "faturamento_total": 0.0,
+        "unidades_total": 0.0,
+        "ticket_medio": None,
+        "por_canal": {},
+        "por_categoria": {},
+        "por_sku": {},
+    }
+
+
+def _agrupar_metricas(validos: pd.DataFrame, coluna: str) -> dict:
+    if coluna not in validos.columns or validos.empty:
+        return {}
+    resultado = {}
+    for chave, grupo in validos.groupby(coluna, dropna=True):
+        resultado[str(chave)] = {
+            "faturamento": float((grupo["quantidade"] * grupo["preco_unitario"]).sum()),
+            "unidades": float(grupo["quantidade"].sum()),
+            "pedidos": int(len(grupo)),
+        }
+    return resultado
+
+
+def calcular_metricas_periodo(pedidos_periodo: pd.DataFrame) -> dict:
+    """Métricas de um período a partir de TODOS os pedidos daquele intervalo
+    de datas (incluindo cancelados/devolvidos), exigindo a coluna
+    `status_normalizado` (ver `ingest._status_normalizado` /
+    `ler_vendas_completa`). Faturamento, unidades e ticket médio usam só
+    pedidos válidos (entregue/em_transito/sem_status); a taxa de cancelamento
+    usa todos os pedidos do período.
+    """
+    total_pedidos = len(pedidos_periodo)
+    if total_pedidos == 0:
+        return _metricas_zeradas()
+
+    mascara_validos = pedidos_periodo["status_normalizado"].isin(_STATUS_CONSIDERADOS_VENDA)
+    validos = pedidos_periodo.loc[mascara_validos]
+    n_pedidos_validos = len(validos)
+    n_cancelados_ou_devolvidos = total_pedidos - n_pedidos_validos
+
+    faturamento_total = float((validos["quantidade"] * validos["preco_unitario"]).sum())
+    unidades_total = float(validos["quantidade"].sum())
+    ticket_medio = faturamento_total / n_pedidos_validos if n_pedidos_validos > 0 else None
+
+    return {
+        "n_pedidos_total": total_pedidos,
+        "n_pedidos_validos": n_pedidos_validos,
+        "n_pedidos_cancelados_ou_devolvidos": n_cancelados_ou_devolvidos,
+        "taxa_cancelamento_percentual": (n_cancelados_ou_devolvidos / total_pedidos) * 100,
+        "faturamento_total": faturamento_total,
+        "unidades_total": unidades_total,
+        "ticket_medio": ticket_medio,
+        "por_canal": _agrupar_metricas(validos, "canal"),
+        "por_categoria": _agrupar_metricas(validos, "categoria"),
+        "por_sku": _agrupar_metricas(validos, "sku"),
+    }
+
+
+def consultar_periodo(pedidos: pd.DataFrame, nome_periodo: str, referencia: pd.Timestamp) -> dict:
+    """Filtra `pedidos` (todos os pedidos, com `status_normalizado`) pelo
+    período nomeado (ver PERIODOS_NOMEADOS) e calcula as métricas. `pedidos`
+    deve ter uma coluna `data` (datetime)."""
+    if nome_periodo not in PERIODOS_NOMEADOS:
+        raise ValueError(f"Período desconhecido: {nome_periodo!r}. Opções: {sorted(PERIODOS_NOMEADOS)}")
+
+    inicio, fim = PERIODOS_NOMEADOS[nome_periodo](referencia)
+    pedidos_periodo = pedidos.loc[(pedidos["data"] >= inicio) & (pedidos["data"] < fim)]
+
+    metricas = calcular_metricas_periodo(pedidos_periodo)
+    metricas["periodo"] = nome_periodo
+    metricas["inicio"] = inicio.date().isoformat()
+    metricas["fim"] = (fim - pd.Timedelta(days=1)).date().isoformat()
+    return metricas
+
+
+# ---------------------------------------------------------------------------
+# 3. Persistência (Supabase) — dedup por id_pedido, upsert incremental
+# ---------------------------------------------------------------------------
+
+
+class HistoricoIndisponivel(Exception):
+    """SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY não configuradas. O histórico
+    persistente é opcional — o restante do sistema não depende dele."""
+
+
+@dataclass
+class ResultadoUpsert:
+    linhas_recebidas: int
+    linhas_novas: int
+    linhas_atualizadas: int
+
+
+def _gerar_id_pedido_sintetico(linha: pd.Series) -> str:
+    """Quando a planilha não traz um identificador de pedido, gera um id
+    estável a partir do conteúdo da linha (data, sku, canal, quantidade,
+    preço) — a mesma venda reimportada de novo produz o mesmo id (dedup),
+    mas isso NÃO distingue dois pedidos genuinamente idênticos (mesmo sku,
+    canal, data, quantidade e preço) feitos por acaso no mesmo dia; para
+    dedup exato, a planilha precisa trazer um identificador de pedido real."""
+    chave = f"{linha['data'].date()}|{linha['sku']}|{linha['canal']}|{linha['quantidade']}|{linha['preco_unitario']}"
+    return "sint_" + hashlib.sha256(chave.encode("utf-8")).hexdigest()[:24]
+
+
+def preparar_pedidos_para_upsert(pedidos_completos: pd.DataFrame) -> list[dict]:
+    """Converte o DataFrame de `ler_vendas_completa` em registros prontos
+    para upsert na tabela `pedidos_historico` (id_pedido real ou sintético)."""
+    df = pedidos_completos.copy()
+    if "id_pedido" not in df.columns:
+        df["id_pedido"] = pd.NA
+
+    sem_id = df["id_pedido"].isna() | (df["id_pedido"].astype(str).str.strip() == "")
+    if sem_id.any():
+        df.loc[sem_id, "id_pedido"] = df.loc[sem_id].apply(_gerar_id_pedido_sintetico, axis=1)
+
+    agora = pd.Timestamp.now(tz="UTC").isoformat()
+    registros = []
+    for _, linha in df.iterrows():
+        registros.append(
+            {
+                "id_pedido": str(linha["id_pedido"]),
+                "data_venda": linha["data"].date().isoformat(),
+                "canal": linha["canal"],
+                "sku": linha["sku"],
+                "produto": linha.get("produto") if "produto" in df.columns else None,
+                "categoria": linha.get("categoria") if "categoria" in df.columns else None,
+                "quantidade": float(linha["quantidade"]),
+                "preco_unitario": float(linha["preco_unitario"]),
+                "preco_total": float(linha["quantidade"]) * float(linha["preco_unitario"]),
+                "status_pedido": linha.get("status_pedido") if "status_pedido" in df.columns else None,
+                "status_normalizado": linha["status_normalizado"],
+                "atualizado_em": agora,
+            }
+        )
+    return registros
+
+
+def _obter_client():
+    url = os.environ.get("SUPABASE_URL")
+    chave = os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
+    if not url or not chave:
+        return None
+    from supabase import create_client  # import tardio: opcional, só quando configurado
+
+    return create_client(url, chave)
+
+
+def upsert_pedidos(pedidos_completos: pd.DataFrame) -> ResultadoUpsert:
+    """Insere pedidos novos e atualiza os já existentes (por id_pedido) na
+    tabela `pedidos_historico`, e registra um snapshot da execução em
+    `snapshots_importacao`. Nunca apaga ou sobrescreve pedidos de uploads
+    anteriores que não estejam na planilha atual."""
+    client = _obter_client()
+    if client is None:
+        raise HistoricoIndisponivel(
+            "Histórico persistente não configurado: defina SUPABASE_URL e "
+            "SUPABASE_SERVICE_ROLE_KEY nas variáveis de ambiente para ativar esse "
+            "recurso. O resto do sistema (análise, recomendações, chat) funciona "
+            "normalmente sem ele."
+        )
+
+    registros = preparar_pedidos_para_upsert(pedidos_completos)
+    if not registros:
+        return ResultadoUpsert(linhas_recebidas=0, linhas_novas=0, linhas_atualizadas=0)
+
+    ids = [registro["id_pedido"] for registro in registros]
+    existentes: set[str] = set()
+    tamanho_lote = 500
+    for inicio in range(0, len(ids), tamanho_lote):
+        lote = ids[inicio : inicio + tamanho_lote]
+        resposta = client.table("pedidos_historico").select("id_pedido").in_("id_pedido", lote).execute()
+        existentes.update(linha["id_pedido"] for linha in resposta.data)
+
+    client.table("pedidos_historico").upsert(registros, on_conflict="id_pedido").execute()
+
+    linhas_novas = len(set(ids) - existentes)
+    linhas_atualizadas = len(set(ids) & existentes)
+
+    client.table("snapshots_importacao").insert(
+        {
+            "linhas_recebidas": len(registros),
+            "linhas_novas": linhas_novas,
+            "linhas_atualizadas": linhas_atualizadas,
+            "linhas_invalidas": 0,
+        }
+    ).execute()
+
+    return ResultadoUpsert(
+        linhas_recebidas=len(registros), linhas_novas=linhas_novas, linhas_atualizadas=linhas_atualizadas
+    )
+
+
+def buscar_historico_completo() -> pd.DataFrame:
+    """Todos os pedidos já importados (de qualquer upload anterior), prontos
+    para `consultar_periodo`. Levanta `HistoricoIndisponivel` se o Supabase
+    não estiver configurado."""
+    client = _obter_client()
+    if client is None:
+        raise HistoricoIndisponivel(
+            "Histórico persistente não configurado: defina SUPABASE_URL e "
+            "SUPABASE_SERVICE_ROLE_KEY nas variáveis de ambiente."
+        )
+
+    registros: list[dict] = []
+    tamanho_pagina = 1000
+    inicio = 0
+    while True:
+        resposta = (
+            client.table("pedidos_historico")
+            .select("*")
+            .range(inicio, inicio + tamanho_pagina - 1)
+            .execute()
+        )
+        pagina = resposta.data
+        registros.extend(pagina)
+        if len(pagina) < tamanho_pagina:
+            break
+        inicio += tamanho_pagina
+
+    colunas = ["data", "sku", "canal", "categoria", "quantidade", "preco_unitario", "status_normalizado"]
+    if not registros:
+        return pd.DataFrame(columns=colunas)
+
+    df = pd.DataFrame(registros)
+    df["data"] = pd.to_datetime(df["data_venda"])
+    df["quantidade"] = df["quantidade"].astype(float)
+    df["preco_unitario"] = df["preco_unitario"].astype(float)
+    return df
+
+
+def listar_periodos_disponiveis() -> list[str]:
+    return sorted(PERIODOS_NOMEADOS)

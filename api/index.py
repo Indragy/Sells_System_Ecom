@@ -45,7 +45,14 @@ from ai_report import (  # noqa: E402
     montar_payload,
 )
 from analysis import analisar_skus  # noqa: E402
-from ingest import SchemaError, carregar_dados  # noqa: E402
+from historico import (  # noqa: E402
+    HistoricoIndisponivel,
+    buscar_historico_completo,
+    consultar_periodo,
+    listar_periodos_disponiveis,
+    upsert_pedidos,
+)
+from ingest import SchemaError, carregar_dados, ler_vendas_completa  # noqa: E402
 
 app = FastAPI(title="Agente de Compras - API")
 
@@ -179,6 +186,20 @@ async def chat(
         arquivos_novos = True
         avisos_ingestao = dados_carregados.avisos
 
+        # Histórico persistente (opcional): guarda todo pedido já visto, com
+        # dedup por id_pedido, para consultas por período mais tarde (ver
+        # /api/historico). Best-effort: se o Supabase não estiver configurado
+        # ou a chamada falhar por qualquer motivo, a análise principal (acima)
+        # já terminou e continua funcionando normalmente — isso nunca quebra
+        # o chat nem é reportado como erro ao usuário.
+        try:
+            vendas_completa = ler_vendas_completa(io.BytesIO(mapeado["vendas"]))
+            upsert_pedidos(vendas_completa)
+        except HistoricoIndisponivel:
+            pass
+        except Exception:
+            pass
+
     try:
         reply, documentos = gerar_resposta_chat(message, payload, arquivos_novos, historico)
     except Exception as exc:  # erro de API da Anthropic (chave inválida, rate limit, etc.)
@@ -227,3 +248,44 @@ def report(x_access_code: Optional[str] = Header(default=None, alias="X-Access-C
             "modo": "anthropic" if os.environ.get("ANTHROPIC_API_KEY") else "mock",
         }
     )
+
+
+@app.get("/api/historico/{nome_periodo}")
+def historico_periodo(
+    nome_periodo: str, x_access_code: Optional[str] = Header(default=None, alias="X-Access-Code")
+) -> JSONResponse:
+    """Consulta o histórico persistente de pedidos por período nomeado (ex.:
+    mes_atual, trimestre_anterior, ultimos_90_dias — ver /api/historico para a
+    lista completa). Requer SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY
+    configuradas; sem isso, retorna 501 explicando o que falta, nunca um erro
+    genérico."""
+    _checar_acesso(x_access_code)
+
+    if nome_periodo not in listar_periodos_disponiveis():
+        raise HTTPException(
+            status_code=404,
+            detail=f"Período desconhecido: '{nome_periodo}'. Opções: {listar_periodos_disponiveis()}",
+        )
+
+    try:
+        pedidos = buscar_historico_completo()
+    except HistoricoIndisponivel as exc:
+        raise HTTPException(status_code=501, detail=str(exc)) from exc
+
+    if pedidos.empty:
+        return JSONResponse(
+            {"erro": "Nenhum pedido no histórico ainda — envie as planilhas pelo menos uma vez pelo chat."},
+            status_code=404,
+        )
+
+    referencia = pd.Timestamp.now().normalize()
+    resultado = consultar_periodo(pedidos, nome_periodo, referencia)
+    return JSONResponse(resultado)
+
+
+@app.get("/api/historico")
+def historico_periodos_disponiveis(
+    x_access_code: Optional[str] = Header(default=None, alias="X-Access-Code")
+) -> JSONResponse:
+    _checar_acesso(x_access_code)
+    return JSONResponse({"periodos_disponiveis": listar_periodos_disponiveis()})
