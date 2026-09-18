@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Agente de Compras</title>
+<title>Alfred</title>
 <script>
   // Aplica o tema salvo (ou o do sistema) ANTES da primeira pintura da
   // página, para nunca haver um "flash" da cor errada ao carregar.
@@ -342,10 +342,10 @@
 
 <header>
   <div class="brand">
-    <div class="brand-icon">AC</div>
+    <div class="brand-icon">AL</div>
     <div class="brand-text">
-      <h1>Agente de Compras</h1>
-      <div class="tag">Especialista em vendas, estoque e fornecedores de e-commerce</div>
+      <h1>Alfred</h1>
+      <div class="tag">Seu assistente de compras para vendas, estoque e fornecedores de e-commerce</div>
     </div>
   </div>
   <div class="header-right">
@@ -367,7 +367,7 @@
 
 <main><div id="thread">
   <div class="welcome">
-    <strong>Como usar:</strong> anexe as 3 planilhas (<code>vendas.csv</code>, <code>estoque.csv</code>,
+    Olá, eu sou o <strong>Alfred</strong>. <strong>Como usar:</strong> anexe as 3 planilhas (<code>vendas.csv</code>, <code>estoque.csv</code>,
     <code>fornecedores.csv</code>) e peça a análise — por exemplo, "analise as planilhas e sugira as
     melhores opções de compra".
     <ul>
@@ -392,7 +392,7 @@
     </div>
   </div>
 </footer>
-<p class="hint">Este agente apenas recomenda compras — nenhum pedido é feito automaticamente.</p>
+<p class="hint">O Alfred apenas recomenda compras — nenhum pedido é feito automaticamente.</p>
 
 <script>
   const thread = document.getElementById('thread');
@@ -477,7 +477,7 @@
     row.className = 'msg ' + role;
     const avatar = document.createElement('div');
     avatar.className = 'avatar';
-    avatar.textContent = role === 'user' ? 'Você'.slice(0,2) : 'AC';
+    avatar.textContent = role === 'user' ? 'Você'.slice(0,2) : 'AL';
     const bubble = document.createElement('div');
     bubble.className = 'bubble';
     bubble.innerHTML = html;

@@ -23,7 +23,7 @@ from ingest import SchemaError, carregar_dados  # noqa: E402
 
 ROOT_DIR = SRC_DIR.parent
 
-app = typer.Typer(add_completion=False, help="Agente de IA para o setor de compras do e-commerce.")
+app = typer.Typer(add_completion=False, help="Alfred — agente de IA para o setor de compras do e-commerce.")
 
 
 @app.command()

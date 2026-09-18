@@ -54,7 +54,7 @@ from historico import (  # noqa: E402
 )
 from ingest import SchemaError, carregar_dados, ler_vendas_completa  # noqa: E402
 
-app = FastAPI(title="Agente de Compras - API")
+app = FastAPI(title="Alfred - API")
 
 MAX_ARQUIVOS = 3
 MAX_BYTES_POR_ARQUIVO = 2 * 1024 * 1024  # 2MB é bastante folga para estas planilhas

@@ -1,8 +1,8 @@
-# Agente de Compras (MVP)
+# Alfred — Agente de Compras (MVP)
 
-Agente de IA para o setor de compras de um e-commerce que vende no Mercado
-Livre e na Shopee, com estoque compartilhado entre os dois canais e compra
-de múltiplos fornecedores.
+**Alfred** é o agente de IA para o setor de compras de um e-commerce que
+vende no Mercado Livre e na Shopee, com estoque compartilhado entre os dois
+canais e compra de múltiplos fornecedores.
 
 O sistema analisa vendas, estoque e fornecedores e gera um **relatório em
 markdown** com sugestões de compra por SKU. **O sistema nunca compra
