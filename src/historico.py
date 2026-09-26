@@ -215,6 +215,30 @@ def consultar_periodo(pedidos: pd.DataFrame, nome_periodo: str, referencia: pd.T
     return metricas
 
 
+def serie_mensal(pedidos: pd.DataFrame, meses: int, referencia: pd.Timestamp) -> list[dict]:
+    """Série temporal com as métricas de `calcular_metricas_periodo` para cada
+    um dos `meses` meses de calendário mais recentes, terminando no mês de
+    `referencia` (incluso). Usado para o gráfico de tendência do dashboard —
+    função pura, sem I/O, testável do mesmo jeito que `calcular_metricas_periodo`.
+
+    Sempre devolve exatamente `meses` pontos, um por mês, na ordem cronológica
+    (mais antigo primeiro) — um mês sem nenhum pedido aparece com métricas
+    zeradas (ver `_metricas_zeradas`), nunca é omitido, para o gráfico manter
+    o eixo do tempo contínuo mesmo com buracos nos dados.
+    """
+    pontos = []
+    mes_referencia = pd.Timestamp(referencia).normalize().replace(day=1)
+    for deslocamento in range(meses - 1, -1, -1):
+        mes_alvo = mes_referencia - pd.DateOffset(months=deslocamento)
+        inicio, fim = limites_mes(mes_alvo)
+        pedidos_mes = pedidos.loc[(pedidos["data"] >= inicio) & (pedidos["data"] < fim)]
+
+        metricas = calcular_metricas_periodo(pedidos_mes)
+        metricas["mes"] = inicio.strftime("%Y-%m")
+        pontos.append(metricas)
+    return pontos
+
+
 # ---------------------------------------------------------------------------
 # 3. Persistência (Supabase) — dedup por id_pedido, upsert incremental
 # ---------------------------------------------------------------------------

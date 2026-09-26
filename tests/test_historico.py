@@ -28,6 +28,7 @@ from historico import (  # noqa: E402
     limites_semana,
     limites_trimestre,
     preparar_pedidos_para_upsert,
+    serie_mensal,
 )
 
 REFERENCIA = pd.Timestamp("2026-09-17")
@@ -220,3 +221,41 @@ def test_preparar_pedidos_gera_id_sintetico_estavel_quando_ausente():
 
     assert registros[0]["id_pedido"] == registros[1]["id_pedido"]  # estável -> mesma venda gera o mesmo id
     assert registros[0]["id_pedido"].startswith("sint_")
+
+
+# ---------------------------------------------------------------------------
+# serie_mensal (série temporal para o gráfico de tendência do dashboard)
+# ---------------------------------------------------------------------------
+def test_serie_mensal_devolve_exatamente_n_meses_terminando_no_mes_de_referencia():
+    pedidos = _pedidos_df()
+    serie = serie_mensal(pedidos, meses=12, referencia=REFERENCIA)
+
+    assert len(serie) == 12
+    assert serie[-1]["mes"] == "2026-09"  # mês da referência é sempre o último ponto
+    assert serie[0]["mes"] == "2025-10"  # 12 meses antes, o mais antigo
+    assert [p["mes"] for p in serie] == sorted(p["mes"] for p in serie)  # ordem cronológica
+
+
+def test_serie_mensal_mes_sem_nenhum_pedido_aparece_zerado_nao_e_omitido():
+    # Regressão: um gráfico de tendência com meses "faltando" (em vez de
+    # zerados) quebraria o eixo do tempo — o mês tem que aparecer com 0, não
+    # sumir da série.
+    pedidos = _pedidos_df()
+    serie = serie_mensal(pedidos, meses=12, referencia=REFERENCIA)
+
+    dezembro_2025 = next(p for p in serie if p["mes"] == "2025-12")
+    assert dezembro_2025["n_pedidos_total"] == 0
+    assert dezembro_2025["faturamento_total"] == 0.0
+    assert dezembro_2025["ticket_medio"] is None
+
+
+def test_serie_mensal_mes_de_referencia_bate_com_recalculo_manual():
+    pedidos = _pedidos_df()
+    serie = serie_mensal(pedidos, meses=1, referencia=REFERENCIA)  # só o mês da própria referência
+
+    assert len(serie) == 1
+    setembro = serie[0]
+    assert setembro["mes"] == "2026-09"
+    # mesmo valor já verificado em test_metricas_mes_atual_batem_com_recalculo_manual
+    assert setembro["faturamento_total"] == pytest.approx(310.0)
+    assert setembro["n_pedidos_total"] == 4

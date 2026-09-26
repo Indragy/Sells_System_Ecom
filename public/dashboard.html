@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f4f0">
+  <title>Alfred — Dashboard</title>
+  <script>try{document.documentElement.dataset.theme=localStorage.getItem('alfred-theme')||'light'}catch(e){document.documentElement.dataset.theme='light'}</script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap');
+    :root{font-family:Manrope,system-ui,sans-serif;color-scheme:light;--bg:#f5f4f0;--surface:#fff;--surface2:#faf9f6;--ink:#232b31;--muted:#738087;--line:#e5e7e4;--accent:#145f59;--accent2:#dbf1e9;--shadow:0 16px 45px rgba(31,49,48,.07);--red:#b94040;--yellow:#946211;--green:#277360;
+      /* Cores de série validadas (contraste + separação para daltonismo) contra as superfícies do Alfred — ver dataviz skill. Nunca reaproveitar --accent para dados: ele é identidade de marca, não codificação de dado. */
+      --serie1:#2a78d6;--serie2:#eb6834}
+    :root[data-theme=dark]{color-scheme:dark;--bg:#121b1d;--surface:#1c292b;--surface2:#233234;--ink:#edf3ef;--muted:#a5b5b3;--line:#354446;--accent:#91dfc3;--accent2:#29483f;--shadow:0 16px 45px rgba(0,0,0,.14);--red:#fa9292;--yellow:#edcb83;--green:#92dbb5;--serie1:#3987e5;--serie2:#d95926}
+    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-size:14px}button,select{font:inherit;cursor:pointer}a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}:focus-visible{outline:3px solid #e3af64;outline-offset:2px}
+    .top{display:flex;align-items:center;gap:18px;border-bottom:1px solid var(--line);padding:0 32px;height:72px;background:var(--surface);position:sticky;top:0;z-index:2}
+    .brand{display:flex;align-items:center;gap:12px;min-width:0}
+    .mark{width:39px;height:39px;border-radius:12px;background:var(--accent);color:var(--surface);display:grid;place-items:center;font-family:Georgia,serif;font-size:26px;font-weight:bold;flex:none}
+    .brand strong{font-size:20px;letter-spacing:-.06em}
+    .brand small{display:block;color:var(--muted);font-size:10px;letter-spacing:.08em;text-transform:uppercase;font-weight:800;margin-top:-2px}
+    .top-actions{display:flex;gap:7px;margin-left:auto;align-items:center}
+    .iconbtn{border:1px solid var(--line);background:var(--surface);color:var(--ink);width:36px;height:36px;border-radius:10px;display:grid;place-items:center;font-size:17px}
+    .iconbtn:hover{background:var(--surface2)}
+    .backlink{border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:0 14px;height:36px;border-radius:10px;display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700}
+    .backlink:hover{background:var(--surface2);text-decoration:none}
+    main{max-width:1200px;margin:0 auto;padding:28px 32px 70px}
+    .page-head{margin-bottom:22px}
+    .eyebrow{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);font-weight:800}
+    .page-head h1{font-size:24px;letter-spacing:-.045em;margin:5px 0}
+    .page-head p{color:var(--muted);margin:0;font-size:12px}
+    .state{border:1px dashed var(--line);border-radius:18px;background:var(--surface);padding:36px;text-align:center;color:var(--muted);font-size:13px;line-height:1.7}
+    .state strong{display:block;color:var(--ink);font-size:15px;margin-bottom:6px}
+    section{margin-top:30px}
+    .section-title{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:14px}
+    .section-title h2{font-size:16px;letter-spacing:-.03em;margin:0}
+    .section-title span{font-size:11px;color:var(--muted)}
+    .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+    .kpi{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px}
+    .kpi small{display:block;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.06em;font-weight:700}
+    .kpi strong{display:block;font-size:22px;letter-spacing:-.03em;margin-top:6px;font-variant-numeric:tabular-nums}
+    .kpi.warn strong{color:var(--red)}
+    .panel{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:var(--shadow)}
+    .chart-wrap{position:relative}
+    .legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:12px;font-size:11px;color:var(--muted)}
+    .legend .dot{width:9px;height:9px;border-radius:3px;display:inline-block;margin-right:6px;vertical-align:middle}
+    .tooltip{position:absolute;pointer-events:none;background:var(--ink);color:var(--surface);font-size:11px;padding:6px 9px;border-radius:8px;white-space:nowrap;opacity:0;transform:translate(-50%,-100%);transition:opacity .1s;z-index:3;font-variant-numeric:tabular-nums}
+    :root[data-theme=dark] .tooltip{background:var(--surface2);color:var(--ink);border:1px solid var(--line)}
+    .tooltip.show{opacity:1}
+    table{border-collapse:collapse;width:100%;font-size:12px}
+    th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+    th{color:var(--muted);font-weight:700;font-size:10px;text-transform:uppercase;letter-spacing:.05em}
+    td:first-child,th:first-child{font-variant-numeric:normal}
+    tbody tr:last-child td{border-bottom:0}
+    .grid-2{display:grid;grid-template-columns:1.4fr 1fr;gap:16px;align-items:start}
+    .periodos-lista{display:flex;flex-direction:column;gap:8px;margin-top:4px}
+    .periodos-lista li{display:flex;justify-content:space-between;font-size:12px;padding:7px 0;border-bottom:1px solid var(--line)}
+    .periodos-lista li:last-child{border-bottom:0}
+    .periodos-lista span:last-child{color:var(--muted);font-variant-numeric:tabular-nums}
+    .foot-note{font-size:11px;color:var(--muted);margin-top:8px}
+    @media(max-width:900px){.kpis{grid-template-columns:1fr 1fr}.grid-2{grid-template-columns:1fr}main{padding:20px 16px 60px}.top{padding:0 16px}}
+    @media(max-width:520px){.kpis{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><div class="mark" aria-hidden="true">a.</div><div><strong>alfred</strong><small>Dashboard do banco de dados</small></div></div>
+    <div class="top-actions">
+      <a class="backlink" href="/">&larr; Chat</a>
+      <button class="iconbtn" id="themeButton" aria-label="Alternar tema" title="Alternar tema">&#9789;</button>
+    </div>
+  </header>
+  <main>
+    <div class="page-head">
+      <div class="eyebrow">Visão geral</div>
+      <h1>Todo o histórico, em um só lugar.</h1>
+      <p>Dados agregados do histórico persistente de pedidos e do uso do chat. Atualizado a cada planilha enviada — nenhuma compra é executada aqui.</p>
+    </div>
+    <div id="content"><div class="state">Carregando dashboard…</div></div>
+  </main>
+  <div class="tooltip" id="tooltip" role="tooltip"></div>
+<script>
+(()=>{'use strict';
+const $=s=>document.querySelector(s);
+const content=$('#content'), tooltip=$('#tooltip');
+function headers(){let code=null;try{code=sessionStorage.getItem('alfred-access-code')}catch{}return code?{'X-Access-Code':code}:{}}
+$('#themeButton').onclick=()=>{let t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;try{localStorage.setItem('alfred-theme',t)}catch{}render()};
+const money=v=>v==null?'—':new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:2}).format(v);
+const moneyShort=v=>v==null?'—':new Intl.NumberFormat('pt-BR',{notation:'compact',maximumFractionDigits:1,style:'currency',currency:'BRL'}).format(v);
+const number=v=>v==null?'—':new Intl.NumberFormat('pt-BR',{maximumFractionDigits:1}).format(v);
+const pct=v=>v==null?'—':new Intl.NumberFormat('pt-BR',{maximumFractionDigits:1}).format(v)+'%';
+const monthLabel=m=>{const [y,mo]=m.split('-');return new Date(Number(y),Number(mo)-1,1).toLocaleDateString('pt-BR',{month:'short',year:'2-digit'})};
+const el=(tag,cls,html)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(html!=null)n.innerHTML=html;return n};
+const svgns='http://www.w3.org/2000/svg';
+const svgEl=(tag,attrs)=>{const n=document.createElementNS(svgns,tag);for(const k in attrs)n.setAttribute(k,attrs[k]);return n};
+const rotulosPeriodo={ultimos_7_dias:'Últimos 7 dias',ultimos_30_dias:'Últimos 30 dias',ultimos_90_dias:'Últimos 90 dias',ultimos_180_dias:'Últimos 180 dias',ultimos_365_dias:'Últimos 365 dias',semana_atual:'Semana atual',semana_anterior:'Semana anterior',mes_atual:'Mês atual',mes_anterior:'Mês anterior',trimestre_atual:'Trimestre atual',trimestre_anterior:'Trimestre anterior',semestre_atual:'Semestre atual',semestre_anterior:'Semestre anterior',ano_atual:'Ano atual',ano_anterior:'Ano anterior'};
+
+function kpiRow(items){
+  const wrap=el('div','kpis');
+  items.forEach(([label,value,warn])=>{
+    const box=el('div','kpi'+(warn?' warn':''));
+    box.append(el('small','',label));
+    box.append(el('strong','',value));
+    wrap.append(box);
+  });
+  return wrap;
+}
+
+// Gráfico de linha (série única — sem necessidade de legenda) com
+// crosshair+tooltip no hover, seguindo as marcas finas/pontas arredondadas
+// da dataviz skill.
+function lineChart(serie){
+  const w=760,h=220,padL=44,padR=12,padT=14,padB=26;
+  const values=serie.map(p=>p.faturamento_total||0);
+  const max=Math.max(...values,1);
+  const stepX=(w-padL-padR)/Math.max(serie.length-1,1);
+  const x=i=>padL+i*stepX;
+  const y=v=>padT+(h-padT-padB)*(1-v/max);
+
+  const svg=svgEl('svg',{viewBox:`0 0 ${w} ${h}`,width:'100%',height:h,role:'img','aria-label':'Faturamento mensal dos últimos 12 meses'});
+
+  // gridlines horizontais recessivas
+  for(let g=0;g<=3;g++){
+    const gy=padT+(h-padT-padB)*(g/3);
+    svg.append(svgEl('line',{x1:padL,x2:w-padR,y1:gy,y2:gy,stroke:'var(--line)','stroke-width':1}));
+    const val=max*(1-g/3);
+    const label=svgEl('text',{x:4,y:gy+3,'font-size':9,fill:'var(--muted)'});
+    label.textContent=moneyShort(val);
+    svg.append(label);
+  }
+
+  const points=serie.map((p,i)=>[x(i),y(p.faturamento_total||0)]);
+  const path=points.map((p,i)=>(i===0?'M':'L')+p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' ');
+  svg.append(svgEl('path',{d:path,fill:'none',stroke:'var(--serie1)','stroke-width':2,'stroke-linecap':'round','stroke-linejoin':'round'}));
+
+  const crosshair=svgEl('line',{x1:0,x2:0,y1:padT,y2:h-padB,stroke:'var(--muted)','stroke-width':1,opacity:0});
+  svg.append(crosshair);
+
+  points.forEach((p,i)=>{
+    const dot=svgEl('circle',{cx:p[0],cy:p[1],r:3.5,fill:'var(--serie1)',stroke:'var(--surface)','stroke-width':1.5});
+    svg.append(dot);
+    // rótulo direto só a cada poucos meses, pra não poluir
+    if(i===0||i===points.length-1||i%3===0){
+      const lab=svgEl('text',{x:p[0],y:h-6,'font-size':9,fill:'var(--muted)','text-anchor':i===0?'start':(i===points.length-1?'end':'middle')});
+      lab.textContent=monthLabel(serie[i].mes);
+      svg.append(lab);
+    }
+  });
+
+  const hitArea=svgEl('rect',{x:padL,y:padT,width:w-padL-padR,height:h-padT-padB,fill:'transparent'});
+  svg.append(hitArea);
+
+  const wrap=el('div','chart-wrap');
+  wrap.append(svg);
+
+  function moveTooltip(clientX,clientY,i){
+    const rectBox=wrap.getBoundingClientRect();
+    const p=points[i];
+    const scale=rectBox.width/w;
+    crosshair.setAttribute('x1',p[0]);crosshair.setAttribute('x2',p[0]);crosshair.setAttribute('opacity',1);
+    tooltip.innerHTML=`<strong>${monthLabel(serie[i].mes)}</strong><br>${money(serie[i].faturamento_total)} · ${number(serie[i].n_pedidos_validos)} pedidos`;
+    tooltip.style.left=(rectBox.left+p[0]*scale)+'px';
+    tooltip.style.top=(rectBox.top+p[1]*scale+window.scrollY-8)+'px';
+    tooltip.classList.add('show');
+  }
+  hitArea.addEventListener('mousemove',e=>{
+    const rectBox=svg.getBoundingClientRect();
+    const relX=(e.clientX-rectBox.left)*(w/rectBox.width);
+    let closest=0,best=Infinity;
+    points.forEach((p,i)=>{const d=Math.abs(p[0]-relX);if(d<best){best=d;closest=i}});
+    moveTooltip(e.clientX,e.clientY,closest);
+  });
+  hitArea.addEventListener('mouseleave',()=>{crosshair.setAttribute('opacity',0);tooltip.classList.remove('show')});
+  return wrap;
+}
+
+// Gráfico de barras categórico (2+ séries) — cores na ordem fixa validada,
+// sempre com rótulo direto, nunca só cor para identidade.
+function barChart(entries,format){
+  format=format||moneyShort;
+  const w=760,h=Math.max(entries.length*38+20,80),padL=140,padR=90;
+  const max=Math.max(...entries.map(e=>e[1]),1);
+  const svg=svgEl('svg',{viewBox:`0 0 ${w} ${h}`,width:'100%',height:h,role:'img','aria-label':'Comparação por categoria'});
+  const barH=20;
+  entries.forEach(([label,value],i)=>{
+    const y=16+i*38;
+    const barW=(w-padL-padR)*(value/max);
+    const color=i===0?'var(--serie1)':'var(--serie2)';
+    const name=svgEl('text',{x:padL-10,y:y+barH/2+4,'font-size':11,fill:'var(--ink)','text-anchor':'end'});
+    name.textContent=label;
+    svg.append(name);
+    svg.append(svgEl('rect',{x:padL,y,width:Math.max(barW,3),height:barH,rx:4,fill:color}));
+    const valLabel=svgEl('text',{x:padL+barW+8,y:y+barH/2+4,'font-size':11,fill:'var(--muted)','font-weight':700});
+    valLabel.textContent=format(value);
+    svg.append(valLabel);
+  });
+  return svg;
+}
+
+function renderResumoGeral(resumo){
+  const section=el('section');
+  const title=el('div','section-title');
+  title.append(el('h2','','Histórico de pedidos — visão geral'));
+  section.append(title);
+  section.append(kpiRow([
+    ['Faturamento total',money(resumo.faturamento_total)],
+    ['Pedidos válidos',number(resumo.n_pedidos_validos)],
+    ['Ticket médio',money(resumo.ticket_medio)],
+    ['Taxa de cancelamento',pct(resumo.taxa_cancelamento_percentual),(resumo.taxa_cancelamento_percentual||0)>15],
+  ]));
+  content.append(section);
+}
+
+function renderSerieMensal(serie){
+  const secao=el('section');
+  const title=el('div','section-title');
+  title.append(el('h2','','Faturamento mensal'),el('span','','Últimos 12 meses'));
+  secao.append(title);
+  const panel=el('div','panel');
+  const temDado=serie.some(p=>p.n_pedidos_total>0);
+  if(!temDado){
+    panel.append(el('div','state','Ainda não há pedidos suficientes para desenhar a tendência mensal.'));
+  } else {
+    panel.append(lineChart(serie));
+  }
+  secao.append(panel);
+  content.append(secao);
+}
+
+function renderCanal(porCanal){
+  const entradas=Object.entries(porCanal||{}).map(([k,v])=>[k,v.faturamento||0]).sort((a,b)=>b[1]-a[1]);
+  if(!entradas.length)return;
+  const secao=el('section');
+  secao.append(el('div','section-title','<h2>Faturamento por canal</h2>'));
+  const panel=el('div','panel');
+  panel.append(barChart(entradas));
+  const legend=el('div','legend');
+  entradas.forEach(([label],i)=>{
+    const item=el('span','');
+    item.innerHTML=`<span class="dot" style="background:${i===0?'var(--serie1)':'var(--serie2)'}"></span>${label}`;
+    legend.append(item);
+  });
+  panel.append(legend);
+  secao.append(panel);
+  content.append(secao);
+}
+
+function renderTopSkus(porSku){
+  const entradas=Object.entries(porSku||{}).sort((a,b)=>(b[1].faturamento||0)-(a[1].faturamento||0)).slice(0,10);
+  if(!entradas.length)return;
+  const secao=el('section');
+  secao.append(el('div','section-title','<h2>Top 10 SKUs por faturamento</h2>'));
+  const panel=el('div','panel');
+  const table=el('table');
+  const head=el('tr');
+  ['SKU','Faturamento','Unidades','Pedidos'].forEach(x=>head.append(el('th','',x)));
+  const thead=el('thead');thead.append(head);table.append(thead);
+  const tbody=el('tbody');
+  entradas.forEach(([sku,v])=>{
+    const row=el('tr');
+    row.append(el('td','',sku),el('td','',money(v.faturamento)),el('td','',number(v.unidades)),el('td','',number(v.pedidos)));
+    tbody.append(row);
+  });
+  table.append(tbody);
+  panel.append(table);
+  secao.append(panel);
+  content.append(secao);
+}
+
+function renderChat(chat){
+  const secao=el('section');
+  secao.append(el('div','section-title','<h2>Uso do chat</h2>'));
+  if(!chat||!chat.total_interacoes){
+    const panel=el('div','panel');
+    panel.append(el('div','state','Ainda não há conversas registradas.'));
+    secao.append(panel);
+    content.append(secao);
+    return;
+  }
+  const grid=el('div','grid-2');
+
+  const left=el('div','panel');
+  left.append(kpiRow([
+    ['Interações registradas',number(chat.total_interacoes)],
+    ['Geraram documentos',number(chat.com_documentos)],
+    ['Consultaram histórico',number(chat.com_consulta_historico)],
+  ]));
+  const modoEntradas=Object.entries(chat.por_modo||{}).sort((a,b)=>b[1]-a[1]);
+  if(modoEntradas.length){
+    const modoLabel={anthropic:'IA real',mock:'Modo mock'};
+    left.append(el('div','foot-note','IA real vs. modo mock'));
+    left.append(barChart(modoEntradas.map(([k,v])=>[modoLabel[k]||k,v]),number));
+  }
+  grid.append(left);
+
+  const right=el('div','panel');
+  right.append(el('div','section-title','<h2 style="font-size:13px">Períodos mais perguntados</h2>'));
+  if(chat.periodos_mais_pedidos&&chat.periodos_mais_pedidos.length){
+    const lista=el('ul','periodos-lista');
+    chat.periodos_mais_pedidos.forEach(p=>{
+      const li=el('li');
+      li.innerHTML=`<span>${rotulosPeriodo[p.periodo]||p.periodo}</span><span>${p.contagem}</span>`;
+      lista.append(li);
+    });
+    right.append(lista);
+  } else {
+    right.append(el('p','muted','Ninguém perguntou por um período específico ainda.'));
+  }
+  grid.append(right);
+
+  secao.append(grid);
+  content.append(secao);
+}
+
+async function render(){
+  content.replaceChildren(el('div','state','Carregando dashboard…'));
+  try{
+    const r=await fetch('/api/dashboard',{headers:headers()});
+    if(r.status===401){content.replaceChildren(el('div','state','<strong>Código de acesso necessário.</strong>Volte ao chat, abra as configurações (⚙) e informe o código de acesso.'));return}
+    if(r.status===501){content.replaceChildren(el('div','state','<strong>Dashboard ainda não configurado.</strong>Este recurso depende do histórico persistente (Supabase). Configure SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY no servidor para ativá-lo.'));return}
+    if(!r.ok)throw new Error('status '+r.status);
+    const data=await r.json();
+    content.replaceChildren();
+
+    const foot=el('p','foot-note','Atualizado em '+new Date(data.atualizado_em+'T00:00:00').toLocaleDateString('pt-BR'));
+    content.append(foot);
+
+    if(!data.resumo_geral){
+      content.append(el('div','state','<strong>Ainda não há pedidos no histórico.</strong>Envie as 3 planilhas pelo menos uma vez no chat para começar a acumular dados aqui.'));
+    } else {
+      renderResumoGeral(data.resumo_geral);
+      renderSerieMensal(data.serie_mensal||[]);
+      renderCanal(data.resumo_geral.por_canal);
+      renderTopSkus(data.resumo_geral.por_sku);
+    }
+    renderChat(data.chat);
+  }catch(e){
+    content.replaceChildren(el('div','state','Não foi possível carregar o dashboard agora. Tente novamente em instantes.'));
+  }
+}
+render();
+})();
+</script>
+</body>
+</html>

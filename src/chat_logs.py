@@ -50,3 +50,47 @@ def registrar_interacao(
             "teve_analise_contexto": teve_analise_contexto,
         }
     ).execute()
+
+
+def obter_estatisticas(limite_periodos: int = 5) -> dict:
+    """Estatísticas agregadas de uso do chat, para o dashboard: total de
+    interações, quebra por modo (anthropic/mock), quantas geraram documentos,
+    quantas consultaram o histórico por período, e os períodos mais
+    perguntados. Levanta `HistoricoIndisponivel` quando o Supabase não está
+    configurado (mesmo contrato do restante do módulo)."""
+    client = _obter_client()
+    if client is None:
+        raise HistoricoIndisponivel(
+            "Estatísticas de conversas não disponíveis: defina SUPABASE_URL e "
+            "SUPABASE_SERVICE_ROLE_KEY nas variáveis de ambiente."
+        )
+
+    resposta = (
+        client.table("chat_logs").select("modo, gerou_documentos, periodo_historico_solicitado").execute()
+    )
+    linhas = resposta.data or []
+
+    por_modo: dict[str, int] = {}
+    com_documentos = 0
+    contagem_periodos: dict[str, int] = {}
+
+    for linha in linhas:
+        modo = linha.get("modo") or "desconhecido"
+        por_modo[modo] = por_modo.get(modo, 0) + 1
+        if linha.get("gerou_documentos"):
+            com_documentos += 1
+        periodo = linha.get("periodo_historico_solicitado")
+        if periodo:
+            contagem_periodos[periodo] = contagem_periodos.get(periodo, 0) + 1
+
+    periodos_ordenados = sorted(contagem_periodos.items(), key=lambda item: item[1], reverse=True)
+
+    return {
+        "total_interacoes": len(linhas),
+        "por_modo": por_modo,
+        "com_documentos": com_documentos,
+        "com_consulta_historico": sum(contagem_periodos.values()),
+        "periodos_mais_pedidos": [
+            {"periodo": periodo, "contagem": contagem} for periodo, contagem in periodos_ordenados[:limite_periodos]
+        ],
+    }

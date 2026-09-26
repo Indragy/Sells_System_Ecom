@@ -1,8 +1,10 @@
 """
-Teste para src/chat_logs.py: sem SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY
-configuradas, registrar_interacao levanta HistoricoIndisponivel em vez de
-travar ou falhar silenciosamente — é esse contrato que api/index.py depende
-para nunca deixar uma falha de log derrubar a resposta do chat.
+Testes para src/chat_logs.py: sem SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY
+configuradas, tanto registrar_interacao quanto obter_estatisticas levantam
+HistoricoIndisponivel em vez de travar ou falhar silenciosamente — é esse
+contrato que api/index.py depende para nunca deixar uma falha de log/leitura
+derrubar a resposta do chat ou o dashboard. A agregação de obter_estatisticas
+é testada à parte, com um cliente Supabase falso (sem precisar de rede).
 """
 from __future__ import annotations
 
@@ -13,7 +15,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from chat_logs import registrar_interacao  # noqa: E402
+import chat_logs  # noqa: E402
+from chat_logs import obter_estatisticas, registrar_interacao  # noqa: E402
 from historico import HistoricoIndisponivel  # noqa: E402
 
 
@@ -30,3 +33,58 @@ def test_registrar_interacao_sem_supabase_configurado_levanta_erro_especifico(mo
             periodo_historico_solicitado="mes_anterior",
             teve_analise_contexto=False,
         )
+
+
+def test_obter_estatisticas_sem_supabase_configurado_levanta_erro_especifico(monkeypatch):
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+    monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
+
+    with pytest.raises(HistoricoIndisponivel):
+        obter_estatisticas()
+
+
+class _TabelaFalsa:
+    def __init__(self, linhas):
+        self._linhas = linhas
+
+    def select(self, *_args, **_kwargs):
+        return self
+
+    def execute(self):
+        return type("Resposta", (), {"data": self._linhas})()
+
+
+class _ClientFalso:
+    def __init__(self, linhas):
+        self._linhas = linhas
+
+    def table(self, _nome):
+        return _TabelaFalsa(self._linhas)
+
+
+def test_obter_estatisticas_agrega_corretamente_um_conjunto_conhecido(monkeypatch):
+    linhas = [
+        {"modo": "anthropic", "gerou_documentos": True, "periodo_historico_solicitado": None},
+        {"modo": "anthropic", "gerou_documentos": False, "periodo_historico_solicitado": "mes_anterior"},
+        {"modo": "mock", "gerou_documentos": False, "periodo_historico_solicitado": "mes_anterior"},
+        {"modo": "mock", "gerou_documentos": False, "periodo_historico_solicitado": "trimestre_atual"},
+    ]
+    monkeypatch.setattr(chat_logs, "_obter_client", lambda: _ClientFalso(linhas))
+
+    estatisticas = obter_estatisticas()
+
+    assert estatisticas["total_interacoes"] == 4
+    assert estatisticas["por_modo"] == {"anthropic": 2, "mock": 2}
+    assert estatisticas["com_documentos"] == 1
+    assert estatisticas["com_consulta_historico"] == 3
+    assert estatisticas["periodos_mais_pedidos"][0] == {"periodo": "mes_anterior", "contagem": 2}
+
+
+def test_obter_estatisticas_sem_nenhuma_conversa_ainda_fica_zerado(monkeypatch):
+    monkeypatch.setattr(chat_logs, "_obter_client", lambda: _ClientFalso([]))
+
+    estatisticas = obter_estatisticas()
+
+    assert estatisticas["total_interacoes"] == 0
+    assert estatisticas["por_modo"] == {}
+    assert estatisticas["periodos_mais_pedidos"] == []

@@ -3,9 +3,12 @@ API serverless (Vercel) que expõe o pipeline de compras via um chat.
 
 Endpoints:
   GET  /              -> serve a página de chat (public/index.html)
+  GET  /dashboard      -> serve o dashboard do banco de dados (public/dashboard.html)
   GET  /api/health     -> healthcheck simples
   POST /api/chat       -> mensagem de chat, com ou sem as 3 planilhas anexadas
   GET  /api/report      -> (compatibilidade) gera o relatório único de src/main.py
+  GET  /api/historico[/{periodo}] -> consulta o histórico persistente de pedidos
+  GET  /api/dashboard   -> métricas agregadas (histórico de pedidos + uso do chat) para o dashboard
 
 Nenhum cálculo numérico vive aqui: este arquivo só orquestra os módulos de
 /src (ingest, analysis, ai_report). O sistema continua apenas recomendando
@@ -46,12 +49,14 @@ from ai_report import (  # noqa: E402
     montar_payload,
 )
 from analysis import analisar_skus  # noqa: E402
-from chat_logs import registrar_interacao  # noqa: E402
+from chat_logs import obter_estatisticas, registrar_interacao  # noqa: E402
 from historico import (  # noqa: E402
     HistoricoIndisponivel,
     buscar_historico_completo,
+    calcular_metricas_periodo,
     consultar_periodo,
     listar_periodos_disponiveis,
+    serie_mensal,
     upsert_pedidos,
 )
 from ingest import SchemaError, carregar_dados, ler_vendas_completa  # noqa: E402
@@ -69,6 +74,11 @@ def home() -> FileResponse:
     # abaixo. Isso evita misturar builds de função Python com build estático
     # no mesmo vercel.json (combinação não suportada pelo Vercel).
     return FileResponse(PUBLIC_DIR / "index.html")
+
+
+@app.get("/dashboard")
+def dashboard_page() -> FileResponse:
+    return FileResponse(PUBLIC_DIR / "dashboard.html")
 
 
 @app.get("/api/health")
@@ -333,3 +343,43 @@ def historico_periodos_disponiveis(
 ) -> JSONResponse:
     _checar_acesso(x_access_code)
     return JSONResponse({"periodos_disponiveis": listar_periodos_disponiveis()})
+
+
+@app.get("/api/dashboard")
+def dashboard_dados(x_access_code: Optional[str] = Header(default=None, alias="X-Access-Code")) -> JSONResponse:
+    """Métricas agregadas para o dashboard do banco de dados: visão geral de
+    todo o histórico de pedidos, série mensal dos últimos 12 meses (para o
+    gráfico de tendência) e estatísticas de uso do chat. Requer
+    SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY configuradas — sem isso, 501
+    explicando o que falta, igual aos outros endpoints de histórico. Sem
+    nenhum pedido salvo ainda, `resumo_geral`/`serie_mensal` voltam vazios em
+    vez de erro — a página trata isso como "sem dados ainda", não como falha.
+    """
+    _checar_acesso(x_access_code)
+
+    try:
+        pedidos = buscar_historico_completo()
+    except HistoricoIndisponivel as exc:
+        raise HTTPException(status_code=501, detail=str(exc)) from exc
+
+    referencia = pd.Timestamp.now().normalize()
+    if pedidos.empty:
+        resumo_geral = None
+        serie = []
+    else:
+        resumo_geral = calcular_metricas_periodo(pedidos)
+        serie = serie_mensal(pedidos, meses=12, referencia=referencia)
+
+    try:
+        estatisticas_chat = obter_estatisticas()
+    except HistoricoIndisponivel:
+        estatisticas_chat = None
+
+    return JSONResponse(
+        {
+            "atualizado_em": referencia.date().isoformat(),
+            "resumo_geral": resumo_geral,
+            "serie_mensal": serie,
+            "chat": estatisticas_chat,
+        }
+    )

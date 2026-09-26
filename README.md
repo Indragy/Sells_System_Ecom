@@ -32,6 +32,7 @@ enviado ao modelo deixa isso explícito e proíbe recalcular qualquer número.
   main.py       CLI que roda o pipeline completo (relatório único)
 /api/index.py   API FastAPI: serve o chat web e os endpoints /api/chat e /api/report
 /public/index.html Interface de chat (estilo Claude) servida pela API
+/public/dashboard.html Dashboard agregado do histórico de pedidos e uso do chat (rota /dashboard)
 /tests          testes pytest para analysis.py
 /output         relatórios gerados pela CLI (relatorio_compras_<data>.md)
 ```
@@ -308,6 +309,34 @@ Best-effort, igual ao histórico de pedidos: sem o Supabase configurado, ou se
 a gravação falhar por qualquer motivo, o chat continua respondendo
 normalmente — isso nunca pode ser a causa de uma resposta não chegar ao
 usuário.
+
+## Dashboard do banco de dados
+
+Página em `/dashboard` (link no ícone 📊 do cabeçalho do chat) com uma visão
+agregada de tudo que está salvo no Supabase — não é mais uma análise de um
+único upload, é o histórico completo somado ao longo do tempo:
+
+- **Histórico de pedidos**: faturamento total, pedidos válidos, ticket médio
+  e taxa de cancelamento de todo o período já importado; gráfico de
+  faturamento mensal dos últimos 12 meses (com tooltip ao passar o mouse);
+  faturamento por canal (Mercado Livre x Shopee); top 10 SKUs por
+  faturamento.
+- **Uso do chat**: quantas interações já aconteceram, quantas geraram
+  documentos, quantas consultaram um período do histórico, IA real x modo
+  mock, e os períodos mais perguntados.
+
+Consome um único endpoint, `GET /api/dashboard` (`api/index.py`), que só lê
+dados já persistidos — nenhum cálculo novo, tudo reaproveita
+`historico.calcular_metricas_periodo`/`historico.serie_mensal` e
+`chat_logs.obter_estatisticas`. Mesmo padrão de degradação graciosa dos
+outros endpoints: `501` quando o Supabase não está configurado, e cada
+seção mostra "ainda não há dados" em vez de quebrar quando o histórico ou o
+chat_logs estão vazios.
+
+As cores dos gráficos foram escolhidas e validadas com a skill de
+visualização de dados (separação perceptível para daltonismo, contraste
+mínimo contra o fundo do Alfred em claro e escuro) — nunca reaproveita a cor
+de marca (`--accent`) para codificar dado, só para elementos de interface.
 
 ## Segurança
 
