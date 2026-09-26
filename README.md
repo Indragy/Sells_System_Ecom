@@ -27,6 +27,8 @@ enviado ao modelo deixa isso explícito e proíbe recalcular qualquer número.
                 markdown separados usados pelo chat
   historico.py  histórico persistente de pedidos (opcional, via Supabase) e
                 motor de agregação por período (janelas móveis e calendário)
+  chat_logs.py  registro leve de conversas do chat (opcional, via Supabase),
+                para melhoria retroativa do prompt a partir de dados reais
   main.py       CLI que roda o pipeline completo (relatório único)
 /api/index.py   API FastAPI: serve o chat web e os endpoints /api/chat e /api/report
 /public/index.html Interface de chat (estilo Claude) servida pela API
@@ -283,6 +285,29 @@ Sem essas variáveis configuradas, o histórico persistente fica
 silenciosamente inativo: a análise de cada upload continua funcionando
 normalmente (como sempre funcionou), e `/api/historico/<periodo>` responde
 `501` explicando o que falta em vez de quebrar.
+
+## Registro de conversas (chat_logs) — melhoria retroativa do prompt
+
+O chat não guarda nenhuma conversa por padrão (o histórico vive só no
+navegador da sessão) — o que significa que não sobra nenhum dado real para
+revisar depois onde o Alfred respondeu mal, nem para montar um conjunto de
+avaliação a partir de interações reais em vez de casos inventados de
+memória.
+
+Usando o mesmo Supabase do histórico de pedidos (`SUPABASE_URL`/
+`SUPABASE_SERVICE_ROLE_KEY`, ver seção acima), cada mensagem do chat grava um
+registro leve na tabela `chat_logs` (`src/chat_logs.py`): a pergunta do
+usuário, a resposta do Alfred, o modo (`anthropic`/`mock`), se gerou
+documentos e se a pergunta pediu um período do histórico. **Nunca grava o
+conteúdo das planilhas nem o payload de análise** — não é um backup de dados
+de negócio, é só material para revisão manual e para eventualmente montar um
+eval (ver `/claude-api build-eval`) a partir de conversas reais. RLS
+habilitado, mesmo padrão das outras tabelas: só a `service_role` acessa.
+
+Best-effort, igual ao histórico de pedidos: sem o Supabase configurado, ou se
+a gravação falhar por qualquer motivo, o chat continua respondendo
+normalmente — isso nunca pode ser a causa de uma resposta não chegar ao
+usuário.
 
 ## Segurança
 

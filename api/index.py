@@ -46,6 +46,7 @@ from ai_report import (  # noqa: E402
     montar_payload,
 )
 from analysis import analisar_skus  # noqa: E402
+from chat_logs import registrar_interacao  # noqa: E402
 from historico import (  # noqa: E402
     HistoricoIndisponivel,
     buscar_historico_completo,
@@ -232,6 +233,25 @@ async def chat(
     if avisos_ingestao:
         nota = "_Observação: para ler suas planilhas, assumi automaticamente: " + "; ".join(avisos_ingestao) + "._"
         reply = f"{reply}\n\n{nota}"
+
+    # Registro leve da conversa (pergunta + resposta, nunca as planilhas nem
+    # o payload de análise) para permitir revisar depois onde o Alfred errou
+    # e montar um conjunto de avaliação a partir de interações reais — ver
+    # src/chat_logs.py. Best-effort: nunca deve impedir a resposta de chegar
+    # ao usuário.
+    try:
+        registrar_interacao(
+            mensagem_usuario=message,
+            resposta_ia=reply,
+            modo=modo,
+            gerou_documentos=bool(documentos),
+            periodo_historico_solicitado=periodo_solicitado,
+            teve_analise_contexto=payload is not None,
+        )
+    except HistoricoIndisponivel:
+        pass
+    except Exception:
+        pass
 
     return JSONResponse(
         {
