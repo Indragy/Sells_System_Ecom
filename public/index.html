@@ -4,8 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f4f0">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/icon-192.png">
   <title>Alfred — Inteligência para compras</title>
   <script>try{document.documentElement.dataset.theme=localStorage.getItem('alfred-theme')||'light'}catch(e){document.documentElement.dataset.theme='light'}</script>
+  <script>if('serviceWorker' in navigator){window.addEventListener('load',()=>{navigator.serviceWorker.register('/sw.js').catch(()=>{})})}</script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
     :root{font-family:Manrope,system-ui,sans-serif;color-scheme:light;--bg:#f5f4f0;--surface:#fff;--surface2:#faf9f6;--ink:#232b31;--muted:#738087;--line:#e5e7e4;--accent:#145f59;--accent2:#dbf1e9;--shadow:0 16px 45px rgba(31,49,48,.07);--red:#b94040;--yellow:#946211;--blue:#346c9b;--green:#277360;--gray:#747d83}

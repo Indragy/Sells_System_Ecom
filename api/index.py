@@ -81,6 +81,31 @@ def dashboard_page() -> FileResponse:
     return FileResponse(PUBLIC_DIR / "dashboard.html")
 
 
+@app.get("/manifest.json")
+def manifest() -> FileResponse:
+    return FileResponse(PUBLIC_DIR / "manifest.json", media_type="application/manifest+json")
+
+
+@app.get("/sw.js")
+def service_worker() -> FileResponse:
+    return FileResponse(PUBLIC_DIR / "sw.js", media_type="application/javascript")
+
+
+@app.get("/icon-192.png")
+def icon_192() -> FileResponse:
+    return FileResponse(PUBLIC_DIR / "icon-192.png", media_type="image/png")
+
+
+@app.get("/icon-512.png")
+def icon_512() -> FileResponse:
+    return FileResponse(PUBLIC_DIR / "icon-512.png", media_type="image/png")
+
+
+@app.get("/icon-maskable-512.png")
+def icon_maskable_512() -> FileResponse:
+    return FileResponse(PUBLIC_DIR / "icon-maskable-512.png", media_type="image/png")
+
+
 @app.get("/api/health")
 def health() -> dict:
     return {"status": "ok"}

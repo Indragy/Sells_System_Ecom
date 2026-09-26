@@ -1,0 +1,15 @@
+{
+  "name": "Alfred — Inteligência para compras",
+  "short_name": "Alfred",
+  "description": "Agente de IA que prioriza e explica decisões de compra — os cálculos são sempre feitos em Python, nunca pela IA.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5f4f0",
+  "theme_color": "#145f59",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
