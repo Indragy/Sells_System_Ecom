@@ -40,6 +40,7 @@ PUBLIC_DIR = ROOT_DIR / "public"
 sys.path.insert(0, str(ROOT_DIR / "src"))
 
 from ai_report import (  # noqa: E402
+    construir_resposta_historico,
     gerar_relatorio_markdown,
     gerar_resposta_chat,
     montar_payload,
@@ -201,9 +202,32 @@ async def chat(
             pass
 
     try:
-        reply, documentos = gerar_resposta_chat(message, payload, arquivos_novos, historico)
+        reply, documentos, periodo_solicitado = gerar_resposta_chat(message, payload, arquivos_novos, historico)
     except Exception as exc:  # erro de API da Anthropic (chave inválida, rate limit, etc.)
         return JSONResponse({"erro": f"Falha ao conversar com a IA: {exc}"}, status_code=502)
+
+    # Se a IA identificou que a pergunta é sobre um período do histórico (ex.:
+    # "faturamento do mês passado"), busca os números reais em Python e anexa
+    # à resposta — a IA nunca vê nem inventa esses números, só sinalizou qual
+    # período consultar (ver SYSTEM_PROMPT_CHAT, regra 6).
+    if periodo_solicitado:
+        try:
+            pedidos_historico = buscar_historico_completo()
+            if pedidos_historico.empty:
+                reply += (
+                    "\n\n_Ainda não há histórico de pedidos salvo — envie as planilhas pelo "
+                    "chat ao menos uma vez para começar a acumular dados de períodos "
+                    "anteriores._"
+                )
+            else:
+                referencia = pd.Timestamp.now().normalize()
+                resultado_periodo = consultar_periodo(pedidos_historico, periodo_solicitado, referencia)
+                reply += "\n\n" + construir_resposta_historico(resultado_periodo)
+        except HistoricoIndisponivel:
+            reply += (
+                "\n\n_Consulta ao histórico por período ainda não está configurada neste "
+                "ambiente (requer SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY)._"
+            )
 
     if avisos_ingestao:
         nota = "_Observação: para ler suas planilhas, assumi automaticamente: " + "; ".join(avisos_ingestao) + "._"

@@ -23,6 +23,7 @@ from typing import Any
 import pandas as pd
 
 from analysis import ResultadoAnalise
+from historico import PERIODOS_NOMEADOS
 
 MODELO_PADRAO = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5")
 MAX_TOKENS_RESPOSTA = 4096
@@ -115,7 +116,24 @@ Regras inegociáveis:
    e-commerce — se precisar de algo nessas áreas, posso ajudar." Não
    devaneie nem tente ser útil fora desse escopo, mesmo que saiba a
    resposta.
-6. GERAÇÃO DE DOCUMENTOS SOB DEMANDA: gerar os 3 documentos (análise de
+6. CONSULTA AO HISTÓRICO POR PERÍODO: além do snapshot da análise atual
+   (contexto), existe um histórico persistente de pedidos que você pode
+   consultar para responder perguntas sobre um período de tempo específico
+   que não seja o snapshot atual — ex.: "qual foi o faturamento do mês
+   passado?", "como foi o último trimestre?", "quantos pedidos tivemos essa
+   semana?". Quando (e só quando) o usuário perguntar sobre um período assim,
+   sinalize isso no marcador CONSULTAR_HISTORICO com EXATAMENTE um destes
+   valores (nunca invente outro nome de período):
+   ultimos_7_dias, ultimos_30_dias, ultimos_90_dias, ultimos_180_dias,
+   ultimos_365_dias, semana_atual, semana_anterior, mes_atual, mes_anterior,
+   trimestre_atual, trimestre_anterior, semestre_atual, semestre_anterior,
+   ano_atual, ano_anterior.
+   O sistema busca os números reais desse período em Python (nunca você) e os
+   anexa à sua resposta automaticamente depois — você só identifica qual
+   período o usuário quer, nunca estima ou inventa esses números você mesmo.
+   Se a pergunta não for sobre um período de tempo do histórico, escreva
+   "nenhum" nesse marcador.
+7. GERAÇÃO DE DOCUMENTOS SOB DEMANDA: gerar os 3 documentos (análise de
    vendas, análise de estoque, plano de compras) NÃO é o comportamento
    padrão a cada mensagem. Só decida gerá-los quando o usuário pedir
    explicitamente uma análise, um relatório, ou sugestões/plano de compra a
@@ -136,6 +154,9 @@ Regras inegociáveis:
    ===GERAR_DOCUMENTOS===
    sim ou nao
 
+   ===CONSULTAR_HISTORICO===
+   nome_do_periodo ou nenhum
+
    ===REPLY===
    (a resposta de chat: se for gerar os documentos, um resumo curto e
    direto dos principais achados — 2-4 frases, sem tabelas, sem repetir
@@ -143,8 +164,12 @@ Regras inegociáveis:
    campo `financeiro` do contexto (ex.: percentual do faturamento
    comprometido e a classificação); se `classificacao_saude_compra` for
    `critico`, avise isso claramente e explique o porquê em vez de só listar
-   os números. Se não for gerar documentos, a resposta normal à mensagem do
-   usuário, incluindo a recusa por escopo quando for o caso da regra 5)
+   os números. Se estiver sinalizando CONSULTAR_HISTORICO, escreva aqui só
+   uma frase curta de transição (ex.: "Deixa eu ver o histórico desse
+   período...") — os números reais chegam depois, anexados por Python. Se
+   não for gerar documentos nem consultar histórico, a resposta normal à
+   mensagem do usuário, incluindo a recusa por escopo quando for o caso da
+   regra 5)
 
 Tom: direto, profissional, como um analista de compras sênior conversando
 com um gestor. Respostas de chat devem ser curtas e objetivas."""
@@ -618,6 +643,62 @@ def _resumo_curto(payload: dict) -> str:
     return frase
 
 
+ROTULOS_PERIODO_HISTORICO: dict[str, str] = {
+    "ultimos_7_dias": "nos últimos 7 dias",
+    "ultimos_30_dias": "nos últimos 30 dias",
+    "ultimos_90_dias": "nos últimos 90 dias",
+    "ultimos_180_dias": "nos últimos 180 dias",
+    "ultimos_365_dias": "nos últimos 365 dias",
+    "semana_atual": "nesta semana",
+    "semana_anterior": "na semana passada",
+    "mes_atual": "neste mês",
+    "mes_anterior": "no mês passado",
+    "trimestre_atual": "neste trimestre",
+    "trimestre_anterior": "no trimestre passado",
+    "semestre_atual": "neste semestre",
+    "semestre_anterior": "no semestre passado",
+    "ano_atual": "neste ano",
+    "ano_anterior": "no ano passado",
+}
+
+
+def construir_resposta_historico(periodo_dados: dict) -> str:
+    """Texto determinístico (Python, nunca a IA) com as métricas de um
+    período consultado no histórico persistente (ver `historico.consultar_periodo`).
+    Usado para responder perguntas como "faturamento do mês passado" com
+    números reais — o modelo só identifica QUAL período consultar
+    (`CONSULTAR_HISTORICO` no chat); é este texto que carrega os números.
+    """
+    rotulo = ROTULOS_PERIODO_HISTORICO.get(periodo_dados.get("periodo", ""), "no período consultado")
+    inicio = periodo_dados.get("inicio", "?")
+    fim = periodo_dados.get("fim", "?")
+
+    if not periodo_dados.get("n_pedidos_total"):
+        return f"Não encontrei nenhum pedido no histórico {rotulo} ({inicio} a {fim})."
+
+    faturamento = _formatar_moeda(periodo_dados.get("faturamento_total"))
+    unidades = periodo_dados.get("unidades_total") or 0
+    n_validos = periodo_dados.get("n_pedidos_validos") or 0
+    ticket_medio = periodo_dados.get("ticket_medio")
+    taxa_cancelamento = periodo_dados.get("taxa_cancelamento_percentual")
+
+    linhas = [f"**Histórico {rotulo}** ({inicio} a {fim}):"]
+    linhas.append(f"- Faturamento: {faturamento}, em {n_validos} pedido(s) válido(s) e {unidades:.0f} unidade(s).")
+    if ticket_medio is not None:
+        linhas.append(f"- Ticket médio: {_formatar_moeda(ticket_medio)}.")
+    if taxa_cancelamento is not None:
+        linhas.append(f"- Taxa de cancelamento/devolução: {taxa_cancelamento:.1f}%.")
+
+    por_canal = periodo_dados.get("por_canal") or {}
+    if por_canal:
+        partes_canal = [
+            f"{canal}: {_formatar_moeda(dados.get('faturamento'))}" for canal, dados in por_canal.items()
+        ]
+        linhas.append(f"- Por canal: {', '.join(partes_canal)}.")
+
+    return "\n".join(linhas)
+
+
 PALAVRAS_GATILHO_ANALISE = (
     "analis",
     "relat",
@@ -634,6 +715,53 @@ def _pede_analise(mensagem: str) -> bool:
     return any(palavra in texto for palavra in PALAVRAS_GATILHO_ANALISE)
 
 
+# Heurística simples por palavra-chave para o modo mock (sem IA real) também
+# conseguir identificar consultas de período — mais limitada que o modelo de
+# linguagem real (só reconhece frases comuns em português), mas evita que
+# esse recurso só funcione com ANTHROPIC_API_KEY configurada.
+FRASES_PERIODO_MOCK: tuple[tuple[str, str], ...] = (
+    ("semana passada", "semana_anterior"),
+    ("semana anterior", "semana_anterior"),
+    ("essa semana", "semana_atual"),
+    ("esta semana", "semana_atual"),
+    ("mês passado", "mes_anterior"),
+    ("mes passado", "mes_anterior"),
+    ("mês anterior", "mes_anterior"),
+    ("esse mês", "mes_atual"),
+    ("este mês", "mes_atual"),
+    ("trimestre passado", "trimestre_anterior"),
+    ("trimestre anterior", "trimestre_anterior"),
+    ("último trimestre", "trimestre_anterior"),
+    ("ultimo trimestre", "trimestre_anterior"),
+    ("esse trimestre", "trimestre_atual"),
+    ("este trimestre", "trimestre_atual"),
+    ("semestre passado", "semestre_anterior"),
+    ("último semestre", "semestre_anterior"),
+    ("esse semestre", "semestre_atual"),
+    ("ano passado", "ano_anterior"),
+    ("esse ano", "ano_atual"),
+    ("este ano", "ano_atual"),
+    ("últimos 7 dias", "ultimos_7_dias"),
+    ("ultimos 7 dias", "ultimos_7_dias"),
+    ("últimos 30 dias", "ultimos_30_dias"),
+    ("ultimos 30 dias", "ultimos_30_dias"),
+    ("últimos 90 dias", "ultimos_90_dias"),
+    ("ultimos 90 dias", "ultimos_90_dias"),
+    ("últimos 180 dias", "ultimos_180_dias"),
+    ("ultimos 180 dias", "ultimos_180_dias"),
+    ("últimos 365 dias", "ultimos_365_dias"),
+    ("ultimos 365 dias", "ultimos_365_dias"),
+)
+
+
+def _detectar_periodo_mock(mensagem: str) -> str | None:
+    texto = (mensagem or "").lower()
+    for frase, periodo in FRASES_PERIODO_MOCK:
+        if frase in texto:
+            return periodo
+    return None
+
+
 def _construir_documentos(payload: dict) -> dict[str, str]:
     """Monta os 3 documentos inteiramente em Python a partir do payload já
     calculado — usado tanto no modo mock quanto no modo com IA real. A IA
@@ -648,13 +776,24 @@ def _construir_documentos(payload: dict) -> dict[str, str]:
     }
 
 
-def _resposta_mock(mensagem: str, payload: dict | None, arquivos_novos: bool) -> tuple[str, dict[str, str]]:
+def _resposta_mock(
+    mensagem: str, payload: dict | None, arquivos_novos: bool
+) -> tuple[str, dict[str, str], str | None]:
+    periodo_solicitado = _detectar_periodo_mock(mensagem)
+    if periodo_solicitado is not None:
+        return (
+            "Deixa eu ver o histórico desse período (modo mock, sem ANTHROPIC_API_KEY configurada)...",
+            {},
+            periodo_solicitado,
+        )
+
     if payload is None:
         return (
             "Modo mock (sem ANTHROPIC_API_KEY configurada): sou especializado em vendas, "
             "estoque e compras de e-commerce. Envie as 3 planilhas (vendas, estoque, "
             "fornecedores) para eu poder analisar e gerar os documentos.",
             {},
+            None,
         )
 
     if not _pede_analise(mensagem):
@@ -664,12 +803,14 @@ def _resposta_mock(mensagem: str, payload: dict | None, arquivos_novos: bool) ->
                 'Quando quiser, peça a análise (ex.: "analise e sugira compras") que eu '
                 "gero os 3 documentos separados.",
                 {},
+                None,
             )
         return (
             "Modo mock (sem ANTHROPIC_API_KEY configurada): não consigo responder perguntas "
             "livres agora, mas os dados da última análise continuam disponíveis. Peça a "
             "análise novamente ou configure a API da Anthropic para conversar livremente.",
             {},
+            None,
         )
 
     resposta = (
@@ -677,7 +818,7 @@ def _resposta_mock(mensagem: str, payload: dict | None, arquivos_novos: bool) ->
         f"{_resumo_curto(payload)} Gerei 3 documentos separados: análise de "
         f"vendas, análise de estoque e o plano de compras priorizado."
     )
-    return resposta, _construir_documentos(payload)
+    return resposta, _construir_documentos(payload), None
 
 
 def _montar_conteudo_usuario(mensagem: str, payload: dict | None, arquivos_novos: bool) -> str:
@@ -693,17 +834,20 @@ def _montar_conteudo_usuario(mensagem: str, payload: dict | None, arquivos_novos
     return "\n\n".join(partes)
 
 
-def _parsear_decisao_chat(texto: str) -> tuple[bool, str]:
-    """Extrai a decisão (gerar documentos ou não) e a resposta de chat da
-    saída curta do modelo. Ao contrário do formato antigo, o modelo nunca
-    escreve o conteúdo dos documentos aqui — só decide e responde."""
-    partes = re.split(r"^===(GERAR_DOCUMENTOS|REPLY)===[ \t]*\n?", texto, flags=re.MULTILINE)
+def _parsear_decisao_chat(texto: str) -> tuple[bool, str | None, str]:
+    """Extrai a decisão (gerar documentos, consultar histórico de qual
+    período) e a resposta de chat da saída curta do modelo. O modelo nunca
+    escreve o conteúdo dos documentos nem os números do histórico aqui — só
+    decide e responde; Python busca e anexa os números de verdade depois."""
+    partes = re.split(r"^===(GERAR_DOCUMENTOS|CONSULTAR_HISTORICO|REPLY)===[ \t]*\n?", texto, flags=re.MULTILINE)
     if len(partes) <= 1:
         # O modelo não seguiu o formato de marcadores: trata tudo como
-        # resposta de chat e, por segurança, não gera documentos.
-        return False, texto.strip()
+        # resposta de chat e, por segurança, não gera documentos nem consulta
+        # histórico algum.
+        return False, None, texto.strip()
 
     gerar = False
+    periodo: str | None = None
     resposta = ""
     i = 1
     while i < len(partes) - 1:
@@ -711,13 +855,19 @@ def _parsear_decisao_chat(texto: str) -> tuple[bool, str]:
         conteudo = partes[i + 1].strip()
         if marcador == "GERAR_DOCUMENTOS":
             gerar = conteudo.strip().lower().startswith("sim")
+        elif marcador == "CONSULTAR_HISTORICO":
+            candidato = conteudo.strip().lower()
+            # Só aceita um dos nomes de período realmente existentes — um
+            # nome inventado pelo modelo é tratado como "nenhum" em vez de
+            # quebrar a consulta ao histórico mais adiante.
+            periodo = candidato if candidato in PERIODOS_NOMEADOS else None
         elif marcador == "REPLY":
             resposta = conteudo
         i += 2
 
     if not resposta:
         resposta = "Ok."
-    return gerar, resposta
+    return gerar, periodo, resposta
 
 
 def gerar_resposta_chat(
@@ -726,20 +876,27 @@ def gerar_resposta_chat(
     arquivos_novos: bool,
     historico: list[dict] | None = None,
     modelo: str | None = None,
-) -> tuple[str, dict[str, str]]:
+) -> tuple[str, dict[str, str], str | None]:
     """Responde uma mensagem de chat. `payload` é o resultado já calculado
     (de planilhas recém-enviadas nesta mensagem, ou de uma análise anterior
     na mesma conversa) — pode ser None se nada foi enviado ainda.
 
-    A decisão de gerar os 3 documentos (vendas/estoque/compras) ou apenas
-    responder em texto normal cabe ao modelo, seguindo a regra de escopo e a
-    regra de "geração sob demanda" do SYSTEM_PROMPT_CHAT — nunca é disparada
-    automaticamente só porque arquivos foram anexados ou porque já existe um
-    payload no contexto. O CONTEÚDO dos documentos, porém, é sempre montado
-    em Python (`_construir_documentos`) — o modelo só decide se e escreve a
-    resposta de chat, nunca reescreve as tabelas. Isso torna a resposta bem
-    mais rápida e barata (poucas centenas de tokens de saída em vez de
-    milhares) e elimina qualquer risco de erro de transcrição de números.
+    A decisão de gerar os 3 documentos (vendas/estoque/compras), de consultar
+    o histórico por período, ou apenas responder em texto normal cabe ao
+    modelo, seguindo as regras de escopo e "geração sob demanda" do
+    SYSTEM_PROMPT_CHAT — nunca é disparada automaticamente só porque arquivos
+    foram anexados ou porque já existe um payload no contexto. O CONTEÚDO dos
+    documentos, porém, é sempre montado em Python (`_construir_documentos`) —
+    o modelo só decide se e escreve a resposta de chat, nunca reescreve as
+    tabelas. Isso torna a resposta bem mais rápida e barata (poucas centenas
+    de tokens de saída em vez de milhares) e elimina qualquer risco de erro
+    de transcrição de números.
+
+    Retorna (reply, documentos, periodo_historico_solicitado). O terceiro
+    valor é um dos nomes de `historico.PERIODOS_NOMEADOS`, ou None quando o
+    usuário não pediu nada do histórico — cabe a quem chama (api/index.py)
+    buscar os números reais desse período e anexá-los à resposta, já que este
+    módulo não tem acesso ao banco de histórico.
     """
     if not os.environ.get("ANTHROPIC_API_KEY"):
         return _resposta_mock(mensagem, payload, arquivos_novos)
@@ -756,7 +913,7 @@ def gerar_resposta_chat(
         messages=mensagens,
     )
     texto = "".join(bloco.text for bloco in resposta.content if bloco.type == "text").strip()
-    gerar_documentos, reply = _parsear_decisao_chat(texto)
+    gerar_documentos, periodo_solicitado, reply = _parsear_decisao_chat(texto)
 
     documentos = _construir_documentos(payload) if (gerar_documentos and payload is not None) else {}
-    return reply, documentos
+    return reply, documentos, periodo_solicitado
