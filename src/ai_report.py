@@ -18,6 +18,7 @@ import json
 import math
 import os
 import re
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -28,6 +29,36 @@ from historico import PERIODOS_NOMEADOS
 MODELO_PADRAO = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5")
 MAX_TOKENS_RESPOSTA = 4096
 MAX_TOKENS_CHAT = 1500
+
+DIR_CONHECIMENTO = Path(__file__).resolve().parent.parent / "data" / "conhecimento"
+ARQUIVOS_CONHECIMENTO = (
+    "gestao-estoque.md",
+    "compras-fornecedores-marketplace.md",
+    "indicadores-financeiros-glossario.md",
+)
+
+
+def _carregar_conhecimento_dominio() -> str:
+    """Lê os arquivos de referência técnica (fórmulas, frameworks e regras de
+    negócio de estoque/compras/e-commerce) e concatena tudo num único bloco de
+    texto estático, carregado uma vez na importação do módulo. Não é RAG: o
+    corpus é pequeno o suficiente (poucos milhares de tokens) para caber
+    inteiro no system prompt, com prompt caching cobrindo o custo extra —
+    dispensa banco vetorial, embeddings e um provedor externo novo. Se os
+    arquivos não existirem (ex.: ambiente de teste isolado), retorna string
+    vazia em vez de quebrar a importação.
+    """
+    partes = []
+    for nome in ARQUIVOS_CONHECIMENTO:
+        caminho = DIR_CONHECIMENTO / nome
+        try:
+            partes.append(caminho.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            continue
+    return "\n\n---\n\n".join(partes)
+
+
+CONHECIMENTO_DOMINIO = _carregar_conhecimento_dominio()
 
 SECOES_OBRIGATORIAS = (
     "Resumo Executivo",
@@ -172,7 +203,30 @@ Regras inegociáveis:
    regra 5)
 
 Tom: direto, profissional, como um analista de compras sênior conversando
-com um gestor. Respostas de chat devem ser curtas e objetivas."""
+com um gestor. Respostas de chat devem ser curtas e objetivas.
+
+Abaixo, um material de referência técnica (fórmulas, frameworks e regras de
+negócio de gestão de estoque, compras/fornecedores e indicadores
+financeiros de e-commerce). Use-o para raciocinar com mais profundidade
+técnica, nomear os conceitos certos e comparar cenários — mas as REGRAS
+INEGOCIÁVEIS acima continuam valendo integralmente: nunca use uma fórmula
+daqui para calcular, estimar ou "corrigir" um número que não esteja no
+contexto/payload fornecido. As fórmulas explicam o raciocínio; os números
+sempre vêm prontos do Python."""
+
+
+def _montar_system_chat() -> list[dict]:
+    """Monta o `system` da chamada de chat como um único bloco cacheado.
+
+    O texto (instruções + conhecimento de domínio) é sempre o mesmo entre
+    chamadas, então cache_control aqui evita reprocessar/pagar o prefixo
+    inteiro a cada mensagem — só o histórico da conversa (que vem depois, em
+    `messages`) muda de uma chamada para outra.
+    """
+    texto = SYSTEM_PROMPT_CHAT
+    if CONHECIMENTO_DOMINIO:
+        texto = f"{SYSTEM_PROMPT_CHAT}\n\n{CONHECIMENTO_DOMINIO}"
+    return [{"type": "text", "text": texto, "cache_control": {"type": "ephemeral"}}]
 
 
 def _serializar(valor: Any) -> Any:
@@ -909,7 +963,7 @@ def gerar_resposta_chat(
     resposta = anthropic.Anthropic().messages.create(
         model=modelo or MODELO_PADRAO,
         max_tokens=MAX_TOKENS_CHAT,
-        system=SYSTEM_PROMPT_CHAT,
+        system=_montar_system_chat(),
         messages=mensagens,
     )
     texto = "".join(bloco.text for bloco in resposta.content if bloco.type == "text").strip()

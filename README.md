@@ -338,6 +338,29 @@ visualização de dados (separação perceptível para daltonismo, contraste
 mínimo contra o fundo do Alfred em claro e escuro) — nunca reaproveita a cor
 de marca (`--accent`) para codificar dado, só para elementos de interface.
 
+## Base de conhecimento de domínio (estoque, compras e e-commerce)
+
+`data/conhecimento/` guarda 3 arquivos Markdown com fórmulas, frameworks e
+regras de negócio de gestão de estoque (curva ABC/XYZ, ponto de reposição,
+estoque de segurança, EOQ, giro), compras/fornecedores/marketplace (MOQ,
+condições de pagamento, sazonalidade, taxas do Mercado Livre e da Shopee) e
+indicadores financeiros (markup vs. margem, margem de contribuição, GMROI,
+capital de giro) — cada um termina com uma seção "Nossas regras específicas"
+para preencher com as políticas reais do negócio.
+
+`ai_report._carregar_conhecimento_dominio()` lê os 3 arquivos uma vez na
+importação do módulo e `_montar_system_chat()` anexa esse texto ao final de
+`SYSTEM_PROMPT_CHAT`, como um único bloco `system` com
+`cache_control: {"type": "ephemeral"}` — a Anthropic cobra o preço cheio só
+na primeira mensagem de cada janela de cache; as seguintes leem o prefixo já
+cacheado a ~10% do custo. Optou-se por isso em vez de RAG (embeddings +
+banco vetorial) porque o corpus inteiro (~10 mil tokens) cabe folgado no
+contexto — RAG só compensaria se a base crescesse a dezenas de arquivos.
+A regra inegociável do prompt continua valendo integralmente: esse material
+explica o raciocínio (fórmulas, frameworks), mas nenhum número sugerido ao
+usuário pode vir daqui — todo número sempre vem do payload calculado em
+Python.
+
 ## Segurança
 
 Pensado desde já para a futura integração com as lojas reais do Mercado
