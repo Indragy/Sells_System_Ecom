@@ -1,0 +1,28 @@
+fornecedor,contato,sku,preco_unitario,lead_time_dias,pedido_minimo,multiplo
+Shenzhen Import Ltda,vendas@szimport.com.br,FON-BT-001,29.90,25,10,5
+Distribuidora Paulista,compras@distpaulista.com.br,FON-BT-001,36.40,7,25,5
+Shenzhen Import Ltda,vendas@szimport.com.br,CAR-USB-C20,13.06,25,40,20
+TechBR Atacado,atendimento@techbr.com.br,CAB-USBC-2M,4.80,12,20,20
+Shenzhen Import Ltda,vendas@szimport.com.br,SUP-CEL-MES,5.61,25,10,5
+TechBR Atacado,atendimento@techbr.com.br,SUP-CEL-MES,6.10,12,5,5
+Shenzhen Import Ltda,vendas@szimport.com.br,CAP-IP15-TR,2.12,25,100,20
+Shenzhen Import Ltda,vendas@szimport.com.br,PEL-3D-IP15,1.01,25,25,5
+Distribuidora Paulista,compras@distpaulista.com.br,SMW-D20-PRT,53.76,7,4,2
+Shenzhen Import Ltda,vendas@szimport.com.br,SMW-D20-PRT,44.16,25,5,1
+Shenzhen Import Ltda,vendas@szimport.com.br,RING-LED-26,27.51,25,2,1
+Shenzhen Import Ltda,vendas@szimport.com.br,MIC-LAP-DUP,34.96,25,4,2
+Shenzhen Import Ltda,vendas@szimport.com.br,HUB-USB-4P,14.26,25,10,10
+TechBR Atacado,atendimento@techbr.com.br,HUB-USB-4P,15.50,12,10,5
+Shenzhen Import Ltda,vendas@szimport.com.br,MOU-SF-SIL,10.95,25,10,10
+Distribuidora Paulista,compras@distpaulista.com.br,TEC-MEC-RGB,88.48,7,25,5
+Shenzhen Import Ltda,vendas@szimport.com.br,LUM-LED-USB,4.97,25,2,1
+Distribuidora Paulista,compras@distpaulista.com.br,LUM-LED-USB,6.05,7,20,10
+Shenzhen Import Ltda,vendas@szimport.com.br,GAR-TER-500,17.20,25,10,5
+TechBR Atacado,atendimento@techbr.com.br,ORG-CAB-KIT,3.20,12,1,1
+Shenzhen Import Ltda,vendas@szimport.com.br,POW-10K-SLM,31.28,25,1,1
+TechBR Atacado,atendimento@techbr.com.br,POW-10K-SLM,34.00,12,2,1
+TechBR Atacado,atendimento@techbr.com.br,ADP-HDMI-C,21.00,12,10,5
+TechBR Atacado,atendimento@techbr.com.br,CX-SOM-MINI,27.50,12,4,2
+Shenzhen Import Ltda,vendas@szimport.com.br,TRI-FLEX-30,9.02,25,5,1
+TechBR Atacado,atendimento@techbr.com.br,TRI-FLEX-30,9.80,12,20,10
+Distribuidora Paulista,compras@distpaulista.com.br,MOC-NOTE-15,47.04,7,5,5
