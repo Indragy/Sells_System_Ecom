@@ -59,12 +59,14 @@ from historico import (  # noqa: E402
     serie_mensal,
     upsert_pedidos,
 )
-from ingest import SchemaError, carregar_dados, ler_vendas_completa  # noqa: E402
+from ingest import SchemaError, carregar_dados, extrair_arquivos_zip, ler_vendas_completa  # noqa: E402
 
 app = FastAPI(title="Alfred - API")
 
 MAX_ARQUIVOS = 3
 MAX_BYTES_POR_ARQUIVO = 2 * 1024 * 1024  # 2MB é bastante folga para estas planilhas
+MAX_BYTES_ZIP = 8 * 1024 * 1024  # um .zip pode embutir as 3 planilhas juntas
+EXTENSOES_ACEITAS = (".csv", ".xlsx", ".xls", ".zip")
 
 
 @app.get("/")
@@ -122,21 +124,34 @@ def _validar_uploads(arquivos: list[UploadFile]) -> None:
         raise HTTPException(status_code=400, detail=f"Envie no máximo {MAX_ARQUIVOS} arquivos.")
     for arquivo in arquivos:
         nome = (arquivo.filename or "").lower()
-        if not nome.endswith(".csv"):
-            raise HTTPException(status_code=400, detail=f"Arquivo '{arquivo.filename}' não é um .csv.")
+        if not nome.endswith(EXTENSOES_ACEITAS):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Arquivo '{arquivo.filename}' não é um formato aceito "
+                f"({', '.join(EXTENSOES_ACEITAS)}).",
+            )
 
 
-def _classificar_arquivos(conteudos: dict[str, bytes]) -> dict[str, bytes]:
-    """Identifica qual arquivo é qual planilha pelo nome (não pela ordem de envio)."""
-    mapeado: dict[str, bytes] = {}
+def _classificar_arquivos(conteudos: dict[str, bytes]) -> dict[str, tuple[str, bytes]]:
+    """Identifica qual arquivo é qual planilha pelo nome (não pela ordem de
+    envio). Guarda o nome original (não só os bytes) porque a extensão dele
+    decide, mais adiante, se é lido como .csv ou Excel (ver ingest._ler_planilha)."""
+    mapeado: dict[str, tuple[str, bytes]] = {}
     for nome, dados in conteudos.items():
         if "venda" in nome:
-            mapeado["vendas"] = dados
+            mapeado["vendas"] = (nome, dados)
         elif "estoque" in nome:
-            mapeado["estoque"] = dados
+            mapeado["estoque"] = (nome, dados)
         elif "fornecedor" in nome:
-            mapeado["fornecedores"] = dados
+            mapeado["fornecedores"] = (nome, dados)
     return mapeado
+
+
+def _buffer_com_nome(nome_e_dados: tuple[str, bytes]) -> io.BytesIO:
+    nome, dados = nome_e_dados
+    buffer = io.BytesIO(dados)
+    buffer.name = nome  # ingest._ler_planilha decide csv/Excel por esta extensão
+    return buffer
 
 
 def _parse_json_seguro(texto: str, padrao):
@@ -171,13 +186,33 @@ async def chat(
         conteudos: dict[str, bytes] = {}
         for arquivo in arquivos_validos:
             dados = await arquivo.read()
-            if len(dados) > MAX_BYTES_POR_ARQUIVO:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Arquivo '{arquivo.filename}' excede o limite de "
-                    f"{MAX_BYTES_POR_ARQUIVO // (1024 * 1024)}MB.",
-                )
-            conteudos[arquivo.filename.lower()] = dados
+            nome = arquivo.filename.lower()
+            if nome.endswith(".zip"):
+                if len(dados) > MAX_BYTES_ZIP:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Arquivo '{arquivo.filename}' excede o limite de "
+                        f"{MAX_BYTES_ZIP // (1024 * 1024)}MB para .zip.",
+                    )
+                try:
+                    conteudos.update(extrair_arquivos_zip(dados, MAX_BYTES_POR_ARQUIVO))
+                except SchemaError as exc:
+                    return JSONResponse(
+                        {
+                            "reply": f"Não consegui ler o arquivo '{arquivo.filename}': {exc}",
+                            "documents": [],
+                            "analysis_context": contexto_anterior,
+                            "modo": modo,
+                        }
+                    )
+            else:
+                if len(dados) > MAX_BYTES_POR_ARQUIVO:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Arquivo '{arquivo.filename}' excede o limite de "
+                        f"{MAX_BYTES_POR_ARQUIVO // (1024 * 1024)}MB.",
+                    )
+                conteudos[nome] = dados
 
         mapeado = _classificar_arquivos(conteudos)
         faltando = {"vendas", "estoque", "fornecedores"} - mapeado.keys()
@@ -198,9 +233,9 @@ async def chat(
 
         try:
             dados_carregados = carregar_dados(
-                io.BytesIO(mapeado["vendas"]),
-                io.BytesIO(mapeado["estoque"]),
-                io.BytesIO(mapeado["fornecedores"]),
+                _buffer_com_nome(mapeado["vendas"]),
+                _buffer_com_nome(mapeado["estoque"]),
+                _buffer_com_nome(mapeado["fornecedores"]),
             )
         except SchemaError as exc:
             return JSONResponse(
@@ -230,7 +265,7 @@ async def chat(
         # já terminou e continua funcionando normalmente — isso nunca quebra
         # o chat nem é reportado como erro ao usuário.
         try:
-            vendas_completa = ler_vendas_completa(io.BytesIO(mapeado["vendas"]))
+            vendas_completa = ler_vendas_completa(_buffer_com_nome(mapeado["vendas"]))
             upsert_pedidos(vendas_completa)
         except HistoricoIndisponivel:
             pass

@@ -125,13 +125,19 @@ estoque suficiente para os próximos 60 dias.
 O projeto expõe o mesmo pipeline como um chat estilo Claude, pronto para
 deploy no [Vercel](https://vercel.com). Fluxo de uso:
 
-1. Anexe as 3 planilhas **na mesma mensagem** (`vendas.csv`, `estoque.csv`,
-   `fornecedores.csv` — identificadas pelo nome do arquivo, em qualquer
-   ordem; arquivos de mensagens anteriores não são somados aos de uma nova
-   mensagem). Pode ser pelo botão "+" (abre o seletor de arquivo do sistema)
+1. Anexe as 3 planilhas **na mesma mensagem** (`vendas`, `estoque`,
+   `fornecedores` — identificadas pelo nome do arquivo, em qualquer ordem;
+   arquivos de mensagens anteriores não são somados aos de uma nova
+   mensagem). Formatos aceitos: `.csv`, `.xlsx`/`.xls` (2 MB cada), ou um
+   único `.zip` com as 3 planilhas dentro (8 MB — arquivos de sistema como
+   `__MACOSX/`/`.DS_Store` dentro do zip são ignorados automaticamente).
+   Pode ser pelo botão "+" (abre o seletor de arquivo do sistema)
    ou **arrastando e soltando os arquivos em qualquer lugar da tela** — as
    duas formas passam pela mesma validação (`addFiles()` em
-   `public/index.html`: até 3 arquivos, `.csv`, 2 MB cada, nome reconhecido).
+   `public/index.html`). No servidor, `ingest._ler_planilha` decide csv vs.
+   Excel pela extensão do nome original do arquivo, e
+   `ingest.extrair_arquivos_zip` faz a extração do `.zip` antes da leitura —
+   tudo antes de chegar em `carregar_dados`, que continua exatamente igual.
    Só anexar não gera nada sozinho: o agente confirma o
    recebimento e espera você pedir a análise (ex.: *"analise as planilhas e
    sugira as melhores opções de compra"*) — pode ser na mesma mensagem ou em

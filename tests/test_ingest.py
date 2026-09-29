@@ -17,11 +17,31 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from ingest import SchemaError, carregar_dados  # noqa: E402
+from ingest import SchemaError, carregar_dados, extrair_arquivos_zip  # noqa: E402
 
 
 def _bytes(texto: str) -> io.BytesIO:
     return io.BytesIO(texto.encode("utf-8"))
+
+
+def _bytes_com_nome(texto: str, nome: str) -> io.BytesIO:
+    """Como `_bytes`, mas com `.name` setado — é assim que api/index.py entrega
+    um upload em memória para ingest._ler_planilha decidir csv vs Excel."""
+    buffer = io.BytesIO(texto.encode("utf-8"))
+    buffer.name = nome
+    return buffer
+
+
+def _csv_para_xlsx_bytes(texto_csv: str) -> bytes:
+    """Converte um CSV de teste (string) para os bytes reais de um .xlsx,
+    usando o mesmo pandas/openpyxl que o servidor usa para ler — evita
+    depender de um arquivo .xlsx fixo versionado no repo."""
+    import pandas as pd
+
+    df = pd.read_csv(io.StringIO(texto_csv))
+    buffer = io.BytesIO()
+    df.to_excel(buffer, index=False)
+    return buffer.getvalue()
 
 
 VENDAS_MUNDO_REAL = """id_pedido,data_venda,canal,sku,produto,categoria,quantidade,preco_unitario,preco_total,status_pedido
@@ -143,3 +163,88 @@ def test_coluna_realmente_ausente_sem_sinonimo_ainda_e_erro():
 """
     with pytest.raises(SchemaError):
         carregar_dados(_bytes(vendas_sem_canal), _bytes(ESTOQUE_MUNDO_REAL), _bytes(FORNECEDORES_MUNDO_REAL))
+
+
+def test_le_planilha_xlsx_igual_a_csv():
+    # As 3 planilhas em Excel (.xlsx) em vez de .csv devem dar exatamente o
+    # mesmo resultado — só a leitura bruta muda, a tolerância de sinônimo/
+    # formato continua idêntica (mesmo conteúdo de VENDAS/ESTOQUE/
+    # FORNECEDORES_MUNDO_REAL, só que como .xlsx).
+    vendas_xlsx = io.BytesIO(_csv_para_xlsx_bytes(VENDAS_MUNDO_REAL))
+    vendas_xlsx.name = "vendas.xlsx"
+    estoque_xlsx = io.BytesIO(_csv_para_xlsx_bytes(ESTOQUE_MUNDO_REAL))
+    estoque_xlsx.name = "estoque.xls"
+    fornecedores_csv = _bytes_com_nome(FORNECEDORES_MUNDO_REAL, "fornecedores.csv")
+
+    dados = carregar_dados(vendas_xlsx, estoque_xlsx, fornecedores_csv)
+
+    assert len(dados.vendas) == 2
+    assert dados.estoque.iloc[0]["estoque_atual"] == 50
+    assert dados.fornecedores.iloc[0]["fornecedor"] == "Fornecedor XPTO"
+
+
+def _zip_com(arquivos: dict[str, str]) -> bytes:
+    import zipfile
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as zf:
+        for nome, conteudo in arquivos.items():
+            zf.writestr(nome, conteudo)
+    return buffer.getvalue()
+
+
+def test_extrair_zip_pega_so_as_planilhas_e_ignora_lixo():
+    dados_zip = _zip_com(
+        {
+            "vendas.csv": VENDAS_MUNDO_REAL,
+            "estoque.csv": ESTOQUE_MUNDO_REAL,
+            "fornecedores.csv": FORNECEDORES_MUNDO_REAL,
+            "__MACOSX/._vendas.csv": "lixo",
+            ".DS_Store": "lixo",
+            "leia-me.txt": "isso não é uma planilha",
+        }
+    )
+
+    extraidos = extrair_arquivos_zip(dados_zip, limite_bytes_por_arquivo=2 * 1024 * 1024)
+
+    assert set(extraidos.keys()) == {"vendas.csv", "estoque.csv", "fornecedores.csv"}
+    assert extraidos["vendas.csv"] == VENDAS_MUNDO_REAL.encode("utf-8")
+
+
+def test_extrair_zip_ignora_subpasta_e_usa_so_o_nome_do_arquivo():
+    dados_zip = _zip_com({"planilhas/vendas.csv": VENDAS_MUNDO_REAL})
+    extraidos = extrair_arquivos_zip(dados_zip, limite_bytes_por_arquivo=2 * 1024 * 1024)
+    assert list(extraidos.keys()) == ["vendas.csv"]
+
+
+def test_extrair_zip_membro_acima_do_limite_e_erro():
+    dados_zip = _zip_com({"vendas.csv": VENDAS_MUNDO_REAL})
+    with pytest.raises(SchemaError):
+        extrair_arquivos_zip(dados_zip, limite_bytes_por_arquivo=10)  # 10 bytes, bem menor que o csv
+
+
+def test_extrair_zip_corrompido_e_erro_claro():
+    with pytest.raises(SchemaError):
+        extrair_arquivos_zip(b"isso nao e um zip de verdade", limite_bytes_por_arquivo=2 * 1024 * 1024)
+
+
+def test_zip_com_as_3_planilhas_carrega_igual_aos_csvs_soltos():
+    # Ponta a ponta: um único .zip com as 3 planilhas dentro produz o mesmo
+    # resultado que anexar os 3 .csv separadamente.
+    dados_zip = _zip_com(
+        {
+            "vendas.csv": VENDAS_MUNDO_REAL,
+            "estoque.csv": ESTOQUE_MUNDO_REAL,
+            "fornecedores.csv": FORNECEDORES_MUNDO_REAL,
+        }
+    )
+    extraidos = extrair_arquivos_zip(dados_zip, limite_bytes_por_arquivo=2 * 1024 * 1024)
+
+    def _buffer(nome):
+        b = io.BytesIO(extraidos[nome])
+        b.name = nome
+        return b
+
+    dados = carregar_dados(_buffer("vendas.csv"), _buffer("estoque.csv"), _buffer("fornecedores.csv"))
+    assert len(dados.vendas) == 2
+    assert dados.estoque.iloc[0]["sku"] == "SKU001"

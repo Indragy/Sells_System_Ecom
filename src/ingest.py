@@ -18,8 +18,10 @@ reportado em `avisos`, para o usuário sempre saber o que foi assumido.
 """
 from __future__ import annotations
 
+import io
 import re
 import unicodedata
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -28,6 +30,67 @@ import pandas as pd
 
 class SchemaError(Exception):
     """Levantado quando uma planilha não tem as colunas/tipos esperados."""
+
+
+_EXTENSOES_EXCEL = {".xlsx", ".xls"}
+_EXTENSOES_TABELA = _EXTENSOES_EXCEL | {".csv"}
+
+
+def _ler_planilha(caminho, nome_planilha: str) -> pd.DataFrame:
+    """Lê `caminho` (um path de arquivo real, ou um buffer em memória com o
+    atributo `.name` setado para o nome original do upload) como .csv ou
+    Excel (.xlsx/.xls), decidindo pela extensão do nome do arquivo. Mantém a
+    mesma tolerância de sempre para tudo que vem depois (sinônimos de coluna,
+    números/datas em formato brasileiro etc.) — só a leitura bruta muda.
+    """
+    nome_arquivo = getattr(caminho, "name", None) or str(caminho)
+    sufixo = Path(nome_arquivo).suffix.lower()
+    if sufixo in _EXTENSOES_EXCEL:
+        try:
+            return pd.read_excel(caminho)
+        except ImportError as exc:
+            raise SchemaError(
+                f"{nome_planilha}: para ler arquivos Excel (.xlsx/.xls) é necessário o pacote "
+                "'openpyxl' instalado no servidor."
+            ) from exc
+    return pd.read_csv(caminho)
+
+
+def extrair_arquivos_zip(dados: bytes, limite_bytes_por_arquivo: int) -> dict[str, bytes]:
+    """Abre um .zip enviado pelo usuário e devolve {nome_em_minusculo: bytes}
+    só dos membros que parecem ser planilhas (.csv/.xlsx/.xls) — ignora pastas,
+    lixo de sistema (__MACOSX/, arquivos começando com "." ou "_") e qualquer
+    outra extensão, silenciosamente (o zip pode ter vindo direto de um export
+    do Windows/macOS com esses arquivos extras).
+
+    O tamanho de cada membro é checado ANTES de descompactar (usa o tamanho
+    já gravado no cabeçalho do zip) para nunca descompactar algo maior que o
+    limite só para descobrir que estourou — proteção simples contra zip bomb.
+    """
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(dados))
+    except zipfile.BadZipFile as exc:
+        raise SchemaError("O arquivo .zip está corrompido ou não é um zip válido.") from exc
+
+    extraidos: dict[str, bytes] = {}
+    with zf:
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            nome_base = Path(info.filename).name
+            if not nome_base or nome_base.startswith((".", "_")):
+                continue
+            sufixo = Path(nome_base).suffix.lower()
+            if sufixo not in _EXTENSOES_TABELA:
+                continue
+            if info.file_size > limite_bytes_por_arquivo:
+                raise SchemaError(
+                    f"'{nome_base}' dentro do .zip tem {info.file_size / (1024 * 1024):.1f}MB, "
+                    f"acima do limite de {limite_bytes_por_arquivo // (1024 * 1024)}MB por arquivo."
+                )
+            extraidos[nome_base.lower()] = zf.read(info)
+
+    return extraidos
 
 
 # Colunas obrigatórias e o tipo-alvo de cada uma, por planilha (nomes canônicos,
@@ -356,7 +419,7 @@ def ler_vendas_completa(caminho: str | Path, avisos: list[str] | None = None) ->
     quer guardar todo pedido já visto, não somente os válidos para
     faturamento. `analisar_skus` e o restante do pipeline continuam usando
     exclusivamente `ler_vendas` (só pedidos válidos)."""
-    df = pd.read_csv(caminho)
+    df = _ler_planilha(caminho, "vendas.csv")
     df, novos_avisos = _mapear_colunas(df, SINONIMOS_VENDAS, None, "vendas.csv")
     if avisos is not None:
         avisos.extend(novos_avisos)
@@ -384,7 +447,7 @@ def ler_vendas(caminho: str | Path, avisos: list[str] | None = None) -> pd.DataF
 
 
 def ler_estoque(caminho: str | Path, avisos: list[str] | None = None) -> pd.DataFrame:
-    df = pd.read_csv(caminho)
+    df = _ler_planilha(caminho, "estoque.csv")
     df, novos_avisos = _mapear_colunas(df, SINONIMOS_ESTOQUE, DEFAULTS_ESTOQUE, "estoque.csv")
     if avisos is not None:
         avisos.extend(novos_avisos)
@@ -402,7 +465,7 @@ def ler_estoque(caminho: str | Path, avisos: list[str] | None = None) -> pd.Data
 
 
 def ler_fornecedores(caminho: str | Path, avisos: list[str] | None = None) -> pd.DataFrame:
-    df = pd.read_csv(caminho)
+    df = _ler_planilha(caminho, "fornecedores.csv")
     df, novos_avisos = _mapear_colunas(df, SINONIMOS_FORNECEDORES, DEFAULTS_FORNECEDORES, "fornecedores.csv")
     if avisos is not None:
         avisos.extend(novos_avisos)
