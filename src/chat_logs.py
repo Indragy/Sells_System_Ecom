@@ -1,19 +1,19 @@
 """
-Registro leve de conversas (pergunta + resposta) do chat, para permitir
-melhoria retroativa do prompt: sem isso, cada conversa desaparece quando a
-aba fecha e não sobra nenhum dado real para revisar depois — nem para achar
-padrões de erro, nem para montar um conjunto de avaliação (eval) a partir de
-interações reais em vez de casos inventados de memória.
+Registro leve de USO do chat (nunca o conteúdo da conversa), para alimentar
+as estatísticas do dashboard: quantas interações aconteceram, IA real vs.
+modo mock, quantas geraram documentos, quais períodos do histórico foram
+mais consultados.
 
 Best-effort por design: levanta `HistoricoIndisponivel` quando o Supabase
 não está configurado (mesmo contrato de historico.py) para quem chama
 decidir como tratar — nunca deve derrubar a resposta do chat por causa de
 uma falha de logging (ver api/index.py).
 
-Escopo deliberadamente mínimo: grava só a mensagem do usuário e a resposta
-em texto, nunca o conteúdo das planilhas nem o payload de análise completo
-— isso não é um backup de dados de negócio, é só material para revisar
-depois que tipo de pergunta o Alfred respondeu bem ou mal.
+Escopo deliberadamente mínimo, por ser um sistema demonstrativo: grava só
+metadados (modo, se gerou documento, período consultado, timestamp) —
+NUNCA o texto da pergunta, da resposta, o conteúdo das planilhas ou o
+payload de análise. Não existe motivo para reter o teor de uma conversa que
+ninguém vai revisar; o que o dashboard usa é só a contagem por categoria.
 """
 from __future__ import annotations
 
@@ -21,17 +21,16 @@ from historico import HistoricoIndisponivel, _obter_client
 
 
 def registrar_interacao(
-    mensagem_usuario: str,
-    resposta_ia: str,
     modo: str,
     gerou_documentos: bool,
     periodo_historico_solicitado: str | None,
     teve_analise_contexto: bool,
 ) -> None:
-    """Grava uma interação de chat na tabela `chat_logs`. Levanta
-    `HistoricoIndisponivel` quando SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY não
-    estão configuradas — quem chama (api/index.py) trata isso como
-    best-effort, igual ao upsert do histórico de pedidos."""
+    """Grava só os metadados de uma interação de chat na tabela `chat_logs`
+    (nunca a mensagem nem a resposta em si). Levanta `HistoricoIndisponivel`
+    quando SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY não estão configuradas —
+    quem chama (api/index.py) trata isso como best-effort, igual ao upsert
+    do histórico de pedidos."""
     client = _obter_client()
     if client is None:
         raise HistoricoIndisponivel(
@@ -42,8 +41,6 @@ def registrar_interacao(
 
     client.table("chat_logs").insert(
         {
-            "mensagem_usuario": mensagem_usuario or "",
-            "resposta_ia": resposta_ia or "",
             "modo": modo,
             "gerou_documentos": gerou_documentos,
             "periodo_historico_solicitado": periodo_historico_solicitado,
@@ -52,12 +49,17 @@ def registrar_interacao(
     ).execute()
 
 
-def obter_estatisticas(limite_periodos: int = 5) -> dict:
+def obter_estatisticas(limite_periodos: int = 5, desde: str | None = None, ate: str | None = None) -> dict:
     """Estatísticas agregadas de uso do chat, para o dashboard: total de
     interações, quebra por modo (anthropic/mock), quantas geraram documentos,
     quantas consultaram o histórico por período, e os períodos mais
     perguntados. Levanta `HistoricoIndisponivel` quando o Supabase não está
-    configurado (mesmo contrato do restante do módulo)."""
+    configurado (mesmo contrato do restante do módulo).
+
+    `desde`/`ate` (datas "AAAA-MM-DD", opcionais) filtram pela coluna
+    `criado_em`, para o dashboard mostrar só o uso do chat num período — sem
+    nenhum dos dois, mostra tudo (comportamento anterior, preservado).
+    """
     client = _obter_client()
     if client is None:
         raise HistoricoIndisponivel(
@@ -66,9 +68,23 @@ def obter_estatisticas(limite_periodos: int = 5) -> dict:
         )
 
     resposta = (
-        client.table("chat_logs").select("modo, gerou_documentos, periodo_historico_solicitado").execute()
+        client.table("chat_logs")
+        .select("modo, gerou_documentos, periodo_historico_solicitado, criado_em")
+        .execute()
     )
     linhas = resposta.data or []
+
+    # Comparação de strings funciona porque criado_em vem em ISO-8601
+    # (timestamptz do Postgres) — ordena lexicograficamente igual a
+    # cronologicamente. Filtra em Python (não no Supabase) de propósito:
+    # chat_logs é pequeno por design (só metadados), e assim os testes
+    # continuam usando o mesmo cliente falso simples de sempre.
+    if desde:
+        limite_inicio = f"{desde}T00:00:00"
+        linhas = [linha for linha in linhas if (linha.get("criado_em") or "") >= limite_inicio]
+    if ate:
+        limite_fim = f"{ate}T23:59:59.999999"
+        linhas = [linha for linha in linhas if (linha.get("criado_em") or "") <= limite_fim]
 
     por_modo: dict[str, int] = {}
     com_documentos = 0

@@ -60,6 +60,17 @@
     .periodos-lista li:last-child{border-bottom:0}
     .periodos-lista span:last-child{color:var(--muted);font-variant-numeric:tabular-nums}
     .foot-note{font-size:11px;color:var(--muted);margin-top:8px}
+    .filtro-data{display:flex;flex-wrap:wrap;align-items:end;gap:10px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-top:16px}
+    .filtro-data .campo{display:flex;flex-direction:column;gap:4px}
+    .filtro-data label{font-size:10px;text-transform:uppercase;letter-spacing:.06em;font-weight:700;color:var(--muted)}
+    .filtro-data input[type=date]{border:1px solid var(--line);background:var(--surface2);color:var(--ink);border-radius:9px;padding:8px 10px;font-size:12px;font-family:inherit}
+    .filtro-data .acoes{display:flex;gap:8px;margin-left:auto}
+    .btn{border:1px solid var(--line);background:var(--surface2);color:var(--ink);padding:8px 14px;border-radius:9px;font-size:12px;font-weight:700}
+    .btn:hover{background:var(--line)}
+    .btn.primary{background:var(--accent);color:var(--surface);border-color:transparent}
+    .btn.primary:hover{opacity:.9}
+    .filtro-ativo{font-size:11px;color:var(--accent);font-weight:700;align-self:center}
+    .hidden{display:none!important}
     @media(max-width:900px){.kpis{grid-template-columns:1fr 1fr}.grid-2{grid-template-columns:1fr}main{padding:20px 16px 60px}.top{padding:0 16px}}
     @media(max-width:520px){.kpis{grid-template-columns:1fr}}
   </style>
@@ -77,6 +88,15 @@
       <div class="eyebrow">Visão geral</div>
       <h1>Todo o histórico, em um só lugar.</h1>
       <p>Dados agregados do histórico persistente de pedidos e do uso do chat. Atualizado a cada planilha enviada — nenhuma compra é executada aqui.</p>
+    </div>
+    <div class="filtro-data" id="filtroData">
+      <div class="campo"><label for="filtroDesde">De</label><input type="date" id="filtroDesde"></div>
+      <div class="campo"><label for="filtroAte">Até</label><input type="date" id="filtroAte"></div>
+      <span class="filtro-ativo hidden" id="filtroAtivoLabel"></span>
+      <div class="acoes">
+        <button class="btn" id="btnLimparFiltro" type="button">Limpar</button>
+        <button class="btn primary" id="btnAplicarFiltro" type="button">Aplicar</button>
+      </div>
     </div>
     <div id="content"><div class="state">Carregando dashboard…</div></div>
   </main>
@@ -216,7 +236,8 @@ function renderResumoGeral(resumo){
 function renderSerieMensal(serie){
   const secao=el('section');
   const title=el('div','section-title');
-  title.append(el('h2','','Faturamento mensal'),el('span','','Últimos 12 meses'));
+  const rotuloPeriodo=(filtroAtual.desde||filtroAtual.ate)?'Período filtrado':'Últimos 12 meses';
+  title.append(el('h2','','Faturamento mensal'),el('span','',rotuloPeriodo));
   secao.append(title);
   const panel=el('div','panel');
   const temDado=serie.some(p=>p.n_pedidos_total>0);
@@ -314,21 +335,67 @@ function renderChat(chat){
   content.append(secao);
 }
 
+const filtroDesde=$('#filtroDesde'), filtroAte=$('#filtroAte'), filtroAtivoLabel=$('#filtroAtivoLabel');
+let filtroAtual={desde:null,ate:null};
+let limitesAplicados=false; // só usa intervalo_disponivel pra sugerir os limites dos seletores uma vez
+
+function formatarDataBr(iso){return new Date(iso+'T00:00:00').toLocaleDateString('pt-BR')}
+
+function atualizarRotuloFiltro(){
+  if(filtroAtual.desde||filtroAtual.ate){
+    const de=filtroAtual.desde?formatarDataBr(filtroAtual.desde):'o início';
+    const ate=filtroAtual.ate?formatarDataBr(filtroAtual.ate):'hoje';
+    filtroAtivoLabel.textContent=`Filtrando: ${de} até ${ate}`;
+    filtroAtivoLabel.classList.remove('hidden');
+  } else {
+    filtroAtivoLabel.classList.add('hidden');
+  }
+}
+
+$('#btnAplicarFiltro').onclick=()=>{
+  filtroAtual={desde:filtroDesde.value||null,ate:filtroAte.value||null};
+  atualizarRotuloFiltro();
+  render();
+};
+$('#btnLimparFiltro').onclick=()=>{
+  filtroDesde.value='';filtroAte.value='';
+  filtroAtual={desde:null,ate:null};
+  atualizarRotuloFiltro();
+  render();
+};
+
 async function render(){
   content.replaceChildren(el('div','state','Carregando dashboard…'));
   try{
-    const r=await fetch('/api/dashboard',{headers:headers()});
+    const params=new URLSearchParams();
+    if(filtroAtual.desde)params.set('desde',filtroAtual.desde);
+    if(filtroAtual.ate)params.set('ate',filtroAtual.ate);
+    const qs=params.toString();
+    const r=await fetch('/api/dashboard'+(qs?`?${qs}`:''),{headers:headers()});
     if(r.status===401){content.replaceChildren(el('div','state','<strong>Código de acesso necessário.</strong>Volte ao chat, abra as configurações (⚙) e informe o código de acesso.'));return}
     if(r.status===501){content.replaceChildren(el('div','state','<strong>Dashboard ainda não configurado.</strong>Este recurso depende do histórico persistente (Supabase). Configure SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY no servidor para ativá-lo.'));return}
     if(!r.ok)throw new Error('status '+r.status);
     const data=await r.json();
     content.replaceChildren();
 
+    // Usa o intervalo real de dados pra limitar os seletores de data (min/max
+    // do <input type=date>) — só na primeira carga, pra não atropelar o que
+    // o usuário já escolheu num refresh (ex.: depois de trocar o tema).
+    if(!limitesAplicados&&data.intervalo_disponivel){
+      filtroDesde.min=data.intervalo_disponivel.min;filtroDesde.max=data.intervalo_disponivel.max;
+      filtroAte.min=data.intervalo_disponivel.min;filtroAte.max=data.intervalo_disponivel.max;
+      limitesAplicados=true;
+    }
+    $('#filtroData').classList.toggle('hidden',!data.intervalo_disponivel);
+
     const foot=el('p','foot-note','Atualizado em '+new Date(data.atualizado_em+'T00:00:00').toLocaleDateString('pt-BR'));
     content.append(foot);
 
     if(!data.resumo_geral){
-      content.append(el('div','state','<strong>Ainda não há pedidos no histórico.</strong>Envie as 3 planilhas pelo menos uma vez no chat para começar a acumular dados aqui.'));
+      const msg=(filtroAtual.desde||filtroAtual.ate)
+        ?'<strong>Nenhum pedido nesse período.</strong>Tente outro intervalo de datas, ou limpe o filtro pra ver tudo.'
+        :'<strong>Ainda não há pedidos no histórico.</strong>Envie as 3 planilhas pelo menos uma vez no chat para começar a acumular dados aqui.';
+      content.append(el('div','state',msg));
     } else {
       renderResumoGeral(data.resumo_geral);
       renderSerieMensal(data.serie_mensal||[]);

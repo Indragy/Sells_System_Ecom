@@ -26,8 +26,6 @@ def test_registrar_interacao_sem_supabase_configurado_levanta_erro_especifico(mo
 
     with pytest.raises(HistoricoIndisponivel):
         registrar_interacao(
-            mensagem_usuario="qual foi o faturamento do mês passado?",
-            resposta_ia="Não encontrei nenhum pedido no histórico...",
             modo="mock",
             gerou_documentos=False,
             periodo_historico_solicitado="mes_anterior",
@@ -88,3 +86,24 @@ def test_obter_estatisticas_sem_nenhuma_conversa_ainda_fica_zerado(monkeypatch):
     assert estatisticas["total_interacoes"] == 0
     assert estatisticas["por_modo"] == {}
     assert estatisticas["periodos_mais_pedidos"] == []
+
+
+def test_obter_estatisticas_filtra_por_data(monkeypatch):
+    linhas = [
+        {"modo": "anthropic", "gerou_documentos": False, "periodo_historico_solicitado": None,
+         "criado_em": "2026-08-01T10:00:00+00:00"},
+        {"modo": "anthropic", "gerou_documentos": False, "periodo_historico_solicitado": None,
+         "criado_em": "2026-09-15T10:00:00+00:00"},
+        {"modo": "mock", "gerou_documentos": False, "periodo_historico_solicitado": None,
+         "criado_em": "2026-09-30T23:00:00+00:00"},
+    ]
+    monkeypatch.setattr(chat_logs, "_obter_client", lambda: _ClientFalso(linhas))
+
+    todas = obter_estatisticas()
+    assert todas["total_interacoes"] == 3
+
+    so_setembro = obter_estatisticas(desde="2026-09-01", ate="2026-09-30")
+    assert so_setembro["total_interacoes"] == 2
+
+    so_dia_15 = obter_estatisticas(desde="2026-09-15", ate="2026-09-15")
+    assert so_dia_15["total_interacoes"] == 1

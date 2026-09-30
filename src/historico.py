@@ -239,6 +239,25 @@ def serie_mensal(pedidos: pd.DataFrame, meses: int, referencia: pd.Timestamp) ->
     return pontos
 
 
+def filtrar_por_data(
+    pedidos: pd.DataFrame, desde: pd.Timestamp | None, ate: pd.Timestamp | None
+) -> pd.DataFrame:
+    """Filtra `pedidos` (precisa ter a coluna `data`) pelo intervalo
+    [desde, ate], inclusivo dos dois lados. Qualquer um dos dois pode ser
+    None para não limitar aquele lado — os dois None devolve `pedidos` sem
+    alteração. Usado pelo dashboard para restringir a um período escolhido
+    pelo usuário, em vez de sempre somar o histórico inteiro."""
+    resultado = pedidos
+    if desde is not None:
+        resultado = resultado.loc[resultado["data"] >= desde]
+    if ate is not None:
+        # `ate` é uma data (meia-noite); soma quase um dia inteiro para
+        # incluir todos os pedidos daquele último dia, não só os de 00:00.
+        fim_do_dia = pd.Timestamp(ate).normalize() + pd.Timedelta(hours=23, minutes=59, seconds=59)
+        resultado = resultado.loc[resultado["data"] <= fim_do_dia]
+    return resultado
+
+
 # ---------------------------------------------------------------------------
 # 3. Persistência (Supabase) — dedup por id_pedido, upsert incremental
 # ---------------------------------------------------------------------------

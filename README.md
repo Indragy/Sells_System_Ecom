@@ -307,23 +307,23 @@ silenciosamente inativo: a análise de cada upload continua funcionando
 normalmente (como sempre funcionou), e `/api/historico/<periodo>` responde
 `501` explicando o que falta em vez de quebrar.
 
-## Registro de conversas (chat_logs) — melhoria retroativa do prompt
-
-O chat não guarda nenhuma conversa por padrão (o histórico vive só no
-navegador da sessão) — o que significa que não sobra nenhum dado real para
-revisar depois onde o Alfred respondeu mal, nem para montar um conjunto de
-avaliação a partir de interações reais em vez de casos inventados de
-memória.
+## Registro de uso do chat (chat_logs)
 
 Usando o mesmo Supabase do histórico de pedidos (`SUPABASE_URL`/
 `SUPABASE_SERVICE_ROLE_KEY`, ver seção acima), cada mensagem do chat grava um
-registro leve na tabela `chat_logs` (`src/chat_logs.py`): a pergunta do
-usuário, a resposta do Alfred, o modo (`anthropic`/`mock`), se gerou
-documentos e se a pergunta pediu um período do histórico. **Nunca grava o
-conteúdo das planilhas nem o payload de análise** — não é um backup de dados
-de negócio, é só material para revisão manual e para eventualmente montar um
-eval (ver `/claude-api build-eval`) a partir de conversas reais. RLS
-habilitado, mesmo padrão das outras tabelas: só a `service_role` acessa.
+registro de **metadados** na tabela `chat_logs` (`src/chat_logs.py`): o modo
+(`anthropic`/`mock`), se gerou documentos, se a pergunta pediu um período do
+histórico, e o timestamp. **Nunca grava o texto da pergunta, o texto da
+resposta, o conteúdo das planilhas nem o payload de análise** — por ser um
+sistema demonstrativo, o escopo é deliberadamente mínimo: só o que o
+dashboard realmente usa para as estatísticas de uso, nada de reter o teor de
+conversas que ninguém vai revisar. RLS habilitado, mesmo padrão das outras
+tabelas: só a `service_role` acessa.
+
+> Versões anteriores deste projeto também gravavam o texto completo de cada
+> pergunta/resposta (pensando em montar um eval a partir de conversas reais
+> no futuro). Isso foi removido: as colunas `mensagem_usuario`/`resposta_ia`
+> foram apagadas da tabela e o código parou de as preencher.
 
 Best-effort, igual ao histórico de pedidos: sem o Supabase configurado, ou se
 a gravação falhar por qualquer motivo, o chat continua respondendo
@@ -345,13 +345,23 @@ agregada de tudo que está salvo no Supabase — não é mais uma análise de um
   documentos, quantas consultaram um período do histórico, IA real x modo
   mock, e os períodos mais perguntados.
 
-Consome um único endpoint, `GET /api/dashboard` (`api/index.py`), que só lê
-dados já persistidos — nenhum cálculo novo, tudo reaproveita
-`historico.calcular_metricas_periodo`/`historico.serie_mensal` e
-`chat_logs.obter_estatisticas`. Mesmo padrão de degradação graciosa dos
-outros endpoints: `501` quando o Supabase não está configurado, e cada
-seção mostra "ainda não há dados" em vez de quebrar quando o histórico ou o
-chat_logs estão vazios.
+**Filtro por data**: dois seletores (`De`/`Até`) no topo da página restringem
+tudo — resumo geral, série mensal, canal, top SKUs e uso do chat — a um
+período escolhido, em vez de somar o histórico inteiro de uma vez. Sem
+filtro, mostra tudo (comportamento padrão). Os seletores já vêm limitados ao
+intervalo real de datas que existe no histórico (`intervalo_disponivel`, que
+a API devolve junto dos dados). Isso resolve o problema de análises de
+períodos diferentes (ex.: dados de teste antigos e dados reais novos) se
+misturarem sem distinção nos números agregados.
+
+Consome um único endpoint, `GET /api/dashboard?desde=AAAA-MM-DD&ate=AAAA-MM-DD`
+(`api/index.py`, os dois parâmetros são opcionais), que só lê dados já
+persistidos — nenhum cálculo novo, tudo reaproveita
+`historico.calcular_metricas_periodo`/`historico.serie_mensal`/
+`historico.filtrar_por_data` e `chat_logs.obter_estatisticas`. Mesmo padrão
+de degradação graciosa dos outros endpoints: `501` quando o Supabase não
+está configurado, e cada seção mostra "ainda não há dados" (ou "nenhum
+pedido nesse período", quando o filtro é o motivo) em vez de quebrar.
 
 As cores dos gráficos foram escolhidas e validadas com a skill de
 visualização de dados (separação perceptível para daltonismo, contraste

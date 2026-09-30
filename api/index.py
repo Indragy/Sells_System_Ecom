@@ -55,6 +55,7 @@ from historico import (  # noqa: E402
     buscar_historico_completo,
     calcular_metricas_periodo,
     consultar_periodo,
+    filtrar_por_data,
     listar_periodos_disponiveis,
     serie_mensal,
     upsert_pedidos,
@@ -327,15 +328,12 @@ async def chat(
         nota = "_Observação: para ler suas planilhas, assumi automaticamente: " + "; ".join(avisos_ingestao) + "._"
         reply = f"{reply}\n\n{nota}"
 
-    # Registro leve da conversa (pergunta + resposta, nunca as planilhas nem
-    # o payload de análise) para permitir revisar depois onde o Alfred errou
-    # e montar um conjunto de avaliação a partir de interações reais — ver
-    # src/chat_logs.py. Best-effort: nunca deve impedir a resposta de chegar
-    # ao usuário.
+    # Registro leve de USO do chat — só metadados (modo, se gerou documento,
+    # período consultado), nunca a mensagem nem a resposta em si (ver
+    # src/chat_logs.py). Best-effort: nunca deve impedir a resposta de
+    # chegar ao usuário.
     try:
         registrar_interacao(
-            mensagem_usuario=message,
-            resposta_ia=reply,
             modo=modo,
             gerou_documentos=bool(documentos),
             periodo_historico_solicitado=periodo_solicitado,
@@ -429,14 +427,24 @@ def historico_periodos_disponiveis(
 
 
 @app.get("/api/dashboard")
-def dashboard_dados(x_access_code: Optional[str] = Header(default=None, alias="X-Access-Code")) -> JSONResponse:
-    """Métricas agregadas para o dashboard do banco de dados: visão geral de
-    todo o histórico de pedidos, série mensal dos últimos 12 meses (para o
-    gráfico de tendência) e estatísticas de uso do chat. Requer
-    SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY configuradas — sem isso, 501
-    explicando o que falta, igual aos outros endpoints de histórico. Sem
-    nenhum pedido salvo ainda, `resumo_geral`/`serie_mensal` voltam vazios em
-    vez de erro — a página trata isso como "sem dados ainda", não como falha.
+def dashboard_dados(
+    desde: Optional[str] = None,
+    ate: Optional[str] = None,
+    x_access_code: Optional[str] = Header(default=None, alias="X-Access-Code"),
+) -> JSONResponse:
+    """Métricas agregadas para o dashboard do banco de dados: visão geral do
+    histórico de pedidos, série mensal (para o gráfico de tendência) e
+    estatísticas de uso do chat. Requer SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY
+    configuradas — sem isso, 501 explicando o que falta, igual aos outros
+    endpoints de histórico. Sem nenhum pedido salvo ainda,
+    `resumo_geral`/`serie_mensal` voltam vazios em vez de erro — a página
+    trata isso como "sem dados ainda", não como falha.
+
+    `desde`/`ate` (query params, "AAAA-MM-DD", opcionais) restringem tudo a
+    um período — sem eles, soma o histórico inteiro (comportamento anterior,
+    preservado). `intervalo_disponivel` devolve a menor/maior data que
+    existe no histórico, para a página desenhar os seletores de data já com
+    limites corretos.
     """
     _checar_acesso(x_access_code)
 
@@ -446,21 +454,46 @@ def dashboard_dados(x_access_code: Optional[str] = Header(default=None, alias="X
         raise HTTPException(status_code=501, detail=str(exc)) from exc
 
     referencia = pd.Timestamp.now().normalize()
-    if pedidos.empty:
+
+    intervalo_disponivel = None
+    if not pedidos.empty:
+        intervalo_disponivel = {
+            "min": pedidos["data"].min().date().isoformat(),
+            "max": pedidos["data"].max().date().isoformat(),
+        }
+
+    desde_ts = pd.Timestamp(desde) if desde else None
+    ate_ts = pd.Timestamp(ate) if ate else None
+    pedidos_periodo = filtrar_por_data(pedidos, desde_ts, ate_ts) if not pedidos.empty else pedidos
+
+    if pedidos_periodo.empty:
         resumo_geral = None
         serie = []
     else:
-        resumo_geral = calcular_metricas_periodo(pedidos)
-        serie = serie_mensal(pedidos, meses=12, referencia=referencia)
+        resumo_geral = calcular_metricas_periodo(pedidos_periodo)
+        if desde_ts is not None or ate_ts is not None:
+            referencia_serie = ate_ts if ate_ts is not None else pedidos_periodo["data"].max()
+            inicio_serie = desde_ts if desde_ts is not None else pedidos_periodo["data"].min()
+            meses_no_intervalo = max(
+                1,
+                (referencia_serie.year - inicio_serie.year) * 12
+                + (referencia_serie.month - inicio_serie.month)
+                + 1,
+            )
+            serie = serie_mensal(pedidos_periodo, meses=meses_no_intervalo, referencia=referencia_serie)
+        else:
+            serie = serie_mensal(pedidos_periodo, meses=12, referencia=referencia)
 
     try:
-        estatisticas_chat = obter_estatisticas()
+        estatisticas_chat = obter_estatisticas(desde=desde, ate=ate)
     except HistoricoIndisponivel:
         estatisticas_chat = None
 
     return JSONResponse(
         {
             "atualizado_em": referencia.date().isoformat(),
+            "periodo_filtrado": {"desde": desde, "ate": ate} if (desde or ate) else None,
+            "intervalo_disponivel": intervalo_disponivel,
             "resumo_geral": resumo_geral,
             "serie_mensal": serie,
             "chat": estatisticas_chat,

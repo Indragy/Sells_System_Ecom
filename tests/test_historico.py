@@ -23,6 +23,7 @@ from historico import (  # noqa: E402
     PERIODOS_NOMEADOS,
     calcular_metricas_periodo,
     consultar_periodo,
+    filtrar_por_data,
     limites_ano,
     limites_mes,
     limites_semana,
@@ -259,3 +260,49 @@ def test_serie_mensal_mes_de_referencia_bate_com_recalculo_manual():
     # mesmo valor já verificado em test_metricas_mes_atual_batem_com_recalculo_manual
     assert setembro["faturamento_total"] == pytest.approx(310.0)
     assert setembro["n_pedidos_total"] == 4
+
+
+# ---------------------------------------------------------------------------
+# Filtro por data (dashboard)
+# ---------------------------------------------------------------------------
+
+
+def test_filtrar_por_data_sem_limites_devolve_tudo():
+    pedidos = _pedidos_df()
+    resultado = filtrar_por_data(pedidos, desde=None, ate=None)
+    assert len(resultado) == len(pedidos)
+
+
+def test_filtrar_por_data_so_desde():
+    pedidos = _pedidos_df()
+    resultado = filtrar_por_data(pedidos, desde=pd.Timestamp("2026-09-01"), ate=None)
+    # linhas de 01/09, 10/09, 15/09, 17/09 -> 4 pedidos
+    assert len(resultado) == 4
+    assert (resultado["data"] >= pd.Timestamp("2026-09-01")).all()
+
+
+def test_filtrar_por_data_so_ate():
+    pedidos = _pedidos_df()
+    resultado = filtrar_por_data(pedidos, desde=None, ate=pd.Timestamp("2026-07-31"))
+    # linhas de 15/01 e 05/07 -> 2 pedidos
+    assert len(resultado) == 2
+
+
+def test_filtrar_por_data_intervalo_fechado_inclui_o_ultimo_dia_inteiro():
+    pedidos = _pedidos_df()
+    # "ate" é uma data (meia-noite): precisa incluir os pedidos daquele
+    # próprio dia, não só até 00:00 dele.
+    resultado = filtrar_por_data(
+        pedidos, desde=pd.Timestamp("2026-09-15"), ate=pd.Timestamp("2026-09-15")
+    )
+    assert len(resultado) == 1
+    assert resultado.iloc[0]["sku"] == "SKU_A"
+
+
+def test_filtrar_por_data_usado_com_calcular_metricas_periodo():
+    pedidos = _pedidos_df()
+    filtrados = filtrar_por_data(pedidos, desde=pd.Timestamp("2026-09-01"), ate=pd.Timestamp("2026-09-30"))
+    metricas = calcular_metricas_periodo(filtrados)
+    # mesmo resultado já verificado em test_metricas_mes_atual_batem_com_recalculo_manual
+    assert metricas["faturamento_total"] == pytest.approx(310.0)
+    assert metricas["n_pedidos_total"] == 4
