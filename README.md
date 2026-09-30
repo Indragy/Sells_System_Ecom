@@ -213,6 +213,16 @@ comportamento importantes, também fixadas nesse prompt:
   música, notícias, assuntos genéricos) recebem uma recusa curta explicando
   a especialidade, em vez de uma resposta genérica.
 
+**A conversa sobrevive a um F5.** A conversa atual (mensagens + a última
+análise, com os SKUs e o impacto financeiro) é salva em `localStorage`, só
+neste navegador, e restaurada automaticamente ao carregar a página — sem
+isso, atualizar a página apagava tudo e obrigava a reenviar as planilhas.
+Nada disso é enviado ao servidor: é puramente local, então cada
+computador/navegador do setor de compras mantém sua própria última
+conversa. O botão "↺" no topo (**Nova conversa**) limpa esse armazenamento
+local e volta à tela inicial — o histórico de vendas salvo no Supabase
+(seção abaixo) não é afetado por nenhuma dessas duas ações.
+
 **Por que a resposta é rápida mesmo com IA real ativada:** a IA nunca
 escreve as tabelas dos documentos. Quando `ANTHROPIC_API_KEY` está
 configurada, o modelo só decide *se* deve gerar os 3 documentos e escreve a
