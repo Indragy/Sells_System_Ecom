@@ -290,7 +290,13 @@ async def chat(
         # o chat nem é reportado como erro ao usuário.
         try:
             vendas_completa = ler_vendas_completa(_buffer_com_nome(mapeado["vendas"]))
-            upsert_pedidos(vendas_completa)
+            # Custo médio por SKU entre os fornecedores desta mesma planilha —
+            # base para o dashboard estimar despesas/lucro bruto (nunca usado
+            # para decidir nada sobre a venda em si). SKU sem fornecedor
+            # cadastrado aqui simplesmente não entra no mapa (custo
+            # desconhecido, não vira zero).
+            custos_por_sku = dados_carregados.fornecedores.groupby("sku")["custo_unitario"].mean().to_dict()
+            upsert_pedidos(vendas_completa, custos_por_sku=custos_por_sku)
         except HistoricoIndisponivel:
             pass
         except Exception:

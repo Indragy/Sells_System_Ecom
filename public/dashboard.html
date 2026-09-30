@@ -12,9 +12,9 @@
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap');
     :root{font-family:Manrope,system-ui,sans-serif;color-scheme:light;--bg:#f5f4f0;--surface:#fff;--surface2:#faf9f6;--ink:#232b31;--muted:#738087;--line:#e5e7e4;--accent:#145f59;--accent2:#dbf1e9;--shadow:0 16px 45px rgba(31,49,48,.07);--red:#b94040;--yellow:#946211;--green:#277360;
-      /* Cores de série validadas (contraste + separação para daltonismo) contra as superfícies do Alfred — ver dataviz skill. Nunca reaproveitar --accent para dados: ele é identidade de marca, não codificação de dado. */
-      --serie1:#2a78d6;--serie2:#eb6834}
-    :root[data-theme=dark]{color-scheme:dark;--bg:#121b1d;--surface:#1c292b;--surface2:#233234;--ink:#edf3ef;--muted:#a5b5b3;--line:#354446;--accent:#91dfc3;--accent2:#29483f;--shadow:0 16px 45px rgba(0,0,0,.14);--red:#fa9292;--yellow:#edcb83;--green:#92dbb5;--serie1:#3987e5;--serie2:#d95926}
+      /* Cores de série validadas (contraste + separação para daltonismo) contra as superfícies do Alfred — ver dataviz skill. Nunca reaproveitar --accent para dados: ele é identidade de marca, não codificação de dado. Slots 1-3 da paleta categórica de referência (azul/laranja/aqua) validam todos os pares em ambos os temas. */
+      --serie1:#2a78d6;--serie2:#eb6834;--serie3:#1baf7a}
+    :root[data-theme=dark]{color-scheme:dark;--bg:#121b1d;--surface:#1c292b;--surface2:#233234;--ink:#edf3ef;--muted:#a5b5b3;--line:#354446;--accent:#91dfc3;--accent2:#29483f;--shadow:0 16px 45px rgba(0,0,0,.14);--red:#fa9292;--yellow:#edcb83;--green:#92dbb5;--serie1:#3987e5;--serie2:#d95926;--serie3:#199e70}
     *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-size:14px}button,select{font:inherit;cursor:pointer}a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}:focus-visible{outline:3px solid #e3af64;outline-offset:2px}
     .top{display:flex;align-items:center;gap:18px;border-bottom:1px solid var(--line);padding:0 32px;height:72px;background:var(--surface);position:sticky;top:0;z-index:2}
     .brand{display:flex;align-items:center;gap:12px;min-width:0}
@@ -128,69 +128,112 @@ function kpiRow(items){
   return wrap;
 }
 
-// Gráfico de linha (série única — sem necessidade de legenda) com
-// crosshair+tooltip no hover, seguindo as marcas finas/pontas arredondadas
-// da dataviz skill.
-function lineChart(serie){
-  const w=760,h=220,padL=44,padR=12,padT=14,padB=26;
-  const values=serie.map(p=>p.faturamento_total||0);
-  const max=Math.max(...values,1);
+// Gráfico de linha multi-série (Faturamento/Despesas/Lucro — mesma unidade,
+// um eixo só) com crosshair+tooltip mostrando as três, legenda e rótulo
+// direto no fim de cada linha (a cor aqua do slot 3 fica abaixo de 3:1 de
+// contraste no tema claro — a "relief rule" da dataviz skill exige label
+// visível nesse caso, e o rótulo de fim de linha cobre isso).
+const SERIES_FINANCEIRAS=[
+  {chave:'faturamento_total',rotulo:'Faturamento',cor:'var(--serie1)'},
+  {chave:'despesas_total',rotulo:'Despesas (CMV)',cor:'var(--serie2)'},
+  {chave:'lucro_bruto_total',rotulo:'Lucro bruto',cor:'var(--serie3)'},
+];
+
+function lineChart(serie,seriesConfig){
+  seriesConfig=seriesConfig||[SERIES_FINANCEIRAS[0]];
+  const w=760,h=250,padL=48,padR=16,padT=14,padB=30,legendH=26;
+  const areaH=h-padT-padB-legendH;
+
+  const todosValores=serie.flatMap(p=>seriesConfig.map(s=>p[s.chave]==null?0:p[s.chave]));
+  const max=Math.max(...todosValores,0,1);
+  const min=Math.min(...todosValores,0);
+  const range=Math.max(max-min,1);
   const stepX=(w-padL-padR)/Math.max(serie.length-1,1);
   const x=i=>padL+i*stepX;
-  const y=v=>padT+(h-padT-padB)*(1-v/max);
+  const y=v=>padT+areaH*(1-(v-min)/range);
 
-  const svg=svgEl('svg',{viewBox:`0 0 ${w} ${h}`,width:'100%',height:h,role:'img','aria-label':'Faturamento mensal dos últimos 12 meses'});
+  const svg=svgEl('svg',{viewBox:`0 0 ${w} ${h}`,width:'100%',height:h,role:'img','aria-label':seriesConfig.map(s=>s.rotulo).join(', ')+' por mês'});
 
-  // gridlines horizontais recessivas
+  // gridlines horizontais recessivas, cobrindo min..max (inclui território negativo se houver prejuízo em algum mês)
   for(let g=0;g<=3;g++){
-    const gy=padT+(h-padT-padB)*(g/3);
+    const val=max-(max-min)*(g/3);
+    const gy=y(val);
     svg.append(svgEl('line',{x1:padL,x2:w-padR,y1:gy,y2:gy,stroke:'var(--line)','stroke-width':1}));
-    const val=max*(1-g/3);
     const label=svgEl('text',{x:4,y:gy+3,'font-size':9,fill:'var(--muted)'});
     label.textContent=moneyShort(val);
     svg.append(label);
   }
+  if(min<0){
+    // linha de zero em destaque, pra deixar claro onde "lucro" vira "prejuízo"
+    svg.append(svgEl('line',{x1:padL,x2:w-padR,y1:y(0),y2:y(0),stroke:'var(--muted)','stroke-width':1,'stroke-dasharray':'3,3'}));
+  }
 
-  const points=serie.map((p,i)=>[x(i),y(p.faturamento_total||0)]);
-  const path=points.map((p,i)=>(i===0?'M':'L')+p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' ');
-  svg.append(svgEl('path',{d:path,fill:'none',stroke:'var(--serie1)','stroke-width':2,'stroke-linecap':'round','stroke-linejoin':'round'}));
+  const pontosPorSerie=seriesConfig.map(s=>serie.map((p,i)=>[x(i),y(p[s.chave]==null?0:p[s.chave])]));
 
-  const crosshair=svgEl('line',{x1:0,x2:0,y1:padT,y2:h-padB,stroke:'var(--muted)','stroke-width':1,opacity:0});
-  svg.append(crosshair);
-
-  points.forEach((p,i)=>{
-    const dot=svgEl('circle',{cx:p[0],cy:p[1],r:3.5,fill:'var(--serie1)',stroke:'var(--surface)','stroke-width':1.5});
-    svg.append(dot);
-    // rótulo direto só a cada poucos meses, pra não poluir
-    if(i===0||i===points.length-1||i%3===0){
-      const lab=svgEl('text',{x:p[0],y:h-6,'font-size':9,fill:'var(--muted)','text-anchor':i===0?'start':(i===points.length-1?'end':'middle')});
-      lab.textContent=monthLabel(serie[i].mes);
+  seriesConfig.forEach((s,si)=>{
+    const pontos=pontosPorSerie[si];
+    const path=pontos.map((p,i)=>(i===0?'M':'L')+p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' ');
+    svg.append(svgEl('path',{d:path,fill:'none',stroke:s.cor,'stroke-width':2,'stroke-linecap':'round','stroke-linejoin':'round'}));
+    pontos.forEach(p=>svg.append(svgEl('circle',{cx:p[0],cy:p[1],r:3,fill:s.cor,stroke:'var(--surface)','stroke-width':1.5})));
+    // rótulo direto no último ponto — cobre a relief rule do aqua e ajuda a ler o valor final sem hover
+    const ultimo=pontos[pontos.length-1];
+    const ultimoValor=serie[serie.length-1][s.chave];
+    if(ultimoValor!=null){
+      const lab=svgEl('text',{x:ultimo[0]+6,y:ultimo[1]+3,'font-size':9,'font-weight':700,fill:s.cor});
+      lab.textContent=moneyShort(ultimoValor);
       svg.append(lab);
     }
   });
 
-  const hitArea=svgEl('rect',{x:padL,y:padT,width:w-padL-padR,height:h-padT-padB,fill:'transparent'});
+  // rótulos de mês no eixo X (só a cada poucos meses, pra não poluir)
+  serie.forEach((p,i)=>{
+    if(i===0||i===serie.length-1||i%3===0){
+      const lab=svgEl('text',{x:x(i),y:h-legendH-8,'font-size':9,fill:'var(--muted)','text-anchor':i===0?'start':(i===serie.length-1?'end':'middle')});
+      lab.textContent=monthLabel(p.mes);
+      svg.append(lab);
+    }
+  });
+
+  const crosshair=svgEl('line',{x1:0,x2:0,y1:padT,y2:padT+areaH,stroke:'var(--muted)','stroke-width':1,opacity:0});
+  svg.append(crosshair);
+  const hitArea=svgEl('rect',{x:padL,y:padT,width:w-padL-padR,height:areaH,fill:'transparent'});
   svg.append(hitArea);
 
   const wrap=el('div','chart-wrap');
   wrap.append(svg);
 
-  function moveTooltip(clientX,clientY,i){
+  // legenda (obrigatória a partir de 2 séries — ver dataviz skill)
+  if(seriesConfig.length>1){
+    const legend=el('div','legend');
+    seriesConfig.forEach(s=>{
+      const item=el('span','');
+      item.innerHTML=`<span class="dot" style="background:${s.cor}"></span>${s.rotulo}`;
+      legend.append(item);
+    });
+    wrap.append(legend);
+  }
+
+  function moveTooltip(i){
     const rectBox=wrap.getBoundingClientRect();
-    const p=points[i];
+    const px=pontosPorSerie[0][i][0];
     const scale=rectBox.width/w;
-    crosshair.setAttribute('x1',p[0]);crosshair.setAttribute('x2',p[0]);crosshair.setAttribute('opacity',1);
-    tooltip.innerHTML=`<strong>${monthLabel(serie[i].mes)}</strong><br>${money(serie[i].faturamento_total)} · ${number(serie[i].n_pedidos_validos)} pedidos`;
-    tooltip.style.left=(rectBox.left+p[0]*scale)+'px';
-    tooltip.style.top=(rectBox.top+p[1]*scale+window.scrollY-8)+'px';
+    crosshair.setAttribute('x1',px);crosshair.setAttribute('x2',px);crosshair.setAttribute('opacity',1);
+    const linhas=seriesConfig.map(s=>{
+      const v=serie[i][s.chave];
+      return `<span style="color:${s.cor}">●</span> ${s.rotulo}: ${v==null?'—':money(v)}`;
+    }).join('<br>');
+    tooltip.innerHTML=`<strong>${monthLabel(serie[i].mes)}</strong><br>${linhas}`;
+    const py=Math.min(...pontosPorSerie.map(pts=>pts[i][1]));
+    tooltip.style.left=(rectBox.left+px*scale)+'px';
+    tooltip.style.top=(rectBox.top+py*scale+window.scrollY-8)+'px';
     tooltip.classList.add('show');
   }
   hitArea.addEventListener('mousemove',e=>{
     const rectBox=svg.getBoundingClientRect();
     const relX=(e.clientX-rectBox.left)*(w/rectBox.width);
     let closest=0,best=Infinity;
-    points.forEach((p,i)=>{const d=Math.abs(p[0]-relX);if(d<best){best=d;closest=i}});
-    moveTooltip(e.clientX,e.clientY,closest);
+    pontosPorSerie[0].forEach((p,i)=>{const d=Math.abs(p[0]-relX);if(d<best){best=d;closest=i}});
+    moveTooltip(closest);
   });
   hitArea.addEventListener('mouseleave',()=>{crosshair.setAttribute('opacity',0);tooltip.classList.remove('show')});
   return wrap;
@@ -230,6 +273,23 @@ function renderResumoGeral(resumo){
     ['Ticket médio',money(resumo.ticket_medio)],
     ['Taxa de cancelamento',pct(resumo.taxa_cancelamento_percentual),(resumo.taxa_cancelamento_percentual||0)>15],
   ]));
+  if(resumo.despesas_total!=null){
+    section.append(kpiRow([
+      ['Despesas estimadas (CMV)',money(resumo.despesas_total)],
+      ['Lucro bruto estimado',money(resumo.lucro_bruto_total)],
+      ['Margem bruta',pct(resumo.margem_bruta_percentual)],
+    ]));
+    if(resumo.despesas_estimativa_parcial){
+      section.append(el('p','foot-note','⚠ Estimativa parcial: nem todo pedido tem um fornecedor com custo cadastrado — calculado só sobre os pedidos com custo conhecido.'));
+    } else {
+      section.append(el('p','foot-note','Despesas = custo do fornecedor × quantidade vendida (CMV estimado), não inclui custos operacionais.'));
+    }
+  } else {
+    const aviso=el('div','panel');
+    aviso.style.marginTop='12px';
+    aviso.append(el('div','state','<strong>Despesas e lucro ainda não disponíveis.</strong>Envie a planilha de fornecedores (com custo_unitario) junto com vendas e estoque pelo menos uma vez para o Alfred estimar despesas e lucro bruto.'));
+    section.append(aviso);
+  }
   content.append(section);
 }
 
@@ -237,14 +297,21 @@ function renderSerieMensal(serie){
   const secao=el('section');
   const title=el('div','section-title');
   const rotuloPeriodo=(filtroAtual.desde||filtroAtual.ate)?'Período filtrado':'Últimos 12 meses';
-  title.append(el('h2','','Faturamento mensal'),el('span','',rotuloPeriodo));
+  // Só entra despesas/lucro na série se pelo menos um mês tiver o dado — senão
+  // seria 2 linhas retas em zero, sem informação nenhuma.
+  const temCusto=serie.some(p=>p.despesas_total!=null);
+  const seriesConfig=temCusto?SERIES_FINANCEIRAS:[SERIES_FINANCEIRAS[0]];
+  title.append(el('h2','',temCusto?'Faturamento, despesas e lucro':'Faturamento mensal'),el('span','',rotuloPeriodo));
   secao.append(title);
   const panel=el('div','panel');
   const temDado=serie.some(p=>p.n_pedidos_total>0);
   if(!temDado){
     panel.append(el('div','state','Ainda não há pedidos suficientes para desenhar a tendência mensal.'));
   } else {
-    panel.append(lineChart(serie));
+    panel.append(lineChart(serie,seriesConfig));
+    if(!temCusto){
+      panel.append(el('p','foot-note','Envie a planilha de fornecedores junto com vendas e estoque para ver despesas e lucro aqui também.'));
+    }
   }
   secao.append(panel);
   content.append(secao);

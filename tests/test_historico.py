@@ -224,6 +224,104 @@ def test_preparar_pedidos_gera_id_sintetico_estavel_quando_ausente():
     assert registros[0]["id_pedido"].startswith("sint_")
 
 
+def test_preparar_pedidos_calcula_custo_estimado_quando_sku_tem_fornecedor():
+    df = pd.DataFrame(
+        [
+            {"data": pd.Timestamp("2026-09-01"), "sku": "SKU_A", "canal": "Mercado Livre",
+             "quantidade": 3, "preco_unitario": 10.0, "status_normalizado": "entregue"},
+            {"data": pd.Timestamp("2026-09-02"), "sku": "SKU_SEM_FORNECEDOR", "canal": "Shopee",
+             "quantidade": 2, "preco_unitario": 5.0, "status_normalizado": "entregue"},
+        ]
+    )
+    registros = preparar_pedidos_para_upsert(df, custos_por_sku={"SKU_A": 4.0})
+
+    sku_a = next(r for r in registros if r["sku"] == "SKU_A")
+    assert sku_a["custo_unitario_estimado"] == pytest.approx(4.0)
+    assert sku_a["custo_total_estimado"] == pytest.approx(12.0)  # 3 * 4.0
+
+    sem_fornecedor = next(r for r in registros if r["sku"] == "SKU_SEM_FORNECEDOR")
+    assert sem_fornecedor["custo_unitario_estimado"] is None
+    assert sem_fornecedor["custo_total_estimado"] is None
+
+
+def test_preparar_pedidos_sem_custos_por_sku_fica_tudo_none():
+    df = pd.DataFrame(
+        [{"data": pd.Timestamp("2026-09-01"), "sku": "SKU_A", "canal": "Mercado Livre",
+          "quantidade": 3, "preco_unitario": 10.0, "status_normalizado": "entregue"}]
+    )
+    registros = preparar_pedidos_para_upsert(df)  # sem o parâmetro, comportamento anterior preservado
+    assert registros[0]["custo_unitario_estimado"] is None
+    assert registros[0]["custo_total_estimado"] is None
+
+
+# ---------------------------------------------------------------------------
+# Despesas / lucro bruto estimados (custo do fornecedor × quantidade vendida)
+# ---------------------------------------------------------------------------
+
+
+def test_metricas_sem_coluna_de_custo_despesas_e_lucro_ficam_none():
+    # Pedidos "antigos", importados antes de existir a coluna de custo —
+    # comportamento anterior preservado, nunca inventa despesa.
+    pedidos = _pedidos_df()
+    metricas = calcular_metricas_periodo(pedidos)
+    assert metricas["despesas_total"] is None
+    assert metricas["lucro_bruto_total"] is None
+    assert metricas["margem_bruta_percentual"] is None
+    assert metricas["despesas_estimativa_parcial"] is False
+
+
+def test_metricas_com_custo_conhecido_em_todos_os_pedidos():
+    pedidos = _pedidos_df()
+    pedidos["custo_total_estimado"] = pedidos["quantidade"] * pedidos["preco_unitario"] * 0.4  # custo = 40% do preço
+
+    metricas = calcular_metricas_periodo(pedidos)
+
+    # mesmo faturamento já validado em test_metricas_mes_atual... mas aqui é o período inteiro do fixture
+    faturamento_validos = (
+        pedidos.loc[pedidos["status_normalizado"].isin({"entregue", "em_transito", "sem_status"})]
+    )
+    faturamento_esperado = float((faturamento_validos["quantidade"] * faturamento_validos["preco_unitario"]).sum())
+    despesas_esperadas = faturamento_esperado * 0.4
+    lucro_esperado = faturamento_esperado - despesas_esperadas
+
+    assert metricas["despesas_total"] == pytest.approx(despesas_esperadas)
+    assert metricas["lucro_bruto_total"] == pytest.approx(lucro_esperado)
+    assert metricas["margem_bruta_percentual"] == pytest.approx(60.0)  # 1 - 0.4
+    assert metricas["despesas_estimativa_parcial"] is False
+
+
+def test_metricas_com_custo_conhecido_so_em_parte_dos_pedidos():
+    pedidos = _pedidos_df()
+    pedidos["custo_total_estimado"] = float("nan")
+    # só dá custo conhecido pro SKU_A (linhas 0, 1, 3, 5) — deixa o resto sem custo
+    mascara_sku_a = pedidos["sku"] == "SKU_A"
+    pedidos.loc[mascara_sku_a, "custo_total_estimado"] = (
+        pedidos.loc[mascara_sku_a, "quantidade"] * pedidos.loc[mascara_sku_a, "preco_unitario"] * 0.5
+    )
+
+    metricas = calcular_metricas_periodo(pedidos)
+
+    assert metricas["despesas_estimativa_parcial"] is True
+    assert metricas["despesas_total"] is not None
+    # despesas/lucro calculados só sobre o subconjunto SKU_A válido (entregue), não sobre tudo
+    validos_sku_a = pedidos.loc[
+        mascara_sku_a & pedidos["status_normalizado"].isin({"entregue", "em_transito", "sem_status"})
+    ]
+    faturamento_subset = float((validos_sku_a["quantidade"] * validos_sku_a["preco_unitario"]).sum())
+    despesas_esperadas = faturamento_subset * 0.5
+    assert metricas["despesas_total"] == pytest.approx(despesas_esperadas)
+    assert metricas["lucro_bruto_total"] == pytest.approx(faturamento_subset - despesas_esperadas)
+
+
+def test_metricas_sem_nenhum_pedido_valido_com_custo_mesmo_com_coluna_presente():
+    pedidos = _pedidos_df()
+    pedidos["custo_total_estimado"] = pd.NA  # coluna existe, mas nenhum valor preenchido
+    metricas = calcular_metricas_periodo(pedidos)
+    assert metricas["despesas_total"] is None
+    assert metricas["lucro_bruto_total"] is None
+    assert metricas["despesas_estimativa_parcial"] is False
+
+
 # ---------------------------------------------------------------------------
 # serie_mensal (série temporal para o gráfico de tendência do dashboard)
 # ---------------------------------------------------------------------------

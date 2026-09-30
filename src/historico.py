@@ -147,6 +147,10 @@ def _metricas_zeradas() -> dict:
         "por_canal": {},
         "por_categoria": {},
         "por_sku": {},
+        "despesas_total": None,
+        "lucro_bruto_total": None,
+        "margem_bruta_percentual": None,
+        "despesas_estimativa_parcial": False,
     }
 
 
@@ -163,13 +167,69 @@ def _agrupar_metricas(validos: pd.DataFrame, coluna: str) -> dict:
     return resultado
 
 
+def _calcular_despesas_e_lucro(validos: pd.DataFrame) -> dict:
+    """Despesas e lucro bruto ESTIMADOS a partir de `custo_total_estimado`
+    (quantidade × custo médio do SKU entre os fornecedores da planilha
+    enviada junto com aquela venda — ver `preparar_pedidos_para_upsert`).
+
+    É sempre uma estimativa, nunca um valor contábil exato: não existe (nem
+    faz parte do escopo deste sistema) rastreamento de despesas operacionais
+    reais — só o custo de reposição do produto vendido (CMV/COGS estimado).
+    Pedidos sem nenhum fornecedor cadastrado na época do upload ficam sem
+    custo conhecido (coluna `custo_total_estimado` nula) e são simplesmente
+    excluídos da conta — nunca estimados com um valor inventado.
+
+    Quando NENHUM pedido do período tem custo conhecido, devolve tudo como
+    None (não dá pra dizer nada). Quando só PARTE dos pedidos tem custo
+    conhecido, calcula despesas/lucro só sobre esse subconjunto (nunca
+    subtrai despesas de um subconjunto do faturamento de outro) e sinaliza
+    `despesas_estimativa_parcial=True`, para a interface avisar que é uma
+    estimativa parcial, não o total do período.
+    """
+    if "custo_total_estimado" not in validos.columns:
+        return {
+            "despesas_total": None,
+            "lucro_bruto_total": None,
+            "margem_bruta_percentual": None,
+            "despesas_estimativa_parcial": False,
+        }
+
+    tem_custo = validos["custo_total_estimado"].notna()
+    if not tem_custo.any():
+        return {
+            "despesas_total": None,
+            "lucro_bruto_total": None,
+            "margem_bruta_percentual": None,
+            "despesas_estimativa_parcial": False,
+        }
+
+    com_custo = validos.loc[tem_custo]
+    despesas_total = float(com_custo["custo_total_estimado"].sum())
+    faturamento_com_custo_conhecido = float((com_custo["quantidade"] * com_custo["preco_unitario"]).sum())
+    lucro_bruto_total = faturamento_com_custo_conhecido - despesas_total
+    margem_bruta_percentual = (
+        (lucro_bruto_total / faturamento_com_custo_conhecido) * 100
+        if faturamento_com_custo_conhecido > 0
+        else None
+    )
+
+    return {
+        "despesas_total": despesas_total,
+        "lucro_bruto_total": lucro_bruto_total,
+        "margem_bruta_percentual": margem_bruta_percentual,
+        "despesas_estimativa_parcial": not bool(tem_custo.all()),
+    }
+
+
 def calcular_metricas_periodo(pedidos_periodo: pd.DataFrame) -> dict:
     """Métricas de um período a partir de TODOS os pedidos daquele intervalo
     de datas (incluindo cancelados/devolvidos), exigindo a coluna
     `status_normalizado` (ver `ingest._status_normalizado` /
     `ler_vendas_completa`). Faturamento, unidades e ticket médio usam só
     pedidos válidos (entregue/em_transito/sem_status); a taxa de cancelamento
-    usa todos os pedidos do período.
+    usa todos os pedidos do período. Despesas/lucro bruto são estimados
+    (ver `_calcular_despesas_e_lucro`) e podem vir `None` quando nenhum
+    pedido do período tem custo de fornecedor conhecido.
     """
     total_pedidos = len(pedidos_periodo)
     if total_pedidos == 0:
@@ -195,6 +255,7 @@ def calcular_metricas_periodo(pedidos_periodo: pd.DataFrame) -> dict:
         "por_canal": _agrupar_metricas(validos, "canal"),
         "por_categoria": _agrupar_metricas(validos, "categoria"),
         "por_sku": _agrupar_metricas(validos, "sku"),
+        **_calcular_despesas_e_lucro(validos),
     }
 
 
@@ -286,9 +347,18 @@ def _gerar_id_pedido_sintetico(linha: pd.Series) -> str:
     return "sint_" + hashlib.sha256(chave.encode("utf-8")).hexdigest()[:24]
 
 
-def preparar_pedidos_para_upsert(pedidos_completos: pd.DataFrame) -> list[dict]:
+def preparar_pedidos_para_upsert(
+    pedidos_completos: pd.DataFrame, custos_por_sku: dict[str, float] | None = None
+) -> list[dict]:
     """Converte o DataFrame de `ler_vendas_completa` em registros prontos
-    para upsert na tabela `pedidos_historico` (id_pedido real ou sintético)."""
+    para upsert na tabela `pedidos_historico` (id_pedido real ou sintético).
+
+    `custos_por_sku` (opcional): mapa SKU -> custo unitário médio, vindo da
+    planilha de fornecedores enviada JUNTO com essa venda (ver
+    `api/index.py`). Usado só para estimar despesas/lucro bruto no dashboard
+    (ver `_calcular_despesas_e_lucro`) — nunca para decidir nada sobre a
+    venda em si. SKU sem fornecedor cadastrado naquele upload fica com custo
+    nulo, nunca um valor inventado."""
     df = pedidos_completos.copy()
     if "id_pedido" not in df.columns:
         df["id_pedido"] = pd.NA
@@ -297,9 +367,11 @@ def preparar_pedidos_para_upsert(pedidos_completos: pd.DataFrame) -> list[dict]:
     if sem_id.any():
         df.loc[sem_id, "id_pedido"] = df.loc[sem_id].apply(_gerar_id_pedido_sintetico, axis=1)
 
+    custos_por_sku = custos_por_sku or {}
     agora = pd.Timestamp.now(tz="UTC").isoformat()
     registros = []
     for _, linha in df.iterrows():
+        custo_unitario = custos_por_sku.get(linha["sku"])
         registros.append(
             {
                 "id_pedido": str(linha["id_pedido"]),
@@ -313,6 +385,10 @@ def preparar_pedidos_para_upsert(pedidos_completos: pd.DataFrame) -> list[dict]:
                 "preco_total": float(linha["quantidade"]) * float(linha["preco_unitario"]),
                 "status_pedido": linha.get("status_pedido") if "status_pedido" in df.columns else None,
                 "status_normalizado": linha["status_normalizado"],
+                "custo_unitario_estimado": float(custo_unitario) if custo_unitario is not None else None,
+                "custo_total_estimado": (
+                    float(custo_unitario) * float(linha["quantidade"]) if custo_unitario is not None else None
+                ),
                 "atualizado_em": agora,
             }
         )
@@ -329,11 +405,16 @@ def _obter_client():
     return create_client(url, chave)
 
 
-def upsert_pedidos(pedidos_completos: pd.DataFrame) -> ResultadoUpsert:
+def upsert_pedidos(
+    pedidos_completos: pd.DataFrame, custos_por_sku: dict[str, float] | None = None
+) -> ResultadoUpsert:
     """Insere pedidos novos e atualiza os já existentes (por id_pedido) na
     tabela `pedidos_historico`, e registra um snapshot da execução em
     `snapshots_importacao`. Nunca apaga ou sobrescreve pedidos de uploads
-    anteriores que não estejam na planilha atual."""
+    anteriores que não estejam na planilha atual.
+
+    `custos_por_sku`: ver `preparar_pedidos_para_upsert` — repassado como
+    está, opcional."""
     client = _obter_client()
     if client is None:
         raise HistoricoIndisponivel(
@@ -343,7 +424,7 @@ def upsert_pedidos(pedidos_completos: pd.DataFrame) -> ResultadoUpsert:
             "normalmente sem ele."
         )
 
-    registros = preparar_pedidos_para_upsert(pedidos_completos)
+    registros = preparar_pedidos_para_upsert(pedidos_completos, custos_por_sku)
     if not registros:
         return ResultadoUpsert(linhas_recebidas=0, linhas_novas=0, linhas_atualizadas=0)
 
@@ -401,7 +482,16 @@ def buscar_historico_completo() -> pd.DataFrame:
             break
         inicio += tamanho_pagina
 
-    colunas = ["data", "sku", "canal", "categoria", "quantidade", "preco_unitario", "status_normalizado"]
+    colunas = [
+        "data",
+        "sku",
+        "canal",
+        "categoria",
+        "quantidade",
+        "preco_unitario",
+        "status_normalizado",
+        "custo_total_estimado",
+    ]
     if not registros:
         return pd.DataFrame(columns=colunas)
 
@@ -409,6 +499,8 @@ def buscar_historico_completo() -> pd.DataFrame:
     df["data"] = pd.to_datetime(df["data_venda"])
     df["quantidade"] = df["quantidade"].astype(float)
     df["preco_unitario"] = df["preco_unitario"].astype(float)
+    if "custo_total_estimado" in df.columns:
+        df["custo_total_estimado"] = df["custo_total_estimado"].astype(float)
     return df
 
 

@@ -341,9 +341,42 @@ agregada de tudo que está salvo no Supabase — não é mais uma análise de um
   faturamento mensal dos últimos 12 meses (com tooltip ao passar o mouse);
   faturamento por canal (Mercado Livre x Shopee); top 10 SKUs por
   faturamento.
+- **Despesas e lucro bruto (estimados)**: quando pelo menos um pedido do
+  período tem um SKU com fornecedor cadastrado, o gráfico de faturamento
+  mensal ganha mais duas linhas — Despesas (CMV) e Lucro bruto — e o resumo
+  geral ganha os KPIs correspondentes + margem bruta %. Ver detalhes de como
+  isso é calculado logo abaixo.
 - **Uso do chat**: quantas interações já aconteceram, quantas geraram
   documentos, quantas consultaram um período do histórico, IA real x modo
   mock, e os períodos mais perguntados.
+
+### De onde vêm as despesas e o lucro
+
+O histórico persistente (`pedidos_historico`) só guardava, até aqui, o preço
+de **venda** de cada pedido — nunca o custo, então não havia como calcular
+despesa ou lucro de forma alguma. Agora, toda vez que as 3 planilhas são
+enviadas juntas no chat, o Alfred calcula o custo médio de cada SKU entre os
+fornecedores da planilha `fornecedores` daquele upload e grava, junto com
+cada pedido de venda, um `custo_unitario_estimado`/`custo_total_estimado`
+(`api/index.py`, `historico.preparar_pedidos_para_upsert`).
+
+Duas coisas importantes sobre o número que aparece:
+
+- **É sempre uma estimativa de CMV (custo da mercadoria vendida), nunca uma
+  despesa contábil completa.** O sistema não tem (e não é seu escopo ter)
+  nenhum jeito de saber sobre aluguel, salários, marketing ou qualquer outro
+  custo operacional — "lucro bruto" aqui é estritamente `faturamento − custo
+  do fornecedor pelas unidades vendidas`, nunca lucro líquido.
+- **SKU sem fornecedor cadastrado no momento do upload fica com custo
+  desconhecido (`null`), nunca um valor inventado.** Se só parte dos pedidos
+  do período tem custo conhecido, o dashboard mostra um aviso de "estimativa
+  parcial" e calcula despesas/lucro só sobre esse subconjunto — nunca mistura
+  a despesa de um pedido com o faturamento de outro sem relação
+  (`historico._calcular_despesas_e_lucro`).
+
+Pedidos importados **antes** dessa mudança não têm custo estimado (a coluna
+fica `null` para eles) — só passam a ter a partir do próximo upload que
+inclua a planilha de fornecedores.
 
 **Filtro por data**: dois seletores (`De`/`Até`) no topo da página restringem
 tudo — resumo geral, série mensal, canal, top SKUs e uso do chat — a um
