@@ -232,6 +232,63 @@ def _normalizar_nome(nome: str) -> str:
     return texto
 
 
+# ---------------------------------------------------------------------------
+# Identificação de qual planilha é qual SEM depender do nome do arquivo —
+# usada quando o nome não traz nenhuma das palavras "venda"/"estoque"/
+# "fornecedor" (arquivo baixado com outro nome, renomeado pelo usuário etc.).
+# Em vez de recusar o upload, olha as colunas de dentro e compara contra os
+# mesmos dicionários de sinônimo já usados para validar cada planilha.
+# ---------------------------------------------------------------------------
+
+_ESQUEMAS_CONHECIDOS = {
+    "vendas": SINONIMOS_VENDAS,
+    "estoque": SINONIMOS_ESTOQUE,
+    "fornecedores": SINONIMOS_FORNECEDORES,
+}
+
+
+def _pontuar_schema(colunas_normalizadas: set[str], sinonimos: dict[str, set[str]]) -> int:
+    """Conta quantas colunas canônicas desse schema têm alguma variante
+    presente no arquivo (cada dicionário de sinônimos já inclui o próprio
+    nome canônico como uma das variantes)."""
+    return sum(1 for variantes in sinonimos.values() if variantes & colunas_normalizadas)
+
+
+def identificar_planilha_por_conteudo(nome_arquivo: str, dados: bytes) -> str | None:
+    """Tenta descobrir se um arquivo é vendas/estoque/fornecedores só pelas
+    colunas de dentro, para quando o nome do arquivo não dá nenhuma pista.
+
+    Só devolve uma resposta quando ela é claramente a melhor: o schema
+    vencedor precisa cobrir pelo menos metade das suas colunas esperadas E
+    ter mais acertos que qualquer um dos outros dois. Em caso de empate,
+    poucos acertos, ou o arquivo nem conseguir ser lido como planilha,
+    devolve None — não adivinha às cegas; nesse caso o upload continua
+    pedindo para o usuário confirmar/renomear, em vez de arriscar classificar
+    a planilha errada como a planilha certa.
+    """
+    buffer = io.BytesIO(dados)
+    buffer.name = nome_arquivo
+    try:
+        df = _ler_planilha(buffer, nome_arquivo)
+    except Exception:
+        return None
+
+    colunas = {_normalizar_nome(c) for c in df.columns}
+    pontuacoes = {rotulo: _pontuar_schema(colunas, s) for rotulo, s in _ESQUEMAS_CONHECIDOS.items()}
+
+    melhor_rotulo = max(pontuacoes, key=pontuacoes.get)
+    melhor_pontos = pontuacoes[melhor_rotulo]
+    minimo_necessario = len(_ESQUEMAS_CONHECIDOS[melhor_rotulo]) / 2
+    if melhor_pontos < minimo_necessario:
+        return None
+
+    segundo_lugar = max((p for r, p in pontuacoes.items() if r != melhor_rotulo), default=0)
+    if segundo_lugar >= melhor_pontos:
+        return None  # empate ou ambíguo demais: não arrisca
+
+    return melhor_rotulo
+
+
 def _mapear_colunas(
     df: pd.DataFrame,
     sinonimos: dict[str, set[str]],

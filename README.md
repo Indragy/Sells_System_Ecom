@@ -126,18 +126,28 @@ O projeto expõe o mesmo pipeline como um chat estilo Claude, pronto para
 deploy no [Vercel](https://vercel.com). Fluxo de uso:
 
 1. Anexe as 3 planilhas **na mesma mensagem** (`vendas`, `estoque`,
-   `fornecedores` — identificadas pelo nome do arquivo, em qualquer ordem;
-   arquivos de mensagens anteriores não são somados aos de uma nova
-   mensagem). Formatos aceitos: `.csv`, `.xlsx`/`.xls` (2 MB cada), ou um
-   único `.zip` com as 3 planilhas dentro (8 MB — arquivos de sistema como
-   `__MACOSX/`/`.DS_Store` dentro do zip são ignorados automaticamente).
-   Pode ser pelo botão "+" (abre o seletor de arquivo do sistema)
-   ou **arrastando e soltando os arquivos em qualquer lugar da tela** — as
-   duas formas passam pela mesma validação (`addFiles()` em
-   `public/index.html`). No servidor, `ingest._ler_planilha` decide csv vs.
-   Excel pela extensão do nome original do arquivo, e
-   `ingest.extrair_arquivos_zip` faz a extração do `.zip` antes da leitura —
-   tudo antes de chegar em `carregar_dados`, que continua exatamente igual.
+   `fornecedores`, em qualquer ordem; arquivos de mensagens anteriores não
+   são somados aos de uma nova mensagem). Formatos aceitos: `.csv`,
+   `.xlsx`/`.xls` (2 MB cada), ou um único `.zip` com as 3 planilhas dentro
+   (8 MB — arquivos de sistema como `__MACOSX/`/`.DS_Store` dentro do zip
+   são ignorados automaticamente). Pode ser pelo botão "+" (abre o seletor
+   de arquivo do sistema) ou **arrastando e soltando os arquivos em
+   qualquer lugar da tela**.
+
+   **A identificação de qual arquivo é qual planilha não depende só do
+   nome.** Primeiro tenta pelo nome (`vendas.csv`, `estoque.xlsx` etc. — mais
+   rápido, sem ambiguidade); se o nome não ajudar (ex.: `Planilha1.xlsx`,
+   arquivo baixado direto do ERP com outro nome), o servidor tenta de novo
+   olhando as **colunas de dentro** do arquivo e comparando contra os
+   mesmos dicionários de sinônimo que já validam cada planilha
+   (`ingest.identificar_planilha_por_conteudo`) — só assume uma
+   identificação quando ela é claramente a melhor (cobre pelo menos metade
+   das colunas esperadas e não empata com as outras 2 opções); em caso de
+   dúvida real, devolve o controle ao usuário em vez de arriscar. No
+   servidor, `ingest._ler_planilha` decide csv vs. Excel pela extensão do
+   nome original do arquivo, e `ingest.extrair_arquivos_zip` faz a extração
+   do `.zip` antes da leitura — tudo antes de chegar em `carregar_dados`,
+   que continua exatamente igual.
    Só anexar não gera nada sozinho: o agente confirma o
    recebimento e espera você pedir a análise (ex.: *"analise as planilhas e
    sugira as melhores opções de compra"*) — pode ser na mesma mensagem ou em

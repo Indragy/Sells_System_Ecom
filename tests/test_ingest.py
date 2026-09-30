@@ -248,3 +248,35 @@ def test_zip_com_as_3_planilhas_carrega_igual_aos_csvs_soltos():
     dados = carregar_dados(_buffer("vendas.csv"), _buffer("estoque.csv"), _buffer("fornecedores.csv"))
     assert len(dados.vendas) == 2
     assert dados.estoque.iloc[0]["sku"] == "SKU001"
+
+
+def test_identifica_planilha_por_conteudo_quando_nome_nao_ajuda():
+    # Nomes totalmente genéricos — a única pista é o conteúdo (colunas).
+    from ingest import identificar_planilha_por_conteudo
+
+    assert identificar_planilha_por_conteudo("Planilha1.csv", VENDAS_MUNDO_REAL.encode("utf-8")) == "vendas"
+    assert identificar_planilha_por_conteudo("dados.csv", ESTOQUE_MUNDO_REAL.encode("utf-8")) == "estoque"
+    assert (
+        identificar_planilha_por_conteudo("export_final.csv", FORNECEDORES_MUNDO_REAL.encode("utf-8"))
+        == "fornecedores"
+    )
+
+
+def test_identifica_planilha_por_conteudo_funciona_tambem_em_xlsx():
+    from ingest import identificar_planilha_por_conteudo
+
+    xlsx_bytes = _csv_para_xlsx_bytes(VENDAS_MUNDO_REAL)
+    assert identificar_planilha_por_conteudo("relatorio.xlsx", xlsx_bytes) == "vendas"
+
+
+def test_identificar_por_conteudo_nao_arrisca_em_arquivo_sem_relacao():
+    from ingest import identificar_planilha_por_conteudo
+
+    lixo = "coluna_a,coluna_b\n1,2\n3,4\n"
+    assert identificar_planilha_por_conteudo("qualquer.csv", lixo.encode("utf-8")) is None
+
+
+def test_identificar_por_conteudo_nao_quebra_com_arquivo_ilegivel():
+    from ingest import identificar_planilha_por_conteudo
+
+    assert identificar_planilha_por_conteudo("foto.csv", b"\x89PNG\r\n\x1a\n binario qualquer") is None

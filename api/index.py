@@ -59,7 +59,13 @@ from historico import (  # noqa: E402
     serie_mensal,
     upsert_pedidos,
 )
-from ingest import SchemaError, carregar_dados, extrair_arquivos_zip, ler_vendas_completa  # noqa: E402
+from ingest import (  # noqa: E402
+    SchemaError,
+    carregar_dados,
+    extrair_arquivos_zip,
+    identificar_planilha_por_conteudo,
+    ler_vendas_completa,
+)
 
 app = FastAPI(title="Alfred - API")
 
@@ -133,10 +139,16 @@ def _validar_uploads(arquivos: list[UploadFile]) -> None:
 
 
 def _classificar_arquivos(conteudos: dict[str, bytes]) -> dict[str, tuple[str, bytes]]:
-    """Identifica qual arquivo é qual planilha pelo nome (não pela ordem de
-    envio). Guarda o nome original (não só os bytes) porque a extensão dele
-    decide, mais adiante, se é lido como .csv ou Excel (ver ingest._ler_planilha)."""
+    """Identifica qual arquivo é qual planilha. Primeiro tenta pelo nome
+    (rápido e sem ambiguidade); para o que sobrar sem nome reconhecido, tenta
+    de novo olhando as colunas de dentro do arquivo (ver
+    ingest.identificar_planilha_por_conteudo) — assim um arquivo baixado com
+    qualquer nome (ex. "Planilha1.xlsx") ainda é aceito, desde que as
+    colunas batam com uma das 3 planilhas esperadas. Guarda o nome original
+    (não só os bytes) porque a extensão dele decide, mais adiante, se é lido
+    como .csv ou Excel (ver ingest._ler_planilha)."""
     mapeado: dict[str, tuple[str, bytes]] = {}
+    sem_nome_reconhecido: dict[str, bytes] = {}
     for nome, dados in conteudos.items():
         if "venda" in nome:
             mapeado["vendas"] = (nome, dados)
@@ -144,6 +156,16 @@ def _classificar_arquivos(conteudos: dict[str, bytes]) -> dict[str, tuple[str, b
             mapeado["estoque"] = (nome, dados)
         elif "fornecedor" in nome:
             mapeado["fornecedores"] = (nome, dados)
+        else:
+            sem_nome_reconhecido[nome] = dados
+
+    for nome, dados in sem_nome_reconhecido.items():
+        if mapeado.keys() >= {"vendas", "estoque", "fornecedores"}:
+            break
+        categoria = identificar_planilha_por_conteudo(nome, dados)
+        if categoria and categoria not in mapeado:
+            mapeado[categoria] = (nome, dados)
+
     return mapeado
 
 
@@ -220,10 +242,11 @@ async def chat(
             return JSONResponse(
                 {
                     "reply": (
-                        f"Recebi {len(arquivos_validos)} arquivo(s), mas preciso identificar os "
-                        f"três: vendas, estoque e fornecedores. Nomeie os arquivos com essas "
-                        f"palavras (ex.: vendas.csv, estoque.csv, fornecedores.csv) e envie de novo. "
-                        f"Ainda faltou: {', '.join(sorted(faltando))}."
+                        f"Recebi {len(arquivos_validos)} arquivo(s), mas ainda preciso identificar "
+                        f"{', '.join(sorted(faltando))}. Tentei pelo nome do arquivo e pelas colunas "
+                        f"de dentro, mas não bateu com o formato esperado — confira se o arquivo é "
+                        f"mesmo essa planilha, ou inclua “venda”, “estoque” ou “fornecedor” no nome "
+                        f"pra eu ter certeza, e envie de novo."
                     ),
                     "documents": [],
                     "analysis_context": contexto_anterior,
