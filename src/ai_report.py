@@ -30,6 +30,15 @@ MODELO_PADRAO = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5")
 MAX_TOKENS_RESPOSTA = 4096
 MAX_TOKENS_CHAT = 1500
 
+# Sem isso, o cliente da Anthropic espera até 10 minutos (padrão do SDK) antes
+# de desistir — numa rede instável (ex.: proxy/firewall corporativo que
+# "segura" a conexão sem fechar nem responder), o usuário fica parado olhando
+# o "digitando..." por minutos, sem nenhum aviso de erro. Com um limite curto
+# e explícito, uma conexão travada falha rápido e cai no tratamento de erro
+# que já existe (ver api/index.py, resposta 502).
+TIMEOUT_SEGUNDOS_CHAT = 45.0
+TIMEOUT_SEGUNDOS_RELATORIO = 90.0
+
 DIR_CONHECIMENTO = Path(__file__).resolve().parent.parent / "data" / "conhecimento"
 ARQUIVOS_CONHECIMENTO = (
     "gestao-estoque.md",
@@ -321,7 +330,7 @@ número que não esteja presente nos dados fornecidos."""
 def _gerar_relatorio_via_anthropic(payload: dict, modelo: str) -> str:
     import anthropic
 
-    cliente = anthropic.Anthropic()
+    cliente = anthropic.Anthropic(timeout=TIMEOUT_SEGUNDOS_RELATORIO)
     prompt = _montar_prompt(payload)
 
     resposta = cliente.messages.create(
@@ -959,7 +968,7 @@ def gerar_resposta_chat(
     conteudo_usuario = _montar_conteudo_usuario(mensagem, payload, arquivos_novos)
     mensagens = (historico or []) + [{"role": "user", "content": conteudo_usuario}]
 
-    resposta = anthropic.Anthropic().messages.create(
+    resposta = anthropic.Anthropic(timeout=TIMEOUT_SEGUNDOS_CHAT).messages.create(
         model=modelo or MODELO_PADRAO,
         max_tokens=MAX_TOKENS_CHAT,
         system=_montar_system_chat(),
