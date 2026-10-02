@@ -204,6 +204,16 @@ def calcular_mensalizacao_compra(
     return dias_cobertura_compra, custo_estimado_compra * fator_mensalizacao
 
 
+def classificar_saude_compra(percentual_faturamento_comprometido: float | None) -> str:
+    if percentual_faturamento_comprometido is None:
+        return "sem_referencia"
+    if percentual_faturamento_comprometido <= 50:
+        return "saudavel"
+    if percentual_faturamento_comprometido <= 100:
+        return "atencao"
+    return "critico"
+
+
 def calcular_indicadores_financeiros(
     vendas: pd.DataFrame,
     resumo: pd.DataFrame,
@@ -253,14 +263,7 @@ def calcular_indicadores_financeiros(
     else:
         percentual_faturamento_comprometido = None
 
-    if percentual_faturamento_comprometido is None:
-        classificacao_saude_compra = "sem_referencia"
-    elif percentual_faturamento_comprometido <= 50:
-        classificacao_saude_compra = "saudavel"
-    elif percentual_faturamento_comprometido <= 100:
-        classificacao_saude_compra = "atencao"
-    else:
-        classificacao_saude_compra = "critico"
+    classificacao_saude_compra = classificar_saude_compra(percentual_faturamento_comprometido)
 
     return {
         "dias_periodo_analisado": dias_periodo,

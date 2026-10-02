@@ -17,7 +17,9 @@ from ai_report import (  # noqa: E402
     _detectar_periodo_mock,
     _parsear_decisao_chat,
     _resposta_mock,
+    aplicar_teto_orcamento,
     construir_resposta_historico,
+    detectar_teto_orcamento_percentual,
 )
 
 
@@ -149,3 +151,114 @@ def test_resposta_mock_com_pergunta_de_periodo_sinaliza_o_periodo_sem_gerar_docu
     assert periodo == "mes_anterior"
     assert documentos == {}
     assert "histórico" in reply.lower()
+
+
+# ---------------------------------------------------------------------------
+# Teto de orçamento ("no máximo 45% do faturamento")
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "mensagem,esperado",
+    [
+        ("a compra deve afetar NO MÁXIMO 45% do meu faturamento", 45.0),
+        ("quero um teto de 30% pro plano de compras", 30.0),
+        ("não pode passar de 20,5% do faturamento", 20.5),
+        ("o limite é até 100%", 100.0),
+    ],
+)
+def test_detectar_teto_orcamento_reconhece_frases_com_palavra_gatilho(mensagem, esperado):
+    assert detectar_teto_orcamento_percentual(mensagem) == pytest.approx(esperado)
+
+
+def test_detectar_teto_orcamento_sem_palavra_gatilho_retorna_none():
+    # Tem "%" na frase, mas nenhuma palavra de limite/teto — não é uma instrução
+    # de orçamento, é só uma menção solta a percentual (ex.: desconto).
+    assert detectar_teto_orcamento_percentual("esse fornecedor dá 20% de desconto à vista") is None
+
+
+def test_detectar_teto_orcamento_sem_percentual_retorna_none():
+    assert detectar_teto_orcamento_percentual("quero um teto pro meu orçamento") is None
+
+
+def _payload_financeiro(faturamento_projetado, custo_mensalizado, custo_bruto=None):
+    return {
+        "financeiro": {
+            "faturamento_projetado_horizonte": faturamento_projetado,
+            "custo_total_compras_sugeridas": custo_bruto if custo_bruto is not None else custo_mensalizado,
+            "custo_mensalizado_compras_sugeridas": custo_mensalizado,
+            "percentual_faturamento_comprometido": (
+                custo_mensalizado / faturamento_projetado * 100 if faturamento_projetado else None
+            ),
+            "classificacao_saude_compra": "atencao",
+        },
+        "skus": [
+            {"sku": "SKU_CRITICO", "produto": "P1", "urgencia": "Crítico",
+             "quantidade_sugerida": 10, "custo_estimado_compra": 6000.0, "custo_mensalizado_compra": 6000.0},
+            {"sku": "SKU_ATENCAO", "produto": "P2", "urgencia": "Atenção",
+             "quantidade_sugerida": 5, "custo_estimado_compra": 3000.0, "custo_mensalizado_compra": 3000.0},
+            {"sku": "SKU_OK", "produto": "P3", "urgencia": "OK",
+             "quantidade_sugerida": 0, "custo_estimado_compra": 0.0, "custo_mensalizado_compra": 0.0},
+        ],
+    }
+
+
+def test_aplicar_teto_orcamento_corta_skus_menos_urgentes_ate_caber():
+    # Faturamento projetado 10.000; sem teto o plano custa 9.000 (90%).
+    payload = _payload_financeiro(faturamento_projetado=10000.0, custo_mensalizado=9000.0)
+    ajustado = aplicar_teto_orcamento(payload, teto_percentual=50.0)  # teto = 5.000
+
+    criticos = next(s for s in ajustado["skus"] if s["sku"] == "SKU_CRITICO")
+    atencao = next(s for s in ajustado["skus"] if s["sku"] == "SKU_ATENCAO")
+    ok = next(s for s in ajustado["skus"] if s["sku"] == "SKU_OK")
+
+    # SKU_CRITICO (6.000) sozinho já passa do teto de 5.000 -> fica de fora,
+    # mas a necessidade real nunca desaparece.
+    assert criticos["dentro_do_orcamento"] is False
+    assert criticos["quantidade_sugerida"] == 0
+    assert criticos["quantidade_necessaria_original"] == 10
+    assert criticos["custo_necessario_original"] == pytest.approx(6000.0)
+
+    assert atencao["dentro_do_orcamento"] is False
+    assert ok["dentro_do_orcamento"] is True  # não precisa de compra, não é afetado
+
+    financeiro = ajustado["financeiro"]
+    assert financeiro["custo_mensalizado_compras_sugeridas"] == pytest.approx(0.0)
+    assert financeiro["percentual_faturamento_comprometido"] == pytest.approx(0.0)
+    assert financeiro["percentual_faturamento_comprometido_antes_do_teto"] == pytest.approx(90.0)
+    assert financeiro["n_skus_adiados_por_orcamento"] == 2
+    assert financeiro["valor_adiado_por_orcamento"] == pytest.approx(9000.0)
+    assert financeiro["classificacao_saude_compra"] == "saudavel"
+
+
+def test_aplicar_teto_orcamento_nunca_corta_pela_metade_um_sku():
+    # Teto de 7.000: SKU_CRITICO (6.000) cabe inteiro; SKU_ATENCAO (3.000) não
+    # cabe mais (6.000 + 3.000 = 9.000 > 7.000) -> fica de fora por inteiro,
+    # nunca comprando só uma fração dele.
+    payload = _payload_financeiro(faturamento_projetado=10000.0, custo_mensalizado=9000.0)
+    ajustado = aplicar_teto_orcamento(payload, teto_percentual=70.0)
+
+    criticos = next(s for s in ajustado["skus"] if s["sku"] == "SKU_CRITICO")
+    atencao = next(s for s in ajustado["skus"] if s["sku"] == "SKU_ATENCAO")
+
+    assert criticos["dentro_do_orcamento"] is True
+    assert criticos["quantidade_sugerida"] == 10  # inteiro, não reduzido
+    assert atencao["dentro_do_orcamento"] is False
+    assert atencao["quantidade_sugerida"] == 0  # fora por inteiro, não pela metade
+
+
+def test_aplicar_teto_orcamento_quando_ja_cabe_nao_corta_nada():
+    # Teto de 90% (9.000) cabe exatamente o plano inteiro (6.000 + 3.000) — nada
+    # deve ser cortado.
+    payload = _payload_financeiro(faturamento_projetado=10000.0, custo_mensalizado=9000.0)
+    ajustado = aplicar_teto_orcamento(payload, teto_percentual=90.0)
+
+    assert ajustado["financeiro"]["n_skus_adiados_por_orcamento"] == 0
+    for sku in ajustado["skus"]:
+        assert sku["dentro_do_orcamento"] is True
+
+
+def test_aplicar_teto_orcamento_sem_faturamento_projetado_avisa_e_nao_altera_plano():
+    payload = _payload_financeiro(faturamento_projetado=0.0, custo_mensalizado=0.0)
+    ajustado = aplicar_teto_orcamento(payload, teto_percentual=45.0)
+
+    assert "teto_orcamento_aviso" in ajustado["financeiro"]
+    assert ajustado["skus"] == payload["skus"]  # nada foi tocado

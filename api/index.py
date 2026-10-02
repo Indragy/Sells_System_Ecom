@@ -43,7 +43,9 @@ PUBLIC_DIR = ROOT_DIR / "public"
 sys.path.insert(0, str(ROOT_DIR / "src"))
 
 from ai_report import (  # noqa: E402
+    aplicar_teto_orcamento,
     construir_resposta_historico,
+    detectar_teto_orcamento_percentual,
     gerar_relatorio_markdown,
     gerar_resposta_chat,
     montar_payload,
@@ -305,6 +307,16 @@ async def chat(
             # (ver commit da correção do bug de NaN) — ao menos loga pro
             # Vercel capturar, em vez de engolir o erro por completo.
             print(f"[historico] upsert_pedidos falhou: {exc}")
+
+    # Teto de orçamento ("no máximo 45% do faturamento"): detectado por regra
+    # determinística no texto da mensagem, nunca pela IA (ver
+    # ai_report.detectar_teto_orcamento_percentual). Aplicado ANTES de chamar
+    # a IA e de gerar os documentos, para que a resposta do chat, o plano de
+    # compras e o painel de análise mostrem sempre o mesmo plano já ajustado
+    # — nunca a IA comentando um teto que o documento gerado ignora.
+    teto_percentual = detectar_teto_orcamento_percentual(message)
+    if teto_percentual is not None and payload is not None:
+        payload = aplicar_teto_orcamento(payload, teto_percentual)
 
     try:
         reply, documentos, periodo_solicitado = gerar_resposta_chat(message, payload, arquivos_novos, historico)

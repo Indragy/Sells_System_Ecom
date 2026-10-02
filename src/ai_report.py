@@ -14,6 +14,7 @@ ponta sem gastar créditos.
 """
 from __future__ import annotations
 
+import copy
 import json
 import math
 import os
@@ -23,7 +24,7 @@ from typing import Any
 
 import pandas as pd
 
-from analysis import ResultadoAnalise
+from analysis import ResultadoAnalise, classificar_saude_compra
 from historico import PERIODOS_NOMEADOS
 
 MODELO_PADRAO = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5")
@@ -127,6 +128,18 @@ Conhecimento de domínio que você deve aplicar:
   desembolso imediato parecer alto mas o mensalizado for saudável, deixe
   isso claro em vez de soar alarmista à toa; se mesmo o mensalizado for
   `critico`, avise com destaque.
+- TETO DE ORÇAMENTO: se o usuário disser um limite de % do faturamento
+  (ex.: "no máximo 45%"), esse teto já foi aplicado em Python ANTES de você
+  receber o contexto — você nunca decide nem calcula esse corte. O campo
+  `financeiro.teto_orcamento_percentual` (quando presente) confirma que o
+  plano já está ajustado, `n_skus_adiados_por_orcamento` e
+  `valor_adiado_por_orcamento` dizem quanto ficou de fora, e cada SKU
+  adiado vem com `dentro_do_orcamento: false` e sua necessidade real em
+  `quantidade_necessaria_original`/`custo_necessario_original`. SEMPRE
+  mencione esse ajuste na resposta de chat quando ele existir — nunca
+  escreva como se o plano completo (sem corte) estivesse sendo sugerido, e
+  nunca aponte o estouro do teto como um problema ainda não resolvido; ele
+  já foi resolvido pelo corte, o que resta é avisar o que ficou de fora.
 
 Regras inegociáveis:
 1. TODOS os números (velocidade de venda, cobertura, ponto de pedido,
@@ -274,6 +287,122 @@ def montar_payload(resultado: ResultadoAnalise, hoje: pd.Timestamp) -> dict:
         "skus": skus,
         "financeiro": financeiro_serializado,
     }
+
+
+# Heurística determinística (nunca a IA) para detectar um teto de orçamento
+# ("no máximo 45% do faturamento") dito explicitamente pelo usuário na
+# mensagem. Mesmo espírito de _detectar_periodo_mock: texto simples, sem
+# chamar modelo nenhum — o número só é aceito se vier escrito pelo próprio
+# usuário, nunca inventado ou "lembrado" por uma IA.
+PALAVRAS_TETO_ORCAMENTO = (
+    "máximo", "maximo", "teto", "limite",
+    "não pode passar", "nao pode passar",
+    "não ultrapass", "nao ultrapass",
+)
+
+
+def detectar_teto_orcamento_percentual(mensagem: str) -> float | None:
+    """Procura um percentual de teto de orçamento na mensagem do usuário
+    (ex.: "a compra deve afetar NO MÁXIMO 45% do meu faturamento"). Só
+    retorna um valor quando há uma das palavras-gatilho de limite JUNTO com
+    um número seguido de "%" na mesma mensagem — evita confundir com
+    qualquer outra menção solta a percentual (ex.: "20% de desconto")."""
+    texto = (mensagem or "").lower()
+    if not any(palavra in texto for palavra in PALAVRAS_TETO_ORCAMENTO):
+        return None
+    match = re.search(r"(\d{1,3}(?:[.,]\d+)?)\s*%", texto)
+    if not match:
+        return None
+    valor = float(match.group(1).replace(",", "."))
+    return valor if 0 < valor <= 100 else None
+
+
+def aplicar_teto_orcamento(payload: dict, teto_percentual: float) -> dict:
+    """Ajusta o plano de compras (payload já calculado por analysis.py) para
+    caber num teto de % do faturamento projetado, informado pelo usuário.
+
+    Nunca reduz a quantidade de um SKU pela metade: os SKUs já vêm
+    ordenados por urgência (Crítico primeiro), e este corte é sempre por
+    SKU inteiro, do menos urgente para o mais urgente, até caber no teto —
+    financiar parcialmente a reposição de um item crítico não faz sentido
+    prático. Um SKU cortado fica com `quantidade_sugerida` zerada PARA ESTE
+    PLANO, mas a necessidade real nunca desaparece: fica guardada em
+    `quantidade_necessaria_original`/`custo_necessario_original`, e o
+    motivo (`dentro_do_orcamento: False`) fica explícito em cada SKU — para
+    os documentos e o painel sempre mostrarem a mesma coisa que a resposta
+    do chat descreve."""
+    payload = copy.deepcopy(payload)
+    financeiro = dict(payload.get("financeiro") or {})
+    faturamento_projetado = financeiro.get("faturamento_projetado_horizonte") or 0.0
+
+    if faturamento_projetado <= 0:
+        financeiro["teto_orcamento_percentual"] = teto_percentual
+        financeiro["teto_orcamento_aviso"] = (
+            "Não há faturamento projetado suficiente no período para aplicar esse "
+            "teto — o plano de compras segue sem ajuste."
+        )
+        payload["financeiro"] = financeiro
+        return payload
+
+    orcamento_maximo = faturamento_projetado * (teto_percentual / 100)
+    skus = payload.get("skus") or []
+
+    acumulado_mensalizado = 0.0
+    acumulado_bruto = 0.0
+    n_adiados = 0
+    valor_adiado = 0.0
+    orcamento_estourado = False  # uma vez estourado, tudo que vem depois (menos
+    # urgente, pela ordenação já existente) também fica de fora — nunca deixa um
+    # SKU de prioridade menor "furar a fila" só porque é mais barato que um mais
+    # urgente que não coube.
+
+    for sku in skus:
+        quantidade = sku.get("quantidade_sugerida") or 0
+        if quantidade <= 0:
+            sku["dentro_do_orcamento"] = True
+            continue
+
+        custo_bruto = sku.get("custo_estimado_compra") or 0.0
+        custo_mensalizado = sku.get("custo_mensalizado_compra")
+        if custo_mensalizado is None:
+            custo_mensalizado = custo_bruto
+
+        if not orcamento_estourado and acumulado_mensalizado + custo_mensalizado <= orcamento_maximo:
+            sku["dentro_do_orcamento"] = True
+            acumulado_mensalizado += custo_mensalizado
+            acumulado_bruto += custo_bruto
+        else:
+            orcamento_estourado = True
+            sku["dentro_do_orcamento"] = False
+            sku["quantidade_necessaria_original"] = quantidade
+            sku["custo_necessario_original"] = custo_bruto
+            sku["quantidade_sugerida"] = 0
+            sku["custo_estimado_compra"] = 0.0
+            sku["custo_mensalizado_compra"] = 0.0
+            n_adiados += 1
+            valor_adiado += custo_bruto
+
+    financeiro["teto_orcamento_percentual"] = teto_percentual
+    financeiro["orcamento_maximo_horizonte"] = orcamento_maximo
+    financeiro["n_skus_adiados_por_orcamento"] = n_adiados
+    financeiro["valor_adiado_por_orcamento"] = valor_adiado
+    financeiro["custo_total_compras_sugeridas_antes_do_teto"] = financeiro.get("custo_total_compras_sugeridas")
+    financeiro["custo_mensalizado_compras_sugeridas_antes_do_teto"] = financeiro.get(
+        "custo_mensalizado_compras_sugeridas"
+    )
+    financeiro["percentual_faturamento_comprometido_antes_do_teto"] = financeiro.get(
+        "percentual_faturamento_comprometido"
+    )
+
+    financeiro["custo_total_compras_sugeridas"] = acumulado_bruto
+    financeiro["custo_mensalizado_compras_sugeridas"] = acumulado_mensalizado
+    financeiro["saldo_projetado_apos_compras"] = faturamento_projetado - acumulado_mensalizado
+    percentual = (acumulado_mensalizado / faturamento_projetado * 100) if faturamento_projetado > 0 else None
+    financeiro["percentual_faturamento_comprometido"] = percentual
+    financeiro["classificacao_saude_compra"] = classificar_saude_compra(percentual)
+
+    payload["financeiro"] = financeiro
+    return payload
 
 
 def _montar_prompt(payload: dict) -> str:
@@ -618,6 +747,25 @@ def _secao_saude_financeira(financeiro: dict) -> list[str]:
             "durar vários meses em estoque, o impacto real no caixa mensal é saudável."
         )
 
+    teto = financeiro.get("teto_orcamento_percentual")
+    if teto is not None:
+        aviso = financeiro.get("teto_orcamento_aviso")
+        if aviso:
+            linhas.append(f"- **Teto de orçamento pedido ({teto:.0f}% do faturamento)**: {aviso}")
+        else:
+            percentual_antes = financeiro.get("percentual_faturamento_comprometido_antes_do_teto")
+            n_adiados = financeiro.get("n_skus_adiados_por_orcamento", 0)
+            valor_adiado = financeiro.get("valor_adiado_por_orcamento", 0.0)
+            linhas.append(
+                f"- **Plano ajustado ao teto de {teto:.0f}% do faturamento que você definiu.** Sem esse "
+                f"teto, o plano completo comprometeria "
+                f"{f'{percentual_antes:.1f}%' if percentual_antes is not None else 'mais'} do faturamento "
+                f"projetado. Pra caber no limite, **{n_adiados} SKU(s)** foram adiados desta rodada "
+                f"(ver seção \"Adiado por Orçamento\" abaixo) — valor adiado: "
+                f"**{_formatar_moeda(valor_adiado)}**. Nenhum SKU teve a quantidade reduzida pela "
+                "metade: ou a compra inteira entra no plano, ou fica pra próxima rodada."
+            )
+
     linhas.append("")
     return linhas
 
@@ -667,12 +815,42 @@ def _construir_doc_compras(payload: dict) -> str:
         linhas.append("Nenhuma compra necessária no momento.")
     linhas.append("")
 
+    adiados = [s for s in skus if s.get("dentro_do_orcamento") is False]
+    if adiados:
+        adiados.sort(key=lambda s: {"Crítico": 0, "Atenção": 1}.get(s["urgencia"], 2))
+        linhas.append("## Adiado por Orçamento")
+        linhas.append("")
+        linhas.append(
+            "_Esses SKUs precisam de reposição, mas ficaram de fora desta rodada pra caber no teto "
+            "de orçamento que você definiu. A necessidade é real — fica registrada aqui pra não ser "
+            "esquecida na próxima rodada de compras._"
+        )
+        linhas.append("")
+        linhas.append("| SKU | Produto | Urgência | Quantidade Necessária | Custo Necessário |")
+        linhas.append("|---|---|---|---|---|")
+        for s in adiados:
+            linhas.append(
+                "| {sku} | {produto} | {urgencia} | {qtd} | {custo} |".format(
+                    sku=s["sku"],
+                    produto=s["produto"],
+                    urgencia=s["urgencia"],
+                    qtd=s.get("quantidade_necessaria_original"),
+                    custo=_formatar_moeda(s.get("custo_necessario_original")),
+                )
+            )
+        linhas.append("")
+
     linhas.append("## Pontos Críticos")
     linhas.append("")
     if criticos:
         for s in criticos:
             data_ruptura = s.get("data_estimada_ruptura") or "indeterminada (estoque já zerado)"
             linhas.append(f"- **{s['sku']} — {s['produto']}**: ruptura estimada em {data_ruptura}. {_justificativa(s)}")
+            if s.get("dentro_do_orcamento") is False:
+                linhas.append(
+                    "  - **Atenção**: mesmo sendo crítico, esse SKU foi adiado por causa do teto de "
+                    "orçamento — avalie se vale abrir exceção."
+                )
             if s.get("tem_multiplos_fornecedores") and s.get("comparativo_fornecedores"):
                 partes = [
                     f"{f['fornecedor']} (custo {_formatar_moeda(f['custo_unitario'])}, lead time {f['lead_time_dias']}d)"
