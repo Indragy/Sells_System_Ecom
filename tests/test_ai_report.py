@@ -68,6 +68,18 @@ def test_parsear_decisao_sem_marcadores_trata_tudo_como_reply():
     assert resposta == texto
 
 
+@pytest.mark.parametrize("texto", ["", "   ", "\n\n"])
+def test_parsear_decisao_sem_marcadores_e_sem_texto_nunca_fica_vazio(texto):
+    # Bug real em produção: a IA ocasionalmente devolve zero texto (sem
+    # relação com a pergunta do usuário) e, sem os marcadores de sempre,
+    # isso virava uma bolha de chat completamente vazia no front-end — o
+    # usuário via "nada" em vez de qualquer explicação.
+    gerar, periodo, resposta = _parsear_decisao_chat(texto)
+    assert gerar is False
+    assert periodo is None
+    assert resposta.strip() != ""
+
+
 # ---------------------------------------------------------------------------
 # construir_resposta_historico (texto determinístico, nunca a IA)
 # ---------------------------------------------------------------------------

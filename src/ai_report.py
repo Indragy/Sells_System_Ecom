@@ -1074,6 +1074,16 @@ def _montar_conteudo_usuario(mensagem: str, payload: dict | None, arquivos_novos
     return "\n\n".join(partes)
 
 
+# Usado quando a chamada à IA teve sucesso (sem exceção, sem erro HTTP), mas
+# o modelo devolveu texto vazio ou em branco — raro, mas acontece. Sem isso,
+# o usuário via uma bolha de chat completamente vazia, sem nenhuma pista do
+# que houve, obrigando a perguntar "funcionou?" de novo.
+_RESPOSTA_VAZIA_FALLBACK = (
+    "Não consegui gerar uma resposta dessa vez. Pode reformular a pergunta "
+    "ou tentar de novo?"
+)
+
+
 def _parsear_decisao_chat(texto: str) -> tuple[bool, str | None, str]:
     """Extrai a decisão (gerar documentos, consultar histórico de qual
     período) e a resposta de chat da saída curta do modelo. O modelo nunca
@@ -1083,8 +1093,11 @@ def _parsear_decisao_chat(texto: str) -> tuple[bool, str | None, str]:
     if len(partes) <= 1:
         # O modelo não seguiu o formato de marcadores: trata tudo como
         # resposta de chat e, por segurança, não gera documentos nem consulta
-        # histórico algum.
-        return False, None, texto.strip()
+        # histórico algum. Se o modelo não gerou texto nenhum (acontece
+        # ocasionalmente, sem relação com o conteúdo da pergunta), isso NÃO
+        # pode virar uma bolha de chat vazia sem nenhuma explicação — mesma
+        # rede de segurança usada abaixo quando os marcadores são encontrados.
+        return False, None, texto.strip() or _RESPOSTA_VAZIA_FALLBACK
 
     gerar = False
     periodo: str | None = None
@@ -1106,7 +1119,7 @@ def _parsear_decisao_chat(texto: str) -> tuple[bool, str | None, str]:
         i += 2
 
     if not resposta:
-        resposta = "Ok."
+        resposta = _RESPOSTA_VAZIA_FALLBACK
     return gerar, periodo, resposta
 
 
