@@ -299,8 +299,12 @@ async def chat(
             upsert_pedidos(vendas_completa, custos_por_sku=custos_por_sku)
         except HistoricoIndisponivel:
             pass
-        except Exception:
-            pass
+        except Exception as exc:
+            # Best-effort de verdade: nunca quebra o chat. Mas um "pass" cego
+            # aqui é o que deixou o histórico vazio por dias sem ninguém notar
+            # (ver commit da correção do bug de NaN) — ao menos loga pro
+            # Vercel capturar, em vez de engolir o erro por completo.
+            print(f"[historico] upsert_pedidos falhou: {exc}")
 
     try:
         reply, documentos, periodo_solicitado = gerar_resposta_chat(message, payload, arquivos_novos, historico)
@@ -347,8 +351,8 @@ async def chat(
         )
     except HistoricoIndisponivel:
         pass
-    except Exception:
-        pass
+    except Exception as exc:
+        print(f"[chat_logs] registrar_interacao falhou: {exc}")
 
     return JSONResponse(
         {
