@@ -347,6 +347,17 @@ def _gerar_id_pedido_sintetico(linha: pd.Series) -> str:
     return "sint_" + hashlib.sha256(chave.encode("utf-8")).hexdigest()[:24]
 
 
+def _valor_ou_none(valor):
+    """`NaN` (célula vazia em coluna opcional, ex.: produto/categoria/status
+    sem preenchimento em algumas linhas) não é JSON válido — o cliente do
+    Supabase falha ao enviar o lote inteiro pro Postgrest se um valor assim
+    for incluído, e esse erro ficava engolido pelo `except Exception: pass`
+    em api/index.py, derrubando o upsert inteiro em silêncio sem avisar
+    ninguém. Converte explicitamente para None (JSON válido) antes de montar
+    o registro."""
+    return None if pd.isna(valor) else valor
+
+
 def preparar_pedidos_para_upsert(
     pedidos_completos: pd.DataFrame, custos_por_sku: dict[str, float] | None = None
 ) -> list[dict]:
@@ -378,12 +389,12 @@ def preparar_pedidos_para_upsert(
                 "data_venda": linha["data"].date().isoformat(),
                 "canal": linha["canal"],
                 "sku": linha["sku"],
-                "produto": linha.get("produto") if "produto" in df.columns else None,
-                "categoria": linha.get("categoria") if "categoria" in df.columns else None,
+                "produto": _valor_ou_none(linha.get("produto")) if "produto" in df.columns else None,
+                "categoria": _valor_ou_none(linha.get("categoria")) if "categoria" in df.columns else None,
                 "quantidade": float(linha["quantidade"]),
                 "preco_unitario": float(linha["preco_unitario"]),
                 "preco_total": float(linha["quantidade"]) * float(linha["preco_unitario"]),
-                "status_pedido": linha.get("status_pedido") if "status_pedido" in df.columns else None,
+                "status_pedido": _valor_ou_none(linha.get("status_pedido")) if "status_pedido" in df.columns else None,
                 "status_normalizado": linha["status_normalizado"],
                 "custo_unitario_estimado": float(custo_unitario) if custo_unitario is not None else None,
                 "custo_total_estimado": (

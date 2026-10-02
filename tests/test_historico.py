@@ -254,6 +254,28 @@ def test_preparar_pedidos_sem_custos_por_sku_fica_tudo_none():
     assert registros[0]["custo_total_estimado"] is None
 
 
+def test_preparar_pedidos_celula_vazia_em_coluna_opcional_vira_none_nao_nan():
+    # produto/categoria/status_pedido não são colunas obrigatórias de vendas.csv
+    # (ver VENDAS_COLUNAS em ingest.py) — uma célula em branco nelas vira NaN no
+    # pandas. NaN não é JSON válido; sem essa conversão, o upsert inteiro falhava
+    # em silêncio ao tentar enviar pro Supabase (ver _valor_ou_none).
+    df = pd.DataFrame(
+        [
+            {
+                "data": pd.Timestamp("2026-09-01"), "sku": "SKU_A", "canal": "Mercado Livre",
+                "quantidade": 1, "preco_unitario": 10.0, "status_normalizado": "entregue",
+                "produto": float("nan"), "categoria": float("nan"), "status_pedido": float("nan"),
+            }
+        ]
+    )
+    registros = preparar_pedidos_para_upsert(df)
+    assert registros[0]["produto"] is None
+    assert registros[0]["categoria"] is None
+    assert registros[0]["status_pedido"] is None
+    for valor in registros[0].values():
+        assert not (isinstance(valor, float) and valor != valor)  # nenhum NaN sobra no registro
+
+
 # ---------------------------------------------------------------------------
 # Despesas / lucro bruto estimados (custo do fornecedor × quantidade vendida)
 # ---------------------------------------------------------------------------
