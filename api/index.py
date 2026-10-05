@@ -43,6 +43,7 @@ PUBLIC_DIR = ROOT_DIR / "public"
 sys.path.insert(0, str(ROOT_DIR / "src"))
 
 from ai_report import (  # noqa: E402
+    _formatar_percentual,
     aplicar_teto_orcamento,
     construir_resposta_historico,
     detectar_teto_orcamento_percentual,
@@ -315,8 +316,22 @@ async def chat(
     # compras e o painel de análise mostrem sempre o mesmo plano já ajustado
     # — nunca a IA comentando um teto que o documento gerado ignora.
     teto_percentual = detectar_teto_orcamento_percentual(message)
+    teto_herdado = False
+    if teto_percentual is None and arquivos_novos and isinstance(contexto_anterior, dict):
+        # Planilhas novas recalculam o payload do zero (ver montar_payload acima),
+        # o que perderia um teto definido numa mensagem anterior da mesma conversa
+        # se o usuário não o repetir agora — o usuário já reclamou exatamente desse
+        # tipo de inconsistência (plano que ignora uma instrução já dada). Mantém o
+        # último teto conhecido e avisa explicitamente, em vez de descartar em silêncio.
+        teto_percentual = (contexto_anterior.get("financeiro") or {}).get("teto_orcamento_percentual")
+        teto_herdado = teto_percentual is not None
     if teto_percentual is not None and payload is not None:
         payload = aplicar_teto_orcamento(payload, teto_percentual)
+        if teto_herdado:
+            avisos_ingestao.append(
+                f"mantive o teto de orçamento de {_formatar_percentual(teto_percentual)}% definido antes "
+                "nesta conversa, já que esta mensagem não mencionou um novo valor"
+            )
 
     try:
         reply, documentos, periodo_solicitado = gerar_resposta_chat(message, payload, arquivos_novos, historico)
