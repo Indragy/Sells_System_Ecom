@@ -294,23 +294,29 @@ def montar_payload(resultado: ResultadoAnalise, hoje: pd.Timestamp) -> dict:
 # mensagem. Mesmo espírito de _detectar_periodo_mock: texto simples, sem
 # chamar modelo nenhum — o número só é aceito se vier escrito pelo próprio
 # usuário, nunca inventado ou "lembrado" por uma IA.
-PALAVRAS_TETO_ORCAMENTO = (
-    "máximo", "maximo", "teto", "limite",
-    "não pode passar", "nao pode passar",
-    "não ultrapass", "nao ultrapass",
+#
+# A palavra-gatilho precisa estar BEM PERTO do percentual (poucos caracteres
+# de distância, sem outro "%" ou dígito no meio) — não basta aparecer em
+# qualquer lugar da mensagem. Sem isso, uma frase como "Qual o limite de
+# peso que o fornecedor aceita? Hoje vendi com 20% de desconto" dispararia
+# um corte de orçamento de 20% que o usuário nunca pediu, só porque "limite"
+# e "20%" estavam na mesma mensagem, sem relação nenhuma entre si.
+_PADRAO_TETO_ORCAMENTO = re.compile(
+    r"(?:no\s+m[áa]ximo|m[áa]ximo\s+de|at[ée]|teto\s+de|limite\s+de"
+    r"|n[ãa]o\s+pode\s+passar\s+de|n[ãa]o\s+ultrapass\w*)"
+    r"[^%\d]{0,20}(\d{1,3}(?:[.,]\d+)?)\s*%",
+    re.IGNORECASE,
 )
 
 
 def detectar_teto_orcamento_percentual(mensagem: str) -> float | None:
     """Procura um percentual de teto de orçamento na mensagem do usuário
     (ex.: "a compra deve afetar NO MÁXIMO 45% do meu faturamento"). Só
-    retorna um valor quando há uma das palavras-gatilho de limite JUNTO com
-    um número seguido de "%" na mesma mensagem — evita confundir com
-    qualquer outra menção solta a percentual (ex.: "20% de desconto")."""
-    texto = (mensagem or "").lower()
-    if not any(palavra in texto for palavra in PALAVRAS_TETO_ORCAMENTO):
-        return None
-    match = re.search(r"(\d{1,3}(?:[.,]\d+)?)\s*%", texto)
+    retorna um valor quando a palavra-gatilho de limite vem bem próxima de
+    um número seguido de "%" — evita confundir com qualquer outra menção
+    solta a percentual em outra parte da mensagem (ex.: "qual o limite de
+    peso... vendi com 20% de desconto")."""
+    match = _PADRAO_TETO_ORCAMENTO.search(mensagem or "")
     if not match:
         return None
     valor = float(match.group(1).replace(",", "."))
@@ -347,6 +353,32 @@ def aplicar_teto_orcamento(payload: dict, teto_percentual: float) -> dict:
     orcamento_maximo = faturamento_projetado * (teto_percentual / 100)
     skus = payload.get("skus") or []
 
+    # Idempotência: se um teto já foi aplicado antes nesta mesma conversa (o
+    # usuário pede um teto diferente sem reenviar as planilhas — o payload
+    # chega de volta já ajustado via analysis_context), restaura a
+    # necessidade real de cada SKU antes de aplicar o novo teto. Sem isso,
+    # um SKU adiado na primeira rodada fica com quantidade_sugerida=0 pra
+    # sempre, e a segunda chamada o trata como "sem necessidade de compra"
+    # em vez de reavaliá-lo contra o novo limite.
+    for sku in skus:
+        if sku.get("dentro_do_orcamento") is False:
+            if "quantidade_necessaria_original" in sku:
+                sku["quantidade_sugerida"] = sku["quantidade_necessaria_original"]
+            if "custo_necessario_original" in sku:
+                sku["custo_estimado_compra"] = sku["custo_necessario_original"]
+            if "custo_mensalizado_necessario_original" in sku:
+                sku["custo_mensalizado_compra"] = sku["custo_mensalizado_necessario_original"]
+
+    # Totais "antes do teto" recalculados a partir da necessidade já
+    # restaurada acima — nunca confiando em financeiro.custo_*_sugeridas,
+    # que pode já estar pós-corte de uma aplicação anterior.
+    custo_total_sem_teto = 0.0
+    custo_mensalizado_sem_teto = 0.0
+    for sku in skus:
+        if (sku.get("quantidade_sugerida") or 0) > 0:
+            custo_total_sem_teto += sku.get("custo_estimado_compra") or 0.0
+            custo_mensalizado_sem_teto += sku.get("custo_mensalizado_compra") or sku.get("custo_estimado_compra") or 0.0
+
     acumulado_mensalizado = 0.0
     acumulado_bruto = 0.0
     n_adiados = 0
@@ -376,6 +408,7 @@ def aplicar_teto_orcamento(payload: dict, teto_percentual: float) -> dict:
             sku["dentro_do_orcamento"] = False
             sku["quantidade_necessaria_original"] = quantidade
             sku["custo_necessario_original"] = custo_bruto
+            sku["custo_mensalizado_necessario_original"] = custo_mensalizado
             sku["quantidade_sugerida"] = 0
             sku["custo_estimado_compra"] = 0.0
             sku["custo_mensalizado_compra"] = 0.0
@@ -386,12 +419,10 @@ def aplicar_teto_orcamento(payload: dict, teto_percentual: float) -> dict:
     financeiro["orcamento_maximo_horizonte"] = orcamento_maximo
     financeiro["n_skus_adiados_por_orcamento"] = n_adiados
     financeiro["valor_adiado_por_orcamento"] = valor_adiado
-    financeiro["custo_total_compras_sugeridas_antes_do_teto"] = financeiro.get("custo_total_compras_sugeridas")
-    financeiro["custo_mensalizado_compras_sugeridas_antes_do_teto"] = financeiro.get(
-        "custo_mensalizado_compras_sugeridas"
-    )
-    financeiro["percentual_faturamento_comprometido_antes_do_teto"] = financeiro.get(
-        "percentual_faturamento_comprometido"
+    financeiro["custo_total_compras_sugeridas_antes_do_teto"] = custo_total_sem_teto
+    financeiro["custo_mensalizado_compras_sugeridas_antes_do_teto"] = custo_mensalizado_sem_teto
+    financeiro["percentual_faturamento_comprometido_antes_do_teto"] = (
+        (custo_mensalizado_sem_teto / faturamento_projetado * 100) if faturamento_projetado > 0 else None
     )
 
     financeiro["custo_total_compras_sugeridas"] = acumulado_bruto
@@ -474,6 +505,16 @@ def _formatar_moeda(valor: float | None) -> str:
     if valor is None:
         return "N/D"
     return f"R$ {valor:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+
+
+def _formatar_percentual(valor: float) -> str:
+    """Mesmo arredondamento usado pelo painel (public/index.html, função
+    number(): até 2 casas decimais, sem zeros à direita) — formatar o teto
+    de orçamento com `.0f` aqui e com 2 casas lá fazia os dois lados
+    mostrarem números diferentes para o mesmo valor (ex.: 20,5% pedido
+    virava "20%" no documento e "20,5%" no painel)."""
+    texto = f"{valor:.2f}".rstrip("0").rstrip(".")
+    return texto.replace(".", ",")
 
 
 def _justificativa(sku: dict) -> str:
@@ -751,13 +792,13 @@ def _secao_saude_financeira(financeiro: dict) -> list[str]:
     if teto is not None:
         aviso = financeiro.get("teto_orcamento_aviso")
         if aviso:
-            linhas.append(f"- **Teto de orçamento pedido ({teto:.0f}% do faturamento)**: {aviso}")
+            linhas.append(f"- **Teto de orçamento pedido ({_formatar_percentual(teto)}% do faturamento)**: {aviso}")
         else:
             percentual_antes = financeiro.get("percentual_faturamento_comprometido_antes_do_teto")
             n_adiados = financeiro.get("n_skus_adiados_por_orcamento", 0)
             valor_adiado = financeiro.get("valor_adiado_por_orcamento", 0.0)
             linhas.append(
-                f"- **Plano ajustado ao teto de {teto:.0f}% do faturamento que você definiu.** Sem esse "
+                f"- **Plano ajustado ao teto de {_formatar_percentual(teto)}% do faturamento que você definiu.** Sem esse "
                 f"teto, o plano completo comprometeria "
                 f"{f'{percentual_antes:.1f}%' if percentual_antes is not None else 'mais'} do faturamento "
                 f"projetado. Pra caber no limite, **{n_adiados} SKU(s)** foram adiados desta rodada "

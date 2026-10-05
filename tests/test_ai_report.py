@@ -15,8 +15,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from ai_report import (  # noqa: E402
     _detectar_periodo_mock,
+    _formatar_percentual,
     _parsear_decisao_chat,
     _resposta_mock,
+    _secao_saude_financeira,
     aplicar_teto_orcamento,
     construir_resposta_historico,
     detectar_teto_orcamento_percentual,
@@ -191,6 +193,53 @@ def test_detectar_teto_orcamento_sem_percentual_retorna_none():
     assert detectar_teto_orcamento_percentual("quero um teto pro meu orçamento") is None
 
 
+def test_detectar_teto_orcamento_palavra_gatilho_longe_do_percentual_retorna_none():
+    # Bug real: "limite" aparece na mensagem, e "20%" também — mas sem
+    # relação nenhuma entre si (limite de peso vs. desconto). Isso não pode
+    # disparar um corte de orçamento de 20% que o usuário nunca pediu.
+    mensagem = (
+        "Qual o limite de peso que o fornecedor aceita? "
+        "Hoje vendi com 20% de desconto à vista."
+    )
+    assert detectar_teto_orcamento_percentual(mensagem) is None
+
+
+def test_detectar_teto_orcamento_percentual_com_casas_decimais_preservado():
+    valor = detectar_teto_orcamento_percentual("não pode passar de 20,5% do faturamento")
+    assert valor == pytest.approx(20.5)
+
+
+@pytest.mark.parametrize(
+    "valor,esperado",
+    [(45.0, "45"), (20.5, "20,5"), (100.0, "100"), (33.333, "33,33")],
+)
+def test_formatar_percentual_mesmo_arredondamento_do_painel(valor, esperado):
+    # O painel (public/index.html, função number()) usa Intl.NumberFormat
+    # pt-BR com até 2 casas decimais, sem zero à direita — o documento
+    # precisa formatar o teto de orçamento exatamente do mesmo jeito, senão
+    # os dois lugares mostram números diferentes pro mesmo valor pedido.
+    assert _formatar_percentual(valor) == esperado
+
+
+def test_secao_saude_financeira_mostra_teto_com_casas_decimais_consistentes():
+    financeiro = {
+        "classificacao_saude_compra": "saudavel",
+        "percentual_faturamento_comprometido": 11.0,
+        "faturamento_total_periodo": 1300.0,
+        "faturamento_projetado_horizonte": 2600.0,
+        "custo_total_compras_sugeridas": 900.0,
+        "custo_mensalizado_compras_sugeridas": 286.71,
+        "saldo_projetado_apos_compras": 2313.29,
+        "teto_orcamento_percentual": 20.5,
+        "percentual_faturamento_comprometido_antes_do_teto": 47.8,
+        "n_skus_adiados_por_orcamento": 1,
+        "valor_adiado_por_orcamento": 3000.0,
+    }
+    texto = "\n".join(_secao_saude_financeira(financeiro))
+    assert "20,5%" in texto
+    assert "20%" not in texto.replace("20,5%", "")
+
+
 def _payload_financeiro(faturamento_projetado, custo_mensalizado, custo_bruto=None):
     return {
         "financeiro": {
@@ -274,3 +323,41 @@ def test_aplicar_teto_orcamento_sem_faturamento_projetado_avisa_e_nao_altera_pla
 
     assert "teto_orcamento_aviso" in ajustado["financeiro"]
     assert ajustado["skus"] == payload["skus"]  # nada foi tocado
+
+
+def test_aplicar_teto_orcamento_e_idempotente_ao_reaplicar_com_teto_maior():
+    # Bug real: pedir um teto, depois pedir um teto MAIOR na mesma conversa
+    # (sem reenviar planilhas — o payload volta já ajustado da rodada
+    # anterior) tinha que devolver os SKUs adiados pro plano, não deixá-los
+    # travados em quantidade zero para sempre.
+    payload = _payload_financeiro(faturamento_projetado=10000.0, custo_mensalizado=9000.0)
+    primeira_rodada = aplicar_teto_orcamento(payload, teto_percentual=50.0)
+    atencao_primeira = next(s for s in primeira_rodada["skus"] if s["sku"] == "SKU_ATENCAO")
+    assert atencao_primeira["dentro_do_orcamento"] is False
+    assert atencao_primeira["quantidade_sugerida"] == 0
+
+    segunda_rodada = aplicar_teto_orcamento(primeira_rodada, teto_percentual=90.0)
+    criticos = next(s for s in segunda_rodada["skus"] if s["sku"] == "SKU_CRITICO")
+    atencao = next(s for s in segunda_rodada["skus"] if s["sku"] == "SKU_ATENCAO")
+
+    assert criticos["dentro_do_orcamento"] is True
+    assert criticos["quantidade_sugerida"] == 10
+    # SKU_ATENCAO precisa voltar ao plano com o teto maior — não pode ficar
+    # "preso" em quantidade zero só porque uma rodada anterior o cortou.
+    assert atencao["dentro_do_orcamento"] is True
+    assert atencao["quantidade_sugerida"] == 5
+    assert segunda_rodada["financeiro"]["n_skus_adiados_por_orcamento"] == 0
+    # Os totais "antes do teto" precisam refletir a necessidade REAL (9.000),
+    # não o que sobrou da rodada anterior (6.000, só o SKU_CRITICO).
+    assert segunda_rodada["financeiro"]["custo_mensalizado_compras_sugeridas_antes_do_teto"] == pytest.approx(9000.0)
+
+
+def test_aplicar_teto_orcamento_reaplicar_com_teto_menor_continua_cortando():
+    payload = _payload_financeiro(faturamento_projetado=10000.0, custo_mensalizado=9000.0)
+    primeira_rodada = aplicar_teto_orcamento(payload, teto_percentual=90.0)
+    segunda_rodada = aplicar_teto_orcamento(primeira_rodada, teto_percentual=50.0)
+
+    atencao = next(s for s in segunda_rodada["skus"] if s["sku"] == "SKU_ATENCAO")
+    assert atencao["dentro_do_orcamento"] is False
+    assert atencao["quantidade_necessaria_original"] == 5
+    assert atencao["custo_necessario_original"] == pytest.approx(3000.0)
