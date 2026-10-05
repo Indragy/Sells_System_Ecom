@@ -207,6 +207,28 @@ def test_preparar_pedidos_usa_id_pedido_da_planilha_quando_presente():
     assert registros[0]["preco_total"] == pytest.approx(20.0)
 
 
+def test_preparar_pedidos_id_numerico_nao_fica_dependente_do_dtype_da_coluna():
+    # Bug real: o pandas lê id_pedido como float64 (não int64) assim que
+    # QUALQUER linha da coluna está vazia — o mesmo pedido real (id 123)
+    # virava "123" num upload e "123.0" no próximo, quebrando a dedup.
+    linha_base = {
+        "data": pd.Timestamp("2026-09-01"), "sku": "SKU_A", "canal": "Mercado Livre",
+        "quantidade": 2, "preco_unitario": 10.0, "status_normalizado": "entregue",
+    }
+    # Coluna toda numérica, sem nenhuma linha vazia -> pandas mantém int64.
+    df_sem_vazio = pd.DataFrame([{"id_pedido": 123, **linha_base}])
+    # Mesma linha, mas a coluna também tem uma linha com id vazio em outro
+    # pedido -> pandas promove a coluna inteira para float64 (123 -> 123.0).
+    df_com_vazio = pd.DataFrame(
+        [{"id_pedido": 123, **linha_base}, {"id_pedido": None, **linha_base}]
+    )
+    assert df_com_vazio["id_pedido"].dtype == "float64"  # confirma a premissa do bug
+
+    id_sem_vazio = preparar_pedidos_para_upsert(df_sem_vazio)[0]["id_pedido"]
+    id_com_vazio = preparar_pedidos_para_upsert(df_com_vazio)[0]["id_pedido"]
+    assert id_sem_vazio == id_com_vazio == "123"
+
+
 def test_preparar_pedidos_gera_id_sintetico_estavel_quando_ausente():
     linha = {
         "data": pd.Timestamp("2026-09-01"),

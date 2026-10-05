@@ -347,6 +347,19 @@ def _gerar_id_pedido_sintetico(linha: pd.Series) -> str:
     return "sint_" + hashlib.sha256(chave.encode("utf-8")).hexdigest()[:24]
 
 
+def _formatar_id_pedido(valor) -> str:
+    """O pandas lê `id_pedido` como float64 (não int64) assim que QUALQUER
+    linha da coluna estiver vazia — mesmo que o resto seja todo numérico
+    inteiro — porque NaN exige ponto flutuante. Sem isso, o mesmo pedido
+    real (ex.: id 123) vira "123" num upload e "123.0" no próximo, só
+    porque outra linha ficou em branco dessa vez — quebrando a deduplicação
+    por id_pedido (o objetivo inteiro desse campo) e inflando o histórico
+    com pedidos duplicados."""
+    if isinstance(valor, float) and valor.is_integer():
+        return str(int(valor))
+    return str(valor).strip()
+
+
 def _valor_ou_none(valor):
     """`NaN` (célula vazia em coluna opcional, ex.: produto/categoria/status
     sem preenchimento em algumas linhas) não é JSON válido — o cliente do
@@ -373,6 +386,14 @@ def preparar_pedidos_para_upsert(
     df = pedidos_completos.copy()
     if "id_pedido" not in df.columns:
         df["id_pedido"] = pd.NA
+    else:
+        # Se a coluna tiver QUALQUER linha vazia, o pandas lê id_pedido como
+        # float64 (mesmo quando o resto são números inteiros). Tentar
+        # atribuir um id sintético (texto) numa coluna float64 quebra com
+        # TypeError — e isso derrubava o upsert inteiro em silêncio (mesma
+        # classe de bug do NaN em produto/categoria). `object` aceita os dois
+        # tipos sem conflito.
+        df["id_pedido"] = df["id_pedido"].astype(object)
 
     sem_id = df["id_pedido"].isna() | (df["id_pedido"].astype(str).str.strip() == "")
     if sem_id.any():
@@ -385,7 +406,7 @@ def preparar_pedidos_para_upsert(
         custo_unitario = custos_por_sku.get(linha["sku"])
         registros.append(
             {
-                "id_pedido": str(linha["id_pedido"]),
+                "id_pedido": _formatar_id_pedido(linha["id_pedido"]),
                 "data_venda": linha["data"].date().isoformat(),
                 "canal": linha["canal"],
                 "sku": linha["sku"],
