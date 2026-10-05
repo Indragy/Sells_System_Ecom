@@ -154,6 +154,21 @@ def test_vendas_sem_coluna_de_status_continua_somando_tudo_como_antes():
     assert len(dados.vendas) == 2  # as 2 linhas de VENDAS_MUNDO_REAL, nenhuma excluída
 
 
+def test_sku_so_em_vendas_sem_linha_no_estoque_gera_aviso():
+    # Bug real: analysis.analisar_skus percorre o estoque, não as vendas —
+    # um SKU que só existe em vendas.csv ficava de fora de TODA a análise
+    # (cobertura, sugestão de compra) sem nenhum erro nem aviso, quebrando o
+    # princípio deste módulo de sempre reportar o que foi descartado.
+    vendas_com_sku_fantasma = """id_pedido,data_venda,canal,sku,produto,categoria,quantidade,preco_unitario,preco_total,status_pedido
+1,15/08/2026,Mercado Livre,SKU001,Fone Bluetooth,Eletronicos,3,89.90,269.70,Entregue
+2,16/08/2026,Shopee,SKU999,Produto Descontinuado,Eletronicos,1,10.00,10.00,Entregue
+"""
+    dados = carregar_dados(
+        _bytes(vendas_com_sku_fantasma), _bytes(ESTOQUE_MUNDO_REAL), _bytes(FORNECEDORES_MUNDO_REAL)
+    )
+    assert any("SKU999" in aviso and "estoque.csv" in aviso for aviso in dados.avisos)
+
+
 def test_coluna_realmente_ausente_sem_sinonimo_ainda_e_erro():
     # "canal" não tem como ser inferido se a planilha simplesmente não o traz
     # de nenhuma forma reconhecida — isso continua sendo um erro de schema,

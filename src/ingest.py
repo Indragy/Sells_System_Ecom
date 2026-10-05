@@ -570,4 +570,23 @@ def carregar_dados(
             f"Existem SKUs no estoque sem nenhum fornecedor cadastrado: {sorted(sem_fornecedor)}"
         )
 
+    # analysis.analisar_skus percorre o estoque (não as vendas) para decidir
+    # quais SKUs entram na análise — um SKU que só existe em vendas.csv (sem
+    # linha em estoque.csv) nunca aparece em lugar nenhum do resultado, sem
+    # nenhum erro nem aviso. Isso contraria o princípio deste módulo de
+    # sempre reportar o que está sendo descartado/assumido — por isso
+    # qualquer SKU assim vira aviso aqui, mesmo não sendo um erro de schema
+    # (pode ser um produto descontinuado, cuja venda histórica ainda importa
+    # saber, mesmo sem reposição possível).
+    skus_vendas = set(vendas["sku"])
+    vendas_sem_estoque = skus_vendas - skus_estoque
+    if vendas_sem_estoque:
+        avisos.append(
+            "vendas.csv: SKU(s) "
+            f"{sorted(vendas_sem_estoque)} não aparecem em estoque.csv — essas vendas existem no "
+            "histórico, mas ficam de fora da análise de reposição (cobertura, ponto de pedido, "
+            "sugestão de compra), porque não há como calcular estoque/ponto de pedido para um SKU "
+            "sem linha em estoque.csv."
+        )
+
     return DadosCarregados(vendas=vendas, estoque=estoque, fornecedores=fornecedores, avisos=avisos)
