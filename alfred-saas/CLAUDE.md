@@ -68,9 +68,9 @@ dados ou deploy.
 
 | Fase | Entrega | Status |
 |---|---|---|
-| 0. Fundação | Estrutura do repo, config, docs, perguntas da seção 10 | **Em andamento** |
-| 1. Dados | Modelos canônicos, banco multi-tenant + migrations, SpreadsheetAdapter, gerador de dados fictícios, mapeamento de SKU + kits | Pendente |
-| 2. Motor | Motor de cálculo completo + testes, CLI `alfred plano --tenant vyrox` | Pendente |
+| 0. Fundação | Estrutura do repo, config, docs, perguntas da seção 10 | Concluída |
+| 1. Dados | Modelos canônicos, banco multi-tenant + migrations, SpreadsheetAdapter, gerador de dados fictícios, mapeamento de SKU + kits | Pendente — bloqueia o `alfred plano --tenant` de ponta a ponta |
+| 2. Motor | Motor de cálculo completo + testes, CLI `alfred plano --tenant vyrox` | **Parcialmente adiantada**: fórmulas de reposição (ES/PP/qtd./EOQ), despesas fixas, cotações, pedido de compra e a calculadora "e se?" (CLI + API) já implementados, pedidos pelo Sr Silva'z antes da Fase 1 existir — ver análise da planilha. Falta ainda: demanda consolidada a partir de dados reais (depende da Fase 1), curva ABC, alertas, `PurchasePlan` e o comando `alfred plano`. |
 | 3. IA | Relatório (template + IA + validação), system prompt, chat "e se?", feedback, tokens | Pendente |
 | 4. RAG | Fontes por tenant, pgvector, busca híbrida, avaliação | Pendente |
 | 5. Métricas | Baseline, métricas, relatório mensal de comparação | Pendente |
@@ -137,10 +137,33 @@ Revisitar o limiar de 30 dias com dado real na Fase 2.
   Shopee? Se sim, a Fase 1 usa o formato real dessas exportações como
   base dos modelos canônicos, em vez do esquema provisório do prompt
   (vendas/estoque/fornecedores/mapeamento_sku/kits).
-- **EOQ (Lote Econômico de Compra)**: entra como melhoria do motor
-  (a planilha já traz os dois insumos — custo de pedido e custo de
-  armazenagem) ou fica fora do escopo por enquanto? Não decidido.
+- **Estoque de segurança — variância do lead time**: a aba Guia (seção 5)
+  lista um 4º método, "estatístico completo"
+  (ES = Z × √(lead time × σ²demanda + VMD² × σ²lead time)), que também
+  considera a variação do lead time do fornecedor, não só da demanda —
+  relevante para fornecedor importado (lead time instável). Não
+  implementado. Documentado em `alfred/rag/conhecimento/formulas_e_metodos.md`.
+- **Fornecedor canônico ainda não modelado** (Fase 1): a aba
+  Fornecedores tem `lead_time_maximo` (hoje só um parâmetro solto na
+  calculadora, não ligado a um cadastro) e avaliação de entrega/qualidade
+  (nota 0-10 = 60% pontualidade + 40% qualidade, atualizada a cada
+  recebimento — ver `boas_praticas.md`). Entra quando a Fase 1
+  (modelos canônicos + banco) começar.
 - **Precificação / Custos Operacionais / Simulador**: a planilha resolve
-  esses 3 problemas (fora do escopo atual de reposição de estoque).
-  Candidatos a uma fase futura (10+), não encaixados nas Fases 1-5 já
-  desenhadas.
+  esses 3 problemas (fora do escopo atual de reposição de estoque). A
+  fórmula de precificação reversa já está documentada por completo em
+  `alfred/rag/conhecimento/precificacao_reversa.md` — falta só decidir
+  quando essa fase entra.
+
+## Dados, motor e RAG extraídos da planilha — resumo final
+
+Ver `alfred/rag/ANALISE_PLANILHA.md` para a classificação completa das
+12 abas. Resumo: EOQ, despesas fixas, cotação por custo pousado e
+pedido de compra **já foram implementados** nesta rodada (motor +
+testes + CLI + API, ver commits "feat(alfred-saas)" de 2026-10-06); a
+calculadora "e se?" junta tudo isso e já está exposta tanto na CLI
+(`alfred calculadora`) quanto na API (`POST /calculadora`). O único
+conteúdo que virou RAG de verdade foi a aba Guia (glossário, fórmulas
+explicadas, boas práticas, precificação reversa) — o resto da planilha
+era dado estruturado (já extraído antes) ou lógica de motor (agora
+implementada), nunca prosa para um modelo "lembrar".
