@@ -1,0 +1,12 @@
+.git
+.venv
+venv
+.env
+**/__pycache__
+.pytest_cache
+.mypy_cache
+.ruff_cache
+alfred-mcp
+node_modules
+output
+*.db
