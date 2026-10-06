@@ -1,0 +1,20 @@
+{
+  "_fonte": "Planilha_Compras_Profissional.xlsx, aba \"Parâmetros\" — valores de EXEMPLO de um tenant, não defaults universais do produto.",
+  "_aviso": "Use como ponto de partida para o schema de configuração por tenant (Fase 1), nunca como valor fixo no código.",
+  "planejamento": {
+    "ano_vendas_analisadas": 2025,
+    "peso_trimestre_mais_recente": 0.5,
+    "ciclo_compra_dias": 30,
+    "cobertura_excesso_dias": 120,
+    "curva_abc": {
+      "limite_a_percentual_acumulado": 0.8,
+      "limite_b_percentual_acumulado": 0.95
+    },
+    "dias_por_trimestre": {"T1": 90, "T2": 91, "T3": 92, "T4": 92, "ano": 365}
+  },
+  "compra": {
+    "custo_fazer_pedido_reais": 80,
+    "custo_anual_armazenagem_percentual": 0.25,
+    "orcamento_compras_mes_reais": 25000
+  }
+}

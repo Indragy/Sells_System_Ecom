@@ -99,10 +99,33 @@ dados ou deploy.
   esqueleto instala e roda; nenhuma lógica de negócio das fases
   seguintes foi antecipada.
 
-## Pendências (perguntas em aberto — seção 10 do prompt original)
+## Dados de referência extraídos da Planilha_Compras_Profissional.xlsx
 
-- **Exportações reais**: o Sr Silva'z tem exemplos reais de exportação
-  do Upseller, do Mercado Livre e da Shopee? Se sim, a Fase 1 usa o
-  formato real dessas exportações como base dos modelos canônicos, em
-  vez do esquema provisório do prompt (vendas/estoque/fornecedores/
-  mapeamento_sku/kits).
+Entre a Fase 0 e a Fase 1, o Sr Silva'z enviou uma planilha profissional
+de compras (12 abas) para avaliação. Decisão: extrair só o dado de
+negócio real (taxas de marketplace, parâmetros de planejamento) para
+`alfred/reference_data/`, nunca a planilha em si nem as fórmulas de Excel
+que já duplicam o que o motor vai calcular — ver
+`alfred/reference_data/README.md` para a comparação completa de fórmulas
+e as divergências encontradas.
+
+## Pendências (perguntas em aberto)
+
+- **Exportações reais** (seção 10 do prompt original): o Sr Silva'z tem
+  exemplos reais de exportação do Upseller, do Mercado Livre e da
+  Shopee? Se sim, a Fase 1 usa o formato real dessas exportações como
+  base dos modelos canônicos, em vez do esquema provisório do prompt
+  (vendas/estoque/fornecedores/mapeamento_sku/kits).
+- **Método de estoque de segurança** (achado ao comparar com a
+  planilha): implementar na Fase 2 o estatístico do prompt original
+  (z × desvio-padrão × √lead time) ou o determinístico da planilha
+  (pico de demanda no lead time máximo menos consumo esperado no lead
+  time normal), ou os dois, configurável por tenant? Ver
+  `alfred/reference_data/README.md`, item 1.
+- **EOQ (Lote Econômico de Compra)**: entra como melhoria do motor
+  (a planilha já traz os dois insumos — custo de pedido e custo de
+  armazenagem) ou fica fora do escopo por enquanto? Não decidido.
+- **Precificação / Custos Operacionais / Simulador**: a planilha resolve
+  esses 3 problemas (fora do escopo atual de reposição de estoque).
+  Candidatos a uma fase futura (10+), não encaixados nas Fases 1-5 já
+  desenhadas.

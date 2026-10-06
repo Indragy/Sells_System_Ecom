@@ -1,0 +1,20 @@
+{
+  "_fonte": "Planilha_Compras_Profissional.xlsx, aba \"Canais e Taxas\" — extraído manualmente, não gerado por código.",
+  "_referencia": "out/2026",
+  "_aviso": "Taxas de marketplace mudam com frequência e variam por categoria/reputação. Confirme na central do vendedor antes de usar em produção; não é dado que o sistema deva atualizar sozinho.",
+  "faixas": [
+    {"id": 1, "canal": "Mercado Livre Clássico", "preco_de": 0, "preco_ate": 19.99, "comissao_percentual": 0.13, "taxa_fixa_reais": 5.5, "vendedor_paga_frete_gratis": false, "observacao": "Casa/Cozinha: 12-14%. Custo fixo abaixo de R$79 (R$5,50 até R$20)"},
+    {"id": 2, "canal": "Mercado Livre Clássico", "preco_de": 20, "preco_ate": 78.99, "comissao_percentual": 0.13, "taxa_fixa_reais": 6, "vendedor_paga_frete_gratis": false, "observacao": "Custo fixo R$6,00 de R$20 a R$78,99 (varia por peso desde mar/2026)"},
+    {"id": 3, "canal": "Mercado Livre Clássico", "preco_de": 79, "preco_ate": null, "comissao_percentual": 0.13, "taxa_fixa_reais": 0, "vendedor_paga_frete_gratis": true, "observacao": "Acima de R$79: frete grátis obrigatório, vendedor paga parte"},
+    {"id": 4, "canal": "Mercado Livre Premium", "preco_de": 0, "preco_ate": 19.99, "comissao_percentual": 0.18, "taxa_fixa_reais": 5.5, "vendedor_paga_frete_gratis": false, "observacao": "Premium Casa/Cozinha: 17-19%"},
+    {"id": 5, "canal": "Mercado Livre Premium", "preco_de": 20, "preco_ate": 78.99, "comissao_percentual": 0.18, "taxa_fixa_reais": 6, "vendedor_paga_frete_gratis": false, "observacao": null},
+    {"id": 6, "canal": "Mercado Livre Premium", "preco_de": 79, "preco_ate": null, "comissao_percentual": 0.18, "taxa_fixa_reais": 0, "vendedor_paga_frete_gratis": true, "observacao": "Premium = parcelamento sem juros, mais exposição"},
+    {"id": 7, "canal": "Shopee (CNPJ)", "preco_de": 0, "preco_ate": 7.99, "comissao_percentual": 0.5, "taxa_fixa_reais": 0, "vendedor_paga_frete_gratis": false, "observacao": "Produtos abaixo de R$8: 50%"},
+    {"id": 8, "canal": "Shopee (CNPJ)", "preco_de": 8, "preco_ate": 79.99, "comissao_percentual": 0.2, "taxa_fixa_reais": 4, "vendedor_paga_frete_gratis": false, "observacao": "Comissão já inclui taxa de transação e programa de frete"},
+    {"id": 9, "canal": "Shopee (CNPJ)", "preco_de": 80, "preco_ate": 99.99, "comissao_percentual": 0.14, "taxa_fixa_reais": 16, "vendedor_paga_frete_gratis": false, "observacao": "Vigência 01/03/2026"},
+    {"id": 10, "canal": "Shopee (CNPJ)", "preco_de": 100, "preco_ate": 199.99, "comissao_percentual": 0.14, "taxa_fixa_reais": 20, "vendedor_paga_frete_gratis": false, "observacao": null},
+    {"id": 11, "canal": "Shopee (CNPJ)", "preco_de": 200, "preco_ate": 499.99, "comissao_percentual": 0.14, "taxa_fixa_reais": 26, "vendedor_paga_frete_gratis": false, "observacao": null},
+    {"id": 12, "canal": "Shopee (CNPJ)", "preco_de": 500, "preco_ate": null, "comissao_percentual": 0.14, "taxa_fixa_reais": 28, "vendedor_paga_frete_gratis": false, "observacao": "Fontes divergem (R$26 ou R$28) — confira"},
+    {"id": 13, "canal": "Site próprio", "preco_de": 0, "preco_ate": null, "comissao_percentual": 0.0499, "taxa_fixa_reais": 0.4, "vendedor_paga_frete_gratis": true, "observacao": "Gateway de pagamento (exemplo). Frete grátis por sua conta"}
+  ]
+}
