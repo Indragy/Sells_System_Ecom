@@ -16,17 +16,17 @@ calculados — do `=...` de verdade). Duas divergem da especificação do
 prompt original do `alfred-saas` (seção 5) — **decisão do Sr Silva'z,
 não resolvida aqui**:
 
-1. **Estoque de segurança — método diferente.**
+1. **Estoque de segurança — método diferente. Resolvido — ver `CLAUDE.md`.**
    - Prompt original (seção 5.5): `z × desvio-padrão da demanda diária × √lead time`
      (estatístico, por nível de serviço da classe ABC).
    - Planilha: `MAX(0, pico_de_venda_diária_no_ano × lead_time_máx − VMD_planejamento × lead_time_normal)`
      (determinístico: pior caso de demanda no maior lead time já visto,
      menos o consumo esperado no lead time normal).
-   - São duas abordagens legítimas e diferentes. A da planilha precisa
-     de menos histórico (não precisa de desvio-padrão), mas é mais
-     conservadora; a do prompt é mais precisa com bastante histórico
-     diário. **Pendência: qual das duas implementar na Fase 2** (ou as
-     duas, configurável por tenant).
+   - **Decisão**: a Fase 2 usa o estatístico como regra (o motor tem
+     venda diária, não trimestral, e variar o nível de serviço por
+     classe ABC é um diferencial real). O método da planilha entra como
+     **fallback** só para SKU com pouco histórico (< 30 dias), sempre
+     sinalizado em `avisos`. Detalhe completo em `CLAUDE.md`.
 
 2. **MOQ do fornecedor não aparece na fórmula de sugestão de compra da
    planilha** — ela só arredonda para o múltiplo de compra (embalagem),

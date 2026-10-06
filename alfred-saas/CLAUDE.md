@@ -109,6 +109,27 @@ que já duplicam o que o motor vai calcular — ver
 `alfred/reference_data/README.md` para a comparação completa de fórmulas
 e as divergências encontradas.
 
+## Decisões — estoque de segurança (Fase 2)
+
+Resolvida a pendência levantada ao comparar com a Planilha_Compras_Profissional.xlsx:
+a Fase 2 implementa o método **estatístico do prompt original**
+(z × desvio-padrão da demanda diária × √lead time, com z por classe ABC —
+A=95%, B=90%, C=85%) como regra, **não** o método da planilha.
+
+Razão: o motor trabalha com venda por dia (não por trimestre), então tem
+dado suficiente para desvio-padrão de verdade; e variar o nível de
+serviço por classe ABC é um diferencial real do produto (protege receita
+nas SKUs A, libera capital nas C) que o método uniforme da planilha não
+oferece.
+
+A fraqueza conhecida do método estatístico (instável com pouco
+histórico) já é um caso de borda obrigatório do motor ("SKU novo sem
+histórico", seção 5) — por isso, **fallback**: SKU com menos de 30 dias
+de histórico de venda usa o método determinístico da planilha (pico de
+demanda no lead time máximo − consumo esperado no lead time normal) como
+buffer provisório, sempre sinalizado em `avisos` (nunca silencioso).
+Revisitar o limiar de 30 dias com dado real na Fase 2.
+
 ## Pendências (perguntas em aberto)
 
 - **Exportações reais** (seção 10 do prompt original): o Sr Silva'z tem
@@ -116,12 +137,6 @@ e as divergências encontradas.
   Shopee? Se sim, a Fase 1 usa o formato real dessas exportações como
   base dos modelos canônicos, em vez do esquema provisório do prompt
   (vendas/estoque/fornecedores/mapeamento_sku/kits).
-- **Método de estoque de segurança** (achado ao comparar com a
-  planilha): implementar na Fase 2 o estatístico do prompt original
-  (z × desvio-padrão × √lead time) ou o determinístico da planilha
-  (pico de demanda no lead time máximo menos consumo esperado no lead
-  time normal), ou os dois, configurável por tenant? Ver
-  `alfred/reference_data/README.md`, item 1.
 - **EOQ (Lote Econômico de Compra)**: entra como melhoria do motor
   (a planilha já traz os dois insumos — custo de pedido e custo de
   armazenagem) ou fica fora do escopo por enquanto? Não decidido.
