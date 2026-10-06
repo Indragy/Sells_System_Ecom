@@ -1,0 +1,22 @@
+# Fase 0: só o banco. O serviço da API entra aqui na Fase 6 (quando a API
+# de verdade existir) — até lá, a API roda local via `uv run uvicorn`.
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: alfred
+      POSTGRES_PASSWORD: alfred
+      POSTGRES_DB: alfred
+    ports:
+      - "5432:5432"
+    volumes:
+      - alfred_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U alfred -d alfred"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  alfred_db_data:
