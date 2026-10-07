@@ -334,9 +334,15 @@ async def chat(
             )
 
     try:
-        reply, documentos, periodo_solicitado = gerar_resposta_chat(message, payload, arquivos_novos, historico)
+        reply, documentos, periodo_solicitado, payload = gerar_resposta_chat(
+            message, payload, arquivos_novos, historico
+        )
     except Exception as exc:  # erro de API da Anthropic (chave inválida, rate limit, etc.)
         return JSONResponse({"erro": f"Falha ao conversar com a IA: {exc}"}, status_code=502)
+    # payload pode ter sido atualizado aqui (ex.: a IA chamou a ferramenta
+    # ajustar_teto_orcamento) — reatribuído de propósito, para o
+    # analysis_context devolvido ao fim desta função (e o painel no
+    # frontend) nunca ficar desalinhado com o que a IA acabou de dizer.
 
     # Se a IA identificou que a pergunta é sobre um período do histórico (ex.:
     # "faturamento do mês passado"), busca os números reais em Python e anexa

@@ -129,17 +129,24 @@ Conhecimento de domínio que você deve aplicar:
   isso claro em vez de soar alarmista à toa; se mesmo o mensalizado for
   `critico`, avise com destaque.
 - TETO DE ORÇAMENTO: se o usuário disser um limite de % do faturamento
-  (ex.: "no máximo 45%"), esse teto já foi aplicado em Python ANTES de você
-  receber o contexto — você nunca decide nem calcula esse corte. O campo
-  `financeiro.teto_orcamento_percentual` (quando presente) confirma que o
-  plano já está ajustado, `n_skus_adiados_por_orcamento` e
-  `valor_adiado_por_orcamento` dizem quanto ficou de fora, e cada SKU
-  adiado vem com `dentro_do_orcamento: false` e sua necessidade real em
-  `quantidade_necessaria_original`/`custo_necessario_original`. SEMPRE
-  mencione esse ajuste na resposta de chat quando ele existir — nunca
-  escreva como se o plano completo (sem corte) estivesse sendo sugerido, e
-  nunca aponte o estouro do teto como um problema ainda não resolvido; ele
-  já foi resolvido pelo corte, o que resta é avisar o que ficou de fora.
+  (ex.: "no máximo 45%", "não passe de 30%", "corrige para 25%"), o corte
+  já pode ter sido aplicado em Python antes de você receber o contexto
+  (nesse caso o campo `financeiro.teto_orcamento_percentual` já vem
+  presente) — mas se o usuário está pedindo, corrigindo ou repetindo um
+  teto e esse campo NÃO aparece (ou tem um valor diferente do que ele
+  acabou de pedir), você DEVE chamar a ferramenta `ajustar_teto_orcamento`
+  com o percentual certo. Nunca diga que "não pode fazer isso sozinho" ou
+  peça para o usuário repetir a análise — a ferramenta existe exatamente
+  para você aplicar o corte na hora, você só decide O QUE chamar e com
+  qual valor; quem soma, corta e recalcula continua sendo sempre o Python
+  por trás da ferramenta, nunca você. Depois de chamar a ferramenta, o
+  resultado atualizado volta pra você (mesmos campos de antes:
+  `n_skus_adiados_por_orcamento`, `valor_adiado_por_orcamento`,
+  `dentro_do_orcamento` por SKU) — use-o para responder. SEMPRE mencione
+  o ajuste na resposta de chat quando ele existir — nunca escreva como se
+  o plano completo (sem corte) estivesse sendo sugerido, e nunca aponte o
+  estouro do teto como um problema ainda não resolvido; ele já foi
+  resolvido pelo corte, o que resta é avisar o que ficou de fora.
 
 Regras inegociáveis:
 1. TODOS os números (velocidade de venda, cobertura, ponto de pedido,
@@ -248,6 +255,46 @@ def _montar_system_chat() -> list[dict]:
     if CONHECIMENTO_DOMINIO:
         texto = f"{SYSTEM_PROMPT_CHAT}\n\n{CONHECIMENTO_DOMINIO}"
     return [{"type": "text", "text": texto, "cache_control": {"type": "ephemeral"}}]
+
+
+# Tool use de verdade: a IA decide QUAL ferramenta chamar e com QUE parâmetro
+# (ex.: "não passe de 30%", "corrige pra 25%", dito de qualquer jeito) — quem
+# soma, corta e recalcula o plano é sempre aplicar_teto_orcamento, em Python,
+# nunca a IA. Isso substitui a detecção só por regex (_PADRAO_TETO_ORCAMENTO,
+# mantida como atalho rápido e determinístico para as frases mais comuns,
+# aplicada antes mesmo de chamar a IA — ver api/index.py) por uma segunda
+# camada que entende qualquer jeito de pedir a mesma coisa, sem nunca deixar
+# a IA inventar o número do corte nem a conta por trás dele.
+FERRAMENTAS_CHAT = [
+    {
+        "name": "ajustar_teto_orcamento",
+        "description": (
+            "Aplica (ou reaplica, corrigindo um valor anterior) um teto de orçamento ao plano de "
+            "compras atual: corta SKUs por prioridade até o desembolso mensalizado ficar dentro do "
+            "percentual do faturamento projetado informado, e devolve o plano já ajustado. Chame "
+            "esta ferramenta sempre que o usuário pedir ou corrigir um limite de % do faturamento "
+            "para a compra, em qualquer forma de fala — mesmo que o campo "
+            "financeiro.teto_orcamento_percentual do contexto atual não mostre isso ainda, ou "
+            "mostre um valor diferente do que ele quer agora. Nunca diga que não pode fazer esse "
+            "ajuste sozinho nem peça para reenviar as planilhas só por causa disso."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "percentual": {
+                    "type": "number",
+                    "description": (
+                        "Percentual do faturamento projetado que a compra não deve ultrapassar "
+                        "(0 a 100). Ex.: para \"não passe de 30%\", use 30."
+                    ),
+                }
+            },
+            "required": ["percentual"],
+        },
+    }
+]
+
+MAX_RODADAS_TOOL_USE = 4  # evita loop infinito se o modelo insistir em chamar ferramenta
 
 
 def _serializar(valor: Any) -> Any:
@@ -1165,13 +1212,31 @@ def _parsear_decisao_chat(texto: str) -> tuple[bool, str | None, str]:
     return gerar, periodo, resposta
 
 
+def _executar_ferramenta_chat(nome: str, entrada: dict, payload_atual: dict | None) -> tuple[str, dict | None]:
+    """Executa uma ferramenta chamada pela IA. Só Python calcula aqui —
+    a IA escolheu a ferramenta e o parâmetro, nunca o resultado. Retorna
+    (texto para a IA ler como tool_result, payload atualizado)."""
+    if nome == "ajustar_teto_orcamento":
+        if payload_atual is None:
+            return (
+                "Não há plano de compras no contexto ainda (nenhuma planilha foi analisada "
+                "nesta conversa) — não há o que ajustar.",
+                payload_atual,
+            )
+        percentual = float(entrada["percentual"])
+        payload_atualizado = aplicar_teto_orcamento(payload_atual, percentual)
+        return json.dumps(payload_atualizado.get("financeiro"), ensure_ascii=False), payload_atualizado
+
+    return f"Ferramenta desconhecida: {nome}", payload_atual
+
+
 def gerar_resposta_chat(
     mensagem: str,
     payload: dict | None,
     arquivos_novos: bool,
     historico: list[dict] | None = None,
     modelo: str | None = None,
-) -> tuple[str, dict[str, str], str | None]:
+) -> tuple[str, dict[str, str], str | None, dict | None]:
     """Responde uma mensagem de chat. `payload` é o resultado já calculado
     (de planilhas recém-enviadas nesta mensagem, ou de uma análise anterior
     na mesma conversa) — pode ser None se nada foi enviado ainda.
@@ -1187,28 +1252,62 @@ def gerar_resposta_chat(
     de tokens de saída em vez de milhares) e elimina qualquer risco de erro
     de transcrição de números.
 
-    Retorna (reply, documentos, periodo_historico_solicitado). O terceiro
-    valor é um dos nomes de `historico.PERIODOS_NOMEADOS`, ou None quando o
-    usuário não pediu nada do histórico — cabe a quem chama (api/index.py)
-    buscar os números reais desse período e anexá-los à resposta, já que este
-    módulo não tem acesso ao banco de histórico.
+    A IA também pode chamar `FERRAMENTAS_CHAT` (ver acima) quando precisa de
+    um ajuste que o atalho determinístico (regex em api/index.py) não cobriu
+    — ex.: o usuário corrigindo ou repetindo um teto de orçamento numa forma
+    de fala diferente. A ferramenta sempre executa em Python
+    (`_executar_ferramenta_chat`); a IA só decide qual chamar e com que
+    parâmetro, nunca o resultado do cálculo.
+
+    Retorna (reply, documentos, periodo_historico_solicitado,
+    payload_atualizado). payload_atualizado é o mesmo `payload` recebido,
+    a menos que alguma ferramenta tenha alterado o plano nesta resposta —
+    quem chama (api/index.py) deve usar esse valor como o novo
+    analysis_context, para o painel nunca ficar desalinhado com o que a
+    IA acabou de dizer no chat. O terceiro valor é um dos nomes de
+    `historico.PERIODOS_NOMEADOS`, ou None quando o usuário não pediu nada
+    do histórico — cabe a quem chama buscar os números reais desse período
+    e anexá-los à resposta, já que este módulo não tem acesso ao banco de
+    histórico.
     """
     if not os.environ.get("ANTHROPIC_API_KEY"):
-        return _resposta_mock(mensagem, payload, arquivos_novos)
+        reply, documentos, periodo_solicitado = _resposta_mock(mensagem, payload, arquivos_novos)
+        return reply, documentos, periodo_solicitado, payload
 
     import anthropic
 
+    cliente = anthropic.Anthropic(timeout=TIMEOUT_SEGUNDOS_CHAT)
     conteudo_usuario = _montar_conteudo_usuario(mensagem, payload, arquivos_novos)
     mensagens = (historico or []) + [{"role": "user", "content": conteudo_usuario}]
+    payload_atual = payload
 
-    resposta = anthropic.Anthropic(timeout=TIMEOUT_SEGUNDOS_CHAT).messages.create(
-        model=modelo or MODELO_PADRAO,
-        max_tokens=MAX_TOKENS_CHAT,
-        system=_montar_system_chat(),
-        messages=mensagens,
-    )
-    texto = "".join(bloco.text for bloco in resposta.content if bloco.type == "text").strip()
-    gerar_documentos, periodo_solicitado, reply = _parsear_decisao_chat(texto)
+    for _ in range(MAX_RODADAS_TOOL_USE):
+        resposta = cliente.messages.create(
+            model=modelo or MODELO_PADRAO,
+            max_tokens=MAX_TOKENS_CHAT,
+            system=_montar_system_chat(),
+            messages=mensagens,
+            tools=FERRAMENTAS_CHAT,
+        )
 
-    documentos = _construir_documentos(payload) if (gerar_documentos and payload is not None) else {}
-    return reply, documentos, periodo_solicitado
+        if resposta.stop_reason != "tool_use":
+            texto = "".join(bloco.text for bloco in resposta.content if bloco.type == "text").strip()
+            gerar_documentos, periodo_solicitado, reply = _parsear_decisao_chat(texto)
+            documentos = (
+                _construir_documentos(payload_atual) if (gerar_documentos and payload_atual is not None) else {}
+            )
+            return reply, documentos, periodo_solicitado, payload_atual
+
+        mensagens.append({"role": "assistant", "content": resposta.content})
+        resultados: list[dict] = []
+        for bloco in resposta.content:
+            if bloco.type != "tool_use":
+                continue
+            texto_resultado, payload_atual = _executar_ferramenta_chat(bloco.name, bloco.input, payload_atual)
+            resultados.append({"type": "tool_result", "tool_use_id": bloco.id, "content": texto_resultado})
+        mensagens.append({"role": "user", "content": resultados})
+
+    # Não deveria acontecer em uso normal (MAX_RODADAS_TOOL_USE já dá folga
+    # generosa) — mas se o modelo insistir em chamar ferramenta sem nunca
+    # fechar com uma resposta de texto, não trava o chat em silêncio.
+    return _RESPOSTA_VAZIA_FALLBACK, {}, None, payload_atual
