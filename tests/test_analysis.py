@@ -21,12 +21,14 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from analysis import (  # noqa: E402
+    ErroPrecificacao,
     analisar_skus,
     calcular_cobertura,
     calcular_data_ruptura,
     calcular_indicadores_financeiros,
     calcular_mensalizacao_compra,
     calcular_ponto_pedido,
+    calcular_preco_venda,
     calcular_quantidade_sugerida,
     calcular_velocidade_vendas,
     classificar_urgencia,
@@ -492,3 +494,64 @@ def test_analisar_skus_nao_deixa_sku_em_atencao_sumir_das_compras_sugeridas():
 
     assert linha["urgencia"] == "Atenção"
     assert linha["quantidade_sugerida"] > 0
+
+
+# ---------------------------------------------------------------------------
+# calcular_preco_venda (precificação reversa: margem desejada -> preço)
+# ---------------------------------------------------------------------------
+def test_calcular_preco_venda_reproduz_o_exemplo_real_da_planilha():
+    # Mesmo exemplo da planilha enviada pelo usuário (Jogo de Panelas,
+    # Mercado Livre Clássico): custo 89,90, frete de entrada + impostos
+    # somando 3%, embalagem 1,80, frete grátis obrigatório 22,00,
+    # despesas 26,125%, comissão 13%, margem desejada 15% -> R$ 253,73.
+    resultado = calcular_preco_venda(
+        custo_produto=89.90,
+        margem_desejada_percentual=15,
+        despesas_percentual=26.125,
+        comissao_percentual=13,
+        taxa_fixa_canal=22.00,
+        embalagem_reais=1.80,
+        frete_entrada_percentual=3,
+        impostos_compra_percentual=0,
+    )
+    assert resultado["custo_aquisicao_reais"] == pytest.approx(92.597, abs=0.001)
+    assert resultado["custos_reais_por_unidade"] == pytest.approx(116.397, abs=0.001)
+    assert resultado["preco_venda_reais"] == pytest.approx(253.73, abs=0.01)
+
+
+def test_calcular_preco_venda_margem_zero_e_o_preco_minimo():
+    resultado_margem_zero = calcular_preco_venda(
+        custo_produto=100, margem_desejada_percentual=0, despesas_percentual=20, comissao_percentual=10
+    )
+    resultado_com_margem = calcular_preco_venda(
+        custo_produto=100, margem_desejada_percentual=15, despesas_percentual=20, comissao_percentual=10
+    )
+    assert resultado_margem_zero["preco_venda_reais"] == pytest.approx(
+        resultado_com_margem["preco_minimo_reais"]
+    )
+    assert resultado_com_margem["preco_venda_reais"] > resultado_margem_zero["preco_venda_reais"]
+
+
+def test_calcular_preco_venda_lucro_bate_com_a_prova_reversa():
+    # "Prova real" da própria planilha: lucro = preço - custos em R$ -
+    # preço x (despesas% + comissão%); margem = lucro / preço.
+    resultado = calcular_preco_venda(
+        custo_produto=50, margem_desejada_percentual=20, despesas_percentual=10, comissao_percentual=13
+    )
+    preco = resultado["preco_venda_reais"]
+    lucro_esperado = preco - resultado["custos_reais_por_unidade"] - preco * 0.23
+    assert resultado["lucro_reais_por_unidade"] == pytest.approx(lucro_esperado)
+    margem_real = resultado["lucro_reais_por_unidade"] / preco * 100
+    assert margem_real == pytest.approx(20, abs=0.01)
+
+
+def test_calcular_preco_venda_percentuais_somando_100_ou_mais_levanta_erro():
+    with pytest.raises(ErroPrecificacao):
+        calcular_preco_venda(
+            custo_produto=50, margem_desejada_percentual=60, despesas_percentual=20, comissao_percentual=20
+        )
+
+
+def test_calcular_preco_venda_sem_canal_nem_frete_funciona_so_com_custo_e_margem():
+    resultado = calcular_preco_venda(custo_produto=100, margem_desejada_percentual=20)
+    assert resultado["preco_venda_reais"] == pytest.approx(125.0)

@@ -418,3 +418,69 @@ def analisar_skus(
     financeiro = calcular_indicadores_financeiros(vendas, resumo)
 
     return ResultadoAnalise(resumo=resumo, comparativo_fornecedores=comparativos, financeiro=financeiro)
+
+
+class ErroPrecificacao(ValueError):
+    """Levantado quando os percentuais informados somam 100% ou mais —
+    nesse caso não existe preço de venda possível (a conta dividiria por
+    zero ou por um número negativo)."""
+
+
+def calcular_preco_venda(
+    custo_produto: float,
+    margem_desejada_percentual: float,
+    despesas_percentual: float = 0.0,
+    comissao_percentual: float = 0.0,
+    taxa_fixa_canal: float = 0.0,
+    embalagem_reais: float = 0.0,
+    frete_entrada_percentual: float = 0.0,
+    impostos_compra_percentual: float = 0.0,
+) -> dict:
+    """Precificação reversa: a partir da margem de lucro desejada, calcula
+    o preço de venda que, depois de pagar tudo (comissão do canal, imposto,
+    frete, embalagem), deixa exatamente essa margem no bolso — em vez de
+    "custo × 2", que não corresponde à margem real porque comissão e
+    imposto incidem sobre o PREÇO, não sobre o custo.
+
+    Fórmula (markup divisor): preço = custos em R$ por unidade ÷
+    (1 − (despesas% + comissão% + margem%)). Todos os percentuais são
+    informados em pontos percentuais (ex.: 15 para 15%, não 0.15).
+
+    Levanta `ErroPrecificacao` se despesas% + comissão% + margem% somar
+    100% ou mais (não existe preço que resolva essa conta).
+    """
+    custo_aquisicao = custo_produto * (
+        1 + frete_entrada_percentual / 100 + impostos_compra_percentual / 100
+    )
+    custos_reais_por_unidade = custo_aquisicao + embalagem_reais + taxa_fixa_canal
+
+    soma_percentuais = (despesas_percentual + comissao_percentual + margem_desejada_percentual) / 100
+    if soma_percentuais >= 1:
+        raise ErroPrecificacao(
+            f"Despesas ({despesas_percentual}%) + comissão ({comissao_percentual}%) + margem "
+            f"({margem_desejada_percentual}%) somam {soma_percentuais * 100:.1f}% — igual ou acima "
+            "de 100%, não existe preço de venda que cubra isso. Reduza a margem desejada ou "
+            "revise despesas/comissão."
+        )
+    preco_venda = custos_reais_por_unidade / (1 - soma_percentuais)
+
+    soma_percentuais_sem_margem = (despesas_percentual + comissao_percentual) / 100
+    preco_minimo = (
+        custos_reais_por_unidade / (1 - soma_percentuais_sem_margem)
+        if soma_percentuais_sem_margem < 1
+        else None
+    )
+
+    lucro_reais_por_unidade = preco_venda - custos_reais_por_unidade - preco_venda * (
+        despesas_percentual + comissao_percentual
+    ) / 100
+
+    return {
+        "custo_aquisicao_reais": custo_aquisicao,
+        "custos_reais_por_unidade": custos_reais_por_unidade,
+        "soma_percentuais": soma_percentuais * 100,
+        "preco_venda_reais": preco_venda,
+        "preco_minimo_reais": preco_minimo,
+        "lucro_reais_por_unidade": lucro_reais_por_unidade,
+        "margem_desejada_percentual": margem_desejada_percentual,
+    }

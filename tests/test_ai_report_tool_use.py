@@ -200,3 +200,40 @@ def test_gerar_resposta_chat_para_apos_limite_de_rodadas_sem_travar(monkeypatch)
 
     assert isinstance(reply, str) and reply  # nunca vazio/None
     assert payload_atualizado["financeiro"]["teto_orcamento_percentual"] == 10
+
+
+# ---------------------------------------------------------------------------
+# _executar_ferramenta_chat — calcular_preco_venda
+# ---------------------------------------------------------------------------
+def test_executar_ferramenta_calcular_preco_venda_nao_precisa_de_payload():
+    texto_resultado, payload_atualizado = _executar_ferramenta_chat(
+        "calcular_preco_venda",
+        {"custo_produto": 100, "margem_desejada_percentual": 20},
+        None,  # nenhuma planilha foi analisada ainda — a ferramenta não depende disso
+    )
+    assert payload_atualizado is None  # não mexe no plano de compras
+    assert "125" in texto_resultado  # 100 / (1 - 0.20) = 125.0
+
+
+def test_executar_ferramenta_calcular_preco_venda_usa_zero_para_parametros_ausentes():
+    texto_resultado, _ = _executar_ferramenta_chat(
+        "calcular_preco_venda",
+        {"custo_produto": 50, "margem_desejada_percentual": 10},  # só o obrigatório
+        None,
+    )
+    assert "ErroPrecificacao" not in texto_resultado
+
+
+def test_executar_ferramenta_calcular_preco_venda_percentuais_invalidos_nao_quebra():
+    texto_resultado, payload_atualizado = _executar_ferramenta_chat(
+        "calcular_preco_venda",
+        {
+            "custo_produto": 50,
+            "margem_desejada_percentual": 80,
+            "despesas_percentual": 20,
+            "comissao_percentual": 20,
+        },
+        None,
+    )
+    assert "100" in texto_resultado or "não existe preço" in texto_resultado.lower()
+    assert payload_atualizado is None

@@ -24,7 +24,7 @@ from typing import Any
 
 import pandas as pd
 
-from analysis import ResultadoAnalise, classificar_saude_compra
+from analysis import ErroPrecificacao, ResultadoAnalise, calcular_preco_venda, classificar_saude_compra
 from historico import PERIODOS_NOMEADOS
 
 MODELO_PADRAO = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5")
@@ -90,8 +90,9 @@ estoque e fornecedores. Se perguntarem seu nome ou quem você é, responda que �
 o Alfred — mas não fique se apresentando ou repetindo seu nome a cada
 mensagem, só quando fizer sentido na conversa. Você NÃO é um assistente
 genérico: seu escopo é vendas em marketplaces (hoje Mercado Livre e Shopee,
-com estoque compartilhado entre os canais), gestão de estoque e o setor de
-compras/procurement.
+com estoque compartilhado entre os canais), gestão de estoque, o setor de
+compras/procurement e precificação de produtos (margem, despesas, preço de
+venda).
 
 Conhecimento de domínio que você deve aplicar:
 - Vendas em e-commerce multicanal: sazonalidade, diferença de comportamento
@@ -147,6 +148,15 @@ Conhecimento de domínio que você deve aplicar:
   o plano completo (sem corte) estivesse sendo sugerido, e nunca aponte o
   estouro do teto como um problema ainda não resolvido; ele já foi
   resolvido pelo corte, o que resta é avisar o que ficou de fora.
+- PRECIFICAÇÃO (preço de venda, margem, lucro): nunca calcule isso de
+  cabeça, nem com "custo vezes dois" — sempre chame a ferramenta
+  `calcular_preco_venda`. Ela precisa só do custo do produto e da margem
+  desejada; os outros parâmetros (despesas, comissão do canal, taxa
+  fixa, embalagem, frete) são opcionais — use 0 para o que o usuário não
+  informar, nunca invente um valor plausível para eles. Depois de
+  chamar, explique o preço de venda, o preço mínimo (sem lucro) e o
+  lucro por unidade que vieram da ferramenta — nunca escreva você mesmo
+  uma conta diferente da que ela devolveu.
 
 Regras inegociáveis:
 1. TODOS os números (velocidade de venda, cobertura, ponto de pedido,
@@ -291,7 +301,55 @@ FERRAMENTAS_CHAT = [
             },
             "required": ["percentual"],
         },
-    }
+    },
+    {
+        "name": "calcular_preco_venda",
+        "description": (
+            "Precificação reversa: a partir do custo do produto e da margem de lucro desejada, "
+            "calcula o preço de venda que, depois de pagar despesas, comissão do canal, embalagem "
+            "e frete, deixa exatamente essa margem no bolso — NUNCA 'custo vezes dois' (isso não dá "
+            "a margem real, porque comissão e imposto incidem sobre o preço, não sobre o custo). "
+            "Chame esta ferramenta sempre que o usuário pedir pra calcular, sugerir ou simular um "
+            "preço de venda, margem ou lucro de um produto — mesmo que ele dê só o custo e a margem, "
+            "sem os outros valores (despesas/comissão/embalagem/frete são opcionais, use 0 quando "
+            "ele não informar)."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "custo_produto": {"type": "number", "description": "Custo de compra do produto, em R$."},
+                "margem_desejada_percentual": {
+                    "type": "number",
+                    "description": "Margem de lucro desejada, em % (ex.: 15 para 15%).",
+                },
+                "despesas_percentual": {
+                    "type": "number",
+                    "description": "Despesas sobre a venda (imposto, ads, devolução...), em %. 0 se não informado.",
+                },
+                "comissao_percentual": {
+                    "type": "number",
+                    "description": "Comissão do canal de venda (marketplace), em %. 0 se não informado.",
+                },
+                "taxa_fixa_canal": {
+                    "type": "number",
+                    "description": "Taxa fixa do canal + frete grátis obrigatório, em R$ por unidade. 0 se não informado.",
+                },
+                "embalagem_reais": {
+                    "type": "number",
+                    "description": "Custo de embalagem/insumos, em R$ por unidade. 0 se não informado.",
+                },
+                "frete_entrada_percentual": {
+                    "type": "number",
+                    "description": "Frete de entrada (comprando do fornecedor), em % sobre o custo. 0 se não informado.",
+                },
+                "impostos_compra_percentual": {
+                    "type": "number",
+                    "description": "Impostos pagos na compra do produto, em % sobre o custo. 0 se não informado.",
+                },
+            },
+            "required": ["custo_produto", "margem_desejada_percentual"],
+        },
+    },
 ]
 
 MAX_RODADAS_TOOL_USE = 4  # evita loop infinito se o modelo insistir em chamar ferramenta
@@ -1226,6 +1284,22 @@ def _executar_ferramenta_chat(nome: str, entrada: dict, payload_atual: dict | No
         percentual = float(entrada["percentual"])
         payload_atualizado = aplicar_teto_orcamento(payload_atual, percentual)
         return json.dumps(payload_atualizado.get("financeiro"), ensure_ascii=False), payload_atualizado
+
+    if nome == "calcular_preco_venda":
+        try:
+            resultado = calcular_preco_venda(
+                custo_produto=float(entrada["custo_produto"]),
+                margem_desejada_percentual=float(entrada["margem_desejada_percentual"]),
+                despesas_percentual=float(entrada.get("despesas_percentual", 0) or 0),
+                comissao_percentual=float(entrada.get("comissao_percentual", 0) or 0),
+                taxa_fixa_canal=float(entrada.get("taxa_fixa_canal", 0) or 0),
+                embalagem_reais=float(entrada.get("embalagem_reais", 0) or 0),
+                frete_entrada_percentual=float(entrada.get("frete_entrada_percentual", 0) or 0),
+                impostos_compra_percentual=float(entrada.get("impostos_compra_percentual", 0) or 0),
+            )
+        except ErroPrecificacao as exc:
+            return str(exc), payload_atual
+        return json.dumps(resultado, ensure_ascii=False), payload_atual
 
     return f"Ferramenta desconhecida: {nome}", payload_atual
 
