@@ -303,7 +303,8 @@ def montar_payload(resultado: ResultadoAnalise, hoje: pd.Timestamp) -> dict:
 # e "20%" estavam na mesma mensagem, sem relação nenhuma entre si.
 _PADRAO_TETO_ORCAMENTO = re.compile(
     r"(?:no\s+m[áa]ximo|m[áa]ximo\s+de|at[ée]|teto\s+de|limite\s+de"
-    r"|n[ãa]o\s+pode\s+passar\s+de|n[ãa]o\s+ultrapass\w*)"
+    r"|n[ãa]o\s+(?:pode\s+|deve\s+)?(?:passar|passe|exceder|exceda|superar|supere)\s+(?:de\s+)?"
+    r"|n[ãa]o\s+ultrapass\w*)"
     r"[^%\d]{0,20}(\d{1,3}(?:[.,]\d+)?)\s*%",
     re.IGNORECASE,
 )

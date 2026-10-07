@@ -177,6 +177,14 @@ def test_resposta_mock_com_pergunta_de_periodo_sinaliza_o_periodo_sem_gerar_docu
         ("quero um teto de 30% pro plano de compras", 30.0),
         ("não pode passar de 20,5% do faturamento", 20.5),
         ("o limite é até 100%", 100.0),
+        # Bug real de produção: estas duas frases (ditas por um usuário de
+        # verdade, em mensagens separadas) nunca batiam porque a regex só
+        # reconhecia "não pode passar de" — faltando a palavra "pode" já
+        # não disparava, mesmo sendo a forma mais natural de dizer isso.
+        ("quero que o desembolso mensal, não passe de 30%", 30.0),
+        ("Eu pedi para o desembolso não passar de 30%", 30.0),
+        ("o gasto não deve exceder 25% do faturamento", 25.0),
+        ("isso não pode superar 40% do total", 40.0),
     ],
 )
 def test_detectar_teto_orcamento_reconhece_frases_com_palavra_gatilho(mensagem, esperado):
