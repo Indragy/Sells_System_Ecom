@@ -6,6 +6,8 @@ Endpoints:
   GET  /dashboard      -> serve o dashboard do banco de dados (public/dashboard.html)
   GET  /api/health     -> healthcheck simples
   POST /api/chat       -> mensagem de chat, com ou sem as 3 planilhas anexadas
+  POST /api/backtest    -> estima R$ evitado em ruptura/excesso (src/backtest.py)
+  POST /api/exportar    -> exporta um documento/plano de compras em PDF, XLSX ou CSV
   GET  /api/report      -> (compatibilidade) gera o relatório único de src/main.py
   GET  /api/historico[/{periodo}] -> consulta o histórico persistente de pedidos
   GET  /api/dashboard   -> métricas agregadas (histórico de pedidos + uso do chat) para o dashboard
@@ -35,8 +37,8 @@ from pathlib import Path
 from typing import Optional
 
 import pandas as pd
-from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import Body, FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, Response
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 PUBLIC_DIR = ROOT_DIR / "public"
@@ -73,6 +75,7 @@ from ingest import (  # noqa: E402
     ler_vendas_completa,
 )
 from backtest import executar_backtest  # noqa: E402
+from exportacao import gerar_csv_plano_compras, gerar_pdf_documento, gerar_xlsx_plano_compras  # noqa: E402
 
 
 def _validar_configuracao_producao() -> None:
@@ -515,6 +518,61 @@ async def backtest(
             "backtest": payload_backtest,
             "documents": [{"name": "backtest.md", "content": documento}],
         }
+    )
+
+
+_MEDIA_TYPE_POR_FORMATO = {
+    "pdf": "application/pdf",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "csv": "text/csv",
+}
+
+
+@app.post("/api/exportar")
+async def exportar(
+    corpo: dict = Body(...),
+    x_access_code: Optional[str] = Header(default=None, alias="X-Access-Code"),
+) -> Response:
+    """Exporta em PDF, XLSX ou CSV (ver src/exportacao.py) um documento ou
+    plano de compras que o chat já gerou — reaproveita o `payload`/
+    `documentos` que o frontend já tem em memória (resposta de /api/chat
+    ou /api/backtest), sem refazer nenhum cálculo.
+
+    Corpo esperado: {"formato": "pdf"|"xlsx"|"csv",
+    "documento": {"name":..., "content":...}  (obrigatório só para "pdf"),
+    "analysis_context": <payload>              (obrigatório só para "xlsx"/"csv")}.
+    """
+    _checar_acesso(x_access_code)
+
+    formato = corpo.get("formato")
+    if formato not in _MEDIA_TYPE_POR_FORMATO:
+        raise HTTPException(status_code=400, detail="'formato' deve ser 'pdf', 'xlsx' ou 'csv'.")
+
+    if formato == "pdf":
+        documento = corpo.get("documento") or {}
+        conteudo_markdown = documento.get("content")
+        if not conteudo_markdown:
+            raise HTTPException(status_code=400, detail="'documento.content' é obrigatório para exportar em PDF.")
+        nome_base = Path(documento.get("name") or "relatorio").stem
+        conteudo = gerar_pdf_documento(nome_base, conteudo_markdown)
+        nome_arquivo = f"{nome_base}.pdf"
+    else:
+        payload = corpo.get("analysis_context")
+        if not payload:
+            raise HTTPException(
+                status_code=400, detail="'analysis_context' é obrigatório para exportar em XLSX/CSV."
+            )
+        if formato == "xlsx":
+            conteudo = gerar_xlsx_plano_compras(payload)
+            nome_arquivo = "plano_de_compras.xlsx"
+        else:
+            conteudo = gerar_csv_plano_compras(payload)
+            nome_arquivo = "plano_de_compras.csv"
+
+    return Response(
+        content=conteudo,
+        media_type=_MEDIA_TYPE_POR_FORMATO[formato],
+        headers={"Content-Disposition": f'attachment; filename="{nome_arquivo}"'},
     )
 
 

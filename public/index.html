@@ -1186,10 +1186,18 @@ function appendMessage(role,text,attached=[],docs=[]) {
       let card=el('div','doc');
       card.append(el('strong','',d.name));
       let actions=el('div','doc-actions');
-      for(const [label,fn] of [
+      let botoes=[
         ['Abrir relatório',()=>openDoc(d)],
-        ['Baixar HTML',()=>downloadDoc(d)]
-      ]) {
+        ['Baixar HTML',()=>downloadDoc(d)],
+        ['Baixar PDF',()=>baixarExportado('pdf',d)]
+      ];
+      if(context) {
+        botoes.push(
+          ['Baixar XLSX',()=>baixarExportado('xlsx',d)],
+          ['Baixar CSV',()=>baixarExportado('csv',d)]
+        );
+      }
+      for(const [label,fn] of botoes) {
         let b=el('button','',label);
         b.onclick=fn;actions.append(b);
       }
@@ -1221,6 +1229,40 @@ function downloadDoc(d) {
   let a=document.createElement('a'),url=docURL(d);
   a.href=url;
   a.download=(d.name||'relatorio').replace(/\.md$/i,'')+'.html';
+  document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+
+/* Exportação em PDF/XLSX/CSV via /api/exportar (src/exportacao.py) — PDF
+   reaproveita o markdown do documento já gerado; XLSX/CSV reaproveitam o
+   analysis_context (plano de compras) já calculado pelo servidor. */
+async function baixarExportado(formato,d) {
+  if(CONFIG.demo) {
+    showError('Exportação em PDF/XLSX/CSV não está disponível nesta demonstração.');
+    return;
+  }
+  const corpo=formato==='pdf'
+    ?{formato,documento:{name:d.name,content:d.content}}
+    :{formato,analysis_context:context};
+  let resposta;
+  try {
+    resposta=await fetch('/api/exportar',{
+      method:'POST',
+      headers:{...headers(),'Content-Type':'application/json'},
+      body:JSON.stringify(corpo)
+    });
+  } catch {
+    showError('Não foi possível exportar o arquivo. Verifique sua conexão e tente novamente.');
+    return;
+  }
+  if(!resposta.ok) {
+    showError(`Não foi possível exportar o arquivo (erro ${resposta.status}).`);
+    return;
+  }
+  const blob=await resposta.blob(),url=URL.createObjectURL(blob);
+  let a=document.createElement('a');
+  a.href=url;
+  a.download=(d.name||'relatorio').replace(/\.md$/i,'')+'.'+formato;
   document.body.append(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
@@ -1263,6 +1305,12 @@ async function send() {
       throw new Error('O servidor retornou uma resposta inesperada.');
     }
     wait.remove();
+    // context precisa estar atualizado ANTES de appendMessage: os botões
+    // "Baixar XLSX/CSV" dos documentos exibidos abaixo só aparecem quando
+    // já existe um plano de compras calculado (ver appendMessage).
+    if(Object.prototype.hasOwnProperty.call(data,'analysis_context')) {
+      context=data.analysis_context;
+    }
     appendMessage('assistant',data.reply,[],
       Array.isArray(data.documents)?data.documents:[]);
     history.push(
@@ -1270,10 +1318,7 @@ async function send() {
       {role:'assistant',content:data.reply}
     );
     if(history.length>40)history=history.slice(-40);
-    if(Object.prototype.hasOwnProperty.call(data,'analysis_context')) {
-      context=data.analysis_context;
-      if(context)renderAnalysis(context);
-    }
+    if(context)renderAnalysis(context);
     if(data.modo==='anthropic'||data.modo==='mock') {
       mode=data.modo;
       setStatus(true,CONFIG.demo?'Demonstração local':
