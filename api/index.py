@@ -315,6 +315,7 @@ async def chat(
             dados_carregados.vendas, dados_carregados.estoque, dados_carregados.fornecedores, hoje=hoje
         )
         payload = montar_payload(resultado, hoje)
+        payload["linhas_rejeitadas"] = dados_carregados.linhas_rejeitadas
         arquivos_novos = True
         avisos_ingestao = dados_carregados.avisos
 

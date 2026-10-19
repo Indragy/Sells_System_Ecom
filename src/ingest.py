@@ -19,6 +19,7 @@ reportado em `avisos`, para o usuário sempre saber o que foi assumido.
 from __future__ import annotations
 
 import io
+import os
 import re
 import unicodedata
 import zipfile
@@ -120,7 +121,23 @@ FORNECEDORES_COLUNAS = {
     "ativo": "bool",
 }
 
-CANAIS_VALIDOS = {"Mercado Livre", "Shopee"}
+# Canais nativamente aceitos. Além destes, qualquer canal extra pode ser
+# habilitado sem esperar um deploy de código via a variável de ambiente
+# CANAIS_VALIDOS_EXTRA (string separada por vírgula, ex.: "Magalu,Americanas")
+# — ver `_canais_validos_configurados`. Mesmo um canal fora dos dois
+# conjuntos nunca derruba o arquivo inteiro: vira rejeição por linha (ver
+# `ler_vendas_completa`), não `SchemaError`.
+CANAIS_VALIDOS = {"Mercado Livre", "Shopee", "TikTok Shop", "Amazon"}
+
+
+def _canais_validos_configurados() -> set[str]:
+    """`CANAIS_VALIDOS` mais qualquer canal extra configurado via
+    `CANAIS_VALIDOS_EXTRA`. Lida a cada chamada (não só na importação do
+    módulo) para que testes com `monkeypatch.setenv` funcionem sem precisar
+    recarregar o módulo."""
+    extra = os.environ.get("CANAIS_VALIDOS_EXTRA", "")
+    canais_extra = {c.strip() for c in extra.split(",") if c.strip()}
+    return CANAIS_VALIDOS | canais_extra
 
 
 # ---------------------------------------------------------------------------
@@ -468,7 +485,43 @@ def _filtrar_pedidos_validos(df: pd.DataFrame, avisos: list[str] | None) -> pd.D
     return df.loc[mascara_valida].reset_index(drop=True)
 
 
-def ler_vendas_completa(caminho: str | Path, avisos: list[str] | None = None) -> pd.DataFrame:
+# ---------------------------------------------------------------------------
+# Validação linha a linha: um valor inválido numa linha (canal desconhecido,
+# SKU duplicado, quantidade/preço negativo) nunca mais derruba o arquivo
+# inteiro com SchemaError — a linha é removida e descrita em `rejeicoes`
+# (planilha, linha, motivo, dados), e as demais linhas seguem processadas
+# normalmente. Isso é diferente de um problema ESTRUTURAL (coluna obrigatória
+# ausente, arquivo ilegível), que continua sendo SchemaError — não há uma
+# "linha" sensata para apontar quando o problema é do arquivo como um todo.
+# ---------------------------------------------------------------------------
+
+
+def _coletar_rejeicoes(
+    df: pd.DataFrame, mascara_invalida: pd.Series, nome_planilha: str, motivo_por_linha
+) -> list[dict]:
+    """`motivo_por_linha` recebe a Series de uma linha reprovada e devolve o
+    texto do motivo (pode variar por linha, ex.: incluir o valor inválido).
+    O número da linha reportado conta o cabeçalho como linha 1 (como numa
+    planilha aberta no Excel): a primeira linha de dado é a linha 2."""
+    rejeicoes = []
+    for idx in df.index[mascara_invalida]:
+        linha = df.loc[idx]
+        rejeicoes.append(
+            {
+                "planilha": nome_planilha,
+                "linha": int(idx) + 2,
+                "motivo": motivo_por_linha(linha),
+                "dados": {str(chave): str(valor) for chave, valor in linha.items()},
+            }
+        )
+    return rejeicoes
+
+
+def ler_vendas_completa(
+    caminho: str | Path,
+    avisos: list[str] | None = None,
+    rejeicoes: list[dict] | None = None,
+) -> pd.DataFrame:
     """Como `ler_vendas`, mas SEM aplicar o filtro de status: inclui também
     pedidos Cancelado/Devolvido/pendentes etc., com uma coluna extra
     `status_normalizado`. Usado só pelo histórico persistente
@@ -484,26 +537,50 @@ def ler_vendas_completa(caminho: str | Path, avisos: list[str] | None = None) ->
     _validar_colunas(df, VENDAS_COLUNAS, "vendas.csv")
     df = _converter_tipos(df, VENDAS_COLUNAS, "vendas.csv")
 
-    if (df["quantidade"] < 0).any():
-        raise SchemaError("vendas.csv: existem quantidades negativas.")
-    if (df["preco_unitario"] < 0).any():
-        raise SchemaError("vendas.csv: existem preços unitários negativos.")
+    canais_validos = _canais_validos_configurados()
+    mascara_canal_invalido = ~df["canal"].isin(canais_validos)
+    mascara_qtd_negativa = df["quantidade"] < 0
+    mascara_preco_negativo = df["preco_unitario"] < 0
 
-    canais_invalidos = set(df["canal"].unique()) - CANAIS_VALIDOS
-    if canais_invalidos:
-        raise SchemaError(f"vendas.csv: canais desconhecidos: {canais_invalidos}")
+    rejeicoes_locais = (
+        _coletar_rejeicoes(
+            df, mascara_canal_invalido, "vendas.csv", lambda linha: f"canal desconhecido: {linha['canal']!r}"
+        )
+        + _coletar_rejeicoes(
+            df, mascara_qtd_negativa, "vendas.csv", lambda linha: f"quantidade negativa: {linha['quantidade']!r}"
+        )
+        + _coletar_rejeicoes(
+            df,
+            mascara_preco_negativo,
+            "vendas.csv",
+            lambda linha: f"preco_unitario negativo: {linha['preco_unitario']!r}",
+        )
+    )
+    if rejeicoes is not None:
+        rejeicoes.extend(rejeicoes_locais)
+
+    mascara_invalida = mascara_canal_invalido | mascara_qtd_negativa | mascara_preco_negativo
+    df = df.loc[~mascara_invalida].reset_index(drop=True)
 
     df["status_normalizado"] = _status_normalizado(df)
     return df
 
 
-def ler_vendas(caminho: str | Path, avisos: list[str] | None = None) -> pd.DataFrame:
-    df = ler_vendas_completa(caminho, avisos)
+def ler_vendas(
+    caminho: str | Path,
+    avisos: list[str] | None = None,
+    rejeicoes: list[dict] | None = None,
+) -> pd.DataFrame:
+    df = ler_vendas_completa(caminho, avisos, rejeicoes)
     df = _filtrar_pedidos_validos(df, avisos)
     return df.drop(columns=["status_normalizado"])
 
 
-def ler_estoque(caminho: str | Path, avisos: list[str] | None = None) -> pd.DataFrame:
+def ler_estoque(
+    caminho: str | Path,
+    avisos: list[str] | None = None,
+    rejeicoes: list[dict] | None = None,
+) -> pd.DataFrame:
     df = _ler_planilha(caminho, "estoque.csv")
     df, novos_avisos = _mapear_colunas(df, SINONIMOS_ESTOQUE, DEFAULTS_ESTOQUE, "estoque.csv")
     if avisos is not None:
@@ -512,11 +589,26 @@ def ler_estoque(caminho: str | Path, avisos: list[str] | None = None) -> pd.Data
     _validar_colunas(df, ESTOQUE_COLUNAS, "estoque.csv")
     df = _converter_tipos(df, ESTOQUE_COLUNAS, "estoque.csv")
 
-    if df["sku"].duplicated().any():
-        duplicados = df.loc[df["sku"].duplicated(), "sku"].tolist()
-        raise SchemaError(f"estoque.csv: SKUs duplicados (estoque é único por SKU): {duplicados}")
-    if (df["estoque_atual"] < 0).any():
-        raise SchemaError("estoque.csv: existem estoques negativos.")
+    # SKU duplicado mantém a primeira ocorrência (duplicated() sem keep=
+    # explícito já marca só a(s) ocorrência(s) seguinte(s) como True) — a
+    # análise por SKU exige um estoque único por SKU, mas descartar o
+    # arquivo inteiro por isso jogaria fora linhas perfeitamente válidas.
+    mascara_sku_duplicado = df["sku"].duplicated()
+    mascara_estoque_negativo = df["estoque_atual"] < 0
+
+    rejeicoes_locais = _coletar_rejeicoes(
+        df, mascara_sku_duplicado, "estoque.csv", lambda linha: f"SKU duplicado, linha ignorada: {linha['sku']!r}"
+    ) + _coletar_rejeicoes(
+        df,
+        mascara_estoque_negativo,
+        "estoque.csv",
+        lambda linha: f"estoque_atual negativo: {linha['estoque_atual']!r}",
+    )
+    if rejeicoes is not None:
+        rejeicoes.extend(rejeicoes_locais)
+
+    mascara_invalida = mascara_sku_duplicado | mascara_estoque_negativo
+    df = df.loc[~mascara_invalida].reset_index(drop=True)
 
     return df
 
@@ -546,6 +638,7 @@ class DadosCarregados:
     estoque: pd.DataFrame
     fornecedores: pd.DataFrame
     avisos: list[str] = field(default_factory=list)
+    linhas_rejeitadas: list[dict] = field(default_factory=list)
 
 
 def carregar_dados(
@@ -558,8 +651,9 @@ def carregar_dados(
     foi mapeado ou assumido fica em `avisos`, para transparência com o usuário.
     """
     avisos: list[str] = []
-    vendas = ler_vendas(caminho_vendas, avisos)
-    estoque = ler_estoque(caminho_estoque, avisos)
+    rejeicoes: list[dict] = []
+    vendas = ler_vendas(caminho_vendas, avisos, rejeicoes)
+    estoque = ler_estoque(caminho_estoque, avisos, rejeicoes)
     fornecedores = ler_fornecedores(caminho_fornecedores, avisos)
 
     skus_estoque = set(estoque["sku"])
@@ -589,4 +683,17 @@ def carregar_dados(
             "sem linha em estoque.csv."
         )
 
-    return DadosCarregados(vendas=vendas, estoque=estoque, fornecedores=fornecedores, avisos=avisos)
+    if rejeicoes:
+        avisos.append(
+            f"{len(rejeicoes)} linha(s) com dado inválido foram ignoradas na importação "
+            "(veja o relatório de rejeições para o motivo de cada uma) — as demais linhas "
+            "de cada planilha foram processadas normalmente."
+        )
+
+    return DadosCarregados(
+        vendas=vendas,
+        estoque=estoque,
+        fornecedores=fornecedores,
+        avisos=avisos,
+        linhas_rejeitadas=rejeicoes,
+    )

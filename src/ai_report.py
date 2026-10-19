@@ -1007,6 +1007,21 @@ def _construir_doc_compras(payload: dict) -> str:
     else:
         linhas.append("Nenhum SKU em risco crítico no momento.")
 
+    linhas_rejeitadas = payload.get("linhas_rejeitadas") or []
+    if linhas_rejeitadas:
+        linhas.append("")
+        linhas.append("## Linhas Rejeitadas na Importação")
+        linhas.append("")
+        linhas.append(
+            "_Essas linhas tinham um dado inválido e foram ignoradas — as demais linhas da mesma "
+            "planilha foram processadas normalmente._"
+        )
+        linhas.append("")
+        linhas.append("| Planilha | Linha | Motivo |")
+        linhas.append("|---|---|---|")
+        for r in linhas_rejeitadas:
+            linhas.append(f"| {r['planilha']} | {r['linha']} | {r['motivo']} |")
+
     return "\n".join(linhas)
 
 

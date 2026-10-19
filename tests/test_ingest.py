@@ -295,3 +295,112 @@ def test_identificar_por_conteudo_nao_quebra_com_arquivo_ilegivel():
     from ingest import identificar_planilha_por_conteudo
 
     assert identificar_planilha_por_conteudo("foto.csv", b"\x89PNG\r\n\x1a\n binario qualquer") is None
+
+
+# ---------------------------------------------------------------------------
+# Fase 1, itens 3+4: canais configuráveis e validação linha a linha — uma
+# linha com dado inválido não derruba mais o arquivo inteiro.
+# ---------------------------------------------------------------------------
+
+VENDAS_BASE = """data,sku,canal,quantidade,preco_unitario
+01/09/2026,SKU001,Mercado Livre,3,89.90
+02/09/2026,SKU001,Shopee,2,92.50
+"""
+
+ESTOQUE_BASE = """sku,produto,estoque_atual,estoque_minimo,deposito
+SKU001,Fone Bluetooth,50,5,Central
+"""
+
+FORNECEDORES_BASE = """sku,fornecedor,lead_time_dias,quantidade_minima_pedido,custo_unitario,ativo
+SKU001,Fornecedor XPTO,20,100,55.00,true
+"""
+
+
+def test_tiktok_shop_e_amazon_sao_canais_nativamente_aceitos():
+    vendas = """data,sku,canal,quantidade,preco_unitario
+01/09/2026,SKU001,TikTok Shop,1,80.00
+02/09/2026,SKU001,Amazon,1,85.00
+"""
+    dados = carregar_dados(_bytes(vendas), _bytes(ESTOQUE_BASE), _bytes(FORNECEDORES_BASE))
+    assert sorted(dados.vendas["canal"].unique()) == ["Amazon", "TikTok Shop"]
+    assert dados.linhas_rejeitadas == []
+
+
+def test_canal_desconhecido_vira_rejeicao_por_linha_sem_derrubar_o_arquivo():
+    vendas = """data,sku,canal,quantidade,preco_unitario
+01/09/2026,SKU001,Mercado Livre,3,89.90
+02/09/2026,SKU001,Magalu,2,92.50
+"""
+    dados = carregar_dados(_bytes(vendas), _bytes(ESTOQUE_BASE), _bytes(FORNECEDORES_BASE))
+
+    # a linha válida (Mercado Livre) continua presente
+    assert len(dados.vendas) == 1
+    assert dados.vendas.iloc[0]["canal"] == "Mercado Livre"
+
+    # a linha inválida (canal desconhecido) foi removida e descrita na rejeição
+    rejeicoes_canal = [r for r in dados.linhas_rejeitadas if "canal desconhecido" in r["motivo"]]
+    assert len(rejeicoes_canal) == 1
+    assert rejeicoes_canal[0]["planilha"] == "vendas.csv"
+    assert rejeicoes_canal[0]["linha"] == 3  # cabeçalho=1, 1ª linha de dado=2, 2ª=3
+    assert "Magalu" in rejeicoes_canal[0]["motivo"]
+
+
+def test_canal_extra_configurado_via_env_var_e_aceito(monkeypatch):
+    monkeypatch.setenv("CANAIS_VALIDOS_EXTRA", "Magalu, Americanas")
+    vendas = """data,sku,canal,quantidade,preco_unitario
+01/09/2026,SKU001,Magalu,2,92.50
+"""
+    dados = carregar_dados(_bytes(vendas), _bytes(ESTOQUE_BASE), _bytes(FORNECEDORES_BASE))
+    assert len(dados.vendas) == 1
+    assert dados.linhas_rejeitadas == []
+
+
+def test_quantidade_e_preco_negativos_viram_rejeicao_por_linha():
+    vendas = """data,sku,canal,quantidade,preco_unitario
+01/09/2026,SKU001,Mercado Livre,3,89.90
+02/09/2026,SKU001,Shopee,-1,92.50
+03/09/2026,SKU001,Shopee,2,-10.00
+"""
+    dados = carregar_dados(_bytes(vendas), _bytes(ESTOQUE_BASE), _bytes(FORNECEDORES_BASE))
+
+    assert len(dados.vendas) == 1
+    motivos = [r["motivo"] for r in dados.linhas_rejeitadas]
+    assert any("quantidade negativa" in m for m in motivos)
+    assert any("preco_unitario negativo" in m for m in motivos)
+
+
+def test_sku_duplicado_em_estoque_mantem_a_primeira_ocorrencia_e_rejeita_a_segunda():
+    estoque = """sku,produto,estoque_atual,estoque_minimo,deposito
+SKU001,Fone Bluetooth,50,5,Central
+SKU001,Fone Bluetooth (duplicado),999,0,Filial
+"""
+    dados = carregar_dados(_bytes(VENDAS_BASE), _bytes(estoque), _bytes(FORNECEDORES_BASE))
+
+    assert len(dados.estoque) == 1
+    assert dados.estoque.iloc[0]["estoque_atual"] == 50  # a primeira ocorrência, não a segunda
+
+    rejeicoes_sku = [r for r in dados.linhas_rejeitadas if "SKU duplicado" in r["motivo"]]
+    assert len(rejeicoes_sku) == 1
+    assert rejeicoes_sku[0]["planilha"] == "estoque.csv"
+
+
+def test_estoque_atual_negativo_vira_rejeicao_por_linha():
+    estoque = """sku,produto,estoque_atual,estoque_minimo,deposito
+SKU001,Fone Bluetooth,50,5,Central
+SKU002,Outro Produto,-10,0,Central
+"""
+    fornecedores = """sku,fornecedor,lead_time_dias,quantidade_minima_pedido,custo_unitario,ativo
+SKU001,Fornecedor XPTO,20,100,55.00,true
+SKU002,Fornecedor XPTO,20,100,10.00,true
+"""
+    dados = carregar_dados(_bytes(VENDAS_BASE), _bytes(estoque), _bytes(fornecedores))
+
+    assert len(dados.estoque) == 1
+    assert dados.estoque.iloc[0]["sku"] == "SKU001"
+    motivos = [r["motivo"] for r in dados.linhas_rejeitadas]
+    assert any("estoque_atual negativo" in m for m in motivos)
+
+
+def test_sem_nenhuma_linha_invalida_relatorio_de_rejeicoes_fica_vazio():
+    dados = carregar_dados(_bytes(VENDAS_BASE), _bytes(ESTOQUE_BASE), _bytes(FORNECEDORES_BASE))
+    assert dados.linhas_rejeitadas == []

@@ -14,6 +14,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from ai_report import (  # noqa: E402
+    _construir_doc_compras,
     _detectar_periodo_mock,
     _formatar_percentual,
     _parsear_decisao_chat,
@@ -369,3 +370,33 @@ def test_aplicar_teto_orcamento_reaplicar_com_teto_menor_continua_cortando():
     assert atencao["dentro_do_orcamento"] is False
     assert atencao["quantidade_necessaria_original"] == 5
     assert atencao["custo_necessario_original"] == pytest.approx(3000.0)
+
+
+# ---------------------------------------------------------------------------
+# _construir_doc_compras — seção "Linhas Rejeitadas na Importação" (Fase 1,
+# itens 3+4: validação linha a linha em vez de tudo-ou-nada)
+# ---------------------------------------------------------------------------
+def _payload_minimo_para_documento(linhas_rejeitadas=None):
+    return {
+        "data_referencia": "2026-09-01",
+        "skus": [],
+        "financeiro": {},
+        "linhas_rejeitadas": linhas_rejeitadas or [],
+    }
+
+
+def test_documento_sem_linhas_rejeitadas_nao_mostra_a_secao():
+    doc = _construir_doc_compras(_payload_minimo_para_documento())
+    assert "Linhas Rejeitadas" not in doc
+
+
+def test_documento_com_linhas_rejeitadas_lista_planilha_linha_e_motivo():
+    rejeicoes = [
+        {"planilha": "vendas.csv", "linha": 3, "motivo": "canal desconhecido: 'Magalu'"},
+        {"planilha": "estoque.csv", "linha": 5, "motivo": "SKU duplicado, linha ignorada: 'SKU001'"},
+    ]
+    doc = _construir_doc_compras(_payload_minimo_para_documento(rejeicoes))
+
+    assert "Linhas Rejeitadas na Importação" in doc
+    assert "vendas.csv" in doc and "| 3 |" in doc and "canal desconhecido" in doc
+    assert "estoque.csv" in doc and "| 5 |" in doc and "SKU duplicado" in doc
