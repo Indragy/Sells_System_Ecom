@@ -71,6 +71,39 @@ from ingest import (  # noqa: E402
     ler_vendas_completa,
 )
 
+def _validar_configuracao_producao() -> None:
+    """Em produção (VERCEL_ENV=production, variável que o próprio Vercel
+    injeta automaticamente), o chat não pode ficar aberto sem
+    APP_ACCESS_CODE configurado — isso gastaria créditos da API da
+    Anthropic para qualquer um que encontrasse a URL. Levanta
+    RuntimeError para o cold start da function falhar (toda requisição
+    vira 500) até a variável ser configurada, em vez de silenciosamente
+    deixar o chat aberto.
+
+    Fora de produção (desenvolvimento local, preview do Vercel), a mesma
+    ausência só gera um aviso — preview/dev continuam abertos de
+    propósito, como já documentado no topo deste arquivo.
+    """
+    em_producao = os.environ.get("VERCEL_ENV") == "production"
+    tem_codigo_acesso = bool(os.environ.get("APP_ACCESS_CODE"))
+    if tem_codigo_acesso:
+        return
+    if em_producao:
+        raise RuntimeError(
+            "APP_ACCESS_CODE não está configurada e VERCEL_ENV=production — "
+            "recusando subir em produção com o chat totalmente aberto "
+            "(qualquer um com a URL gastaria créditos da API). Configure a "
+            "variável de ambiente APP_ACCESS_CODE no projeto Vercel antes de "
+            "fazer deploy."
+        )
+    print(
+        "[alfred] aviso: APP_ACCESS_CODE não está configurada — o chat está "
+        "aberto sem controle de acesso neste ambiente."
+    )
+
+
+_validar_configuracao_producao()
+
 app = FastAPI(title="Alfred - API")
 
 MAX_ARQUIVOS = 3
