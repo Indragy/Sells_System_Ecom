@@ -39,21 +39,28 @@ def calcular_velocidade_vendas(vendas: pd.DataFrame, hoje: pd.Timestamp) -> pd.D
     total e por canal. SKUs sem nenhuma venda no período aparecem com velocidade 0.0
     (não com NaN), pois "sem vendas recentes" é um resultado válido, não um erro.
     """
+    # Vetorizado por janela (3 passagens sobre `vendas` inteiro, cada uma
+    # seguida de um `groupby("sku").sum()`), em vez de um filtro por SKU
+    # repetido 3.000+ vezes sobre as até 45.000 linhas de `vendas` — era o
+    # maior gargalo restante depois de corrigir os filtros equivalentes em
+    # `analisar_skus` (ver teste de performance com 3.000 SKUs/45.000 vendas).
     skus = sorted(vendas["sku"].unique())
-    linhas = []
-    for sku in skus:
-        vendas_sku = vendas[vendas["sku"] == sku]
-        linha: dict[str, object] = {"sku": sku}
-        for janela in JANELAS_DIAS:
-            corte_inicio = hoje - pd.Timedelta(days=janela)
-            sub = vendas_sku[(vendas_sku["data"] >= corte_inicio) & (vendas_sku["data"] < hoje)]
-            linha[f"velocidade_{janela}d_total"] = sub["quantidade"].sum() / janela
-            for canal_nome, canal_sufixo in CANAIS.items():
-                qtd_canal = sub.loc[sub["canal"] == canal_nome, "quantidade"].sum()
-                linha[f"velocidade_{janela}d_{canal_sufixo}"] = qtd_canal / janela
-        linhas.append(linha)
+    df = pd.DataFrame(index=pd.Index(skus, name="sku"))
+    for janela in JANELAS_DIAS:
+        df[f"velocidade_{janela}d_total"] = 0.0
+        for canal_sufixo in CANAIS.values():
+            df[f"velocidade_{janela}d_{canal_sufixo}"] = 0.0
 
-    df = pd.DataFrame(linhas).set_index("sku")
+    for janela in JANELAS_DIAS:
+        corte_inicio = hoje - pd.Timedelta(days=janela)
+        sub = vendas[(vendas["data"] >= corte_inicio) & (vendas["data"] < hoje)]
+
+        total_por_sku = sub.groupby("sku")["quantidade"].sum() / janela
+        df[f"velocidade_{janela}d_total"] = df.index.map(total_por_sku).fillna(0.0)
+
+        for canal_nome, canal_sufixo in CANAIS.items():
+            qtd_por_sku = sub.loc[sub["canal"] == canal_nome].groupby("sku")["quantidade"].sum() / janela
+            df[f"velocidade_{janela}d_{canal_sufixo}"] = df.index.map(qtd_por_sku).fillna(0.0)
 
     pesos_soma = sum(PESOS_VELOCIDADE_REFERENCIA.values())
     df["velocidade_referencia"] = sum(
@@ -82,6 +89,14 @@ def calcular_data_ruptura(hoje: pd.Timestamp, cobertura_dias: float | None) -> p
 def escolher_fornecedor_recomendado(fornecedores_sku: pd.DataFrame) -> pd.Series:
     """Escolhe o fornecedor recomendado para um SKU entre os ativos: menor custo
     unitário primeiro, com o menor lead time como critério de desempate."""
+    # Atalho para o caso comum (SKU com um único fornecedor cadastrado):
+    # `sort_values`/filtro booleano têm um custo fixo por chamada que pandas
+    # paga independente do tamanho do DataFrame — chamado 1x por SKU
+    # (milhares de vezes em produção), esse custo fixo é o que dominava o
+    # tempo total, não o tamanho de `fornecedores_sku` em si.
+    if len(fornecedores_sku) == 1:
+        return fornecedores_sku.iloc[0]
+
     ativos = fornecedores_sku[fornecedores_sku["ativo"]]
     if ativos.empty:
         ativos = fornecedores_sku  # fallback: nenhum ativo, considera todos
@@ -164,10 +179,15 @@ def classificar_urgencia(
     return "OK"
 
 
-def calcular_preco_venda_medio(vendas: pd.DataFrame, sku: str) -> float | None:
+def calcular_preco_venda_medio(vendas_sku: pd.DataFrame) -> float | None:
     """Preço médio de venda (ponderado pela quantidade) do SKU em todo o histórico
-    disponível. Usado como referência para estimar margem por fornecedor."""
-    vendas_sku = vendas[vendas["sku"] == sku]
+    disponível. Usado como referência para estimar margem por fornecedor.
+
+    Recebe o DataFrame já filtrado para o SKU (ver `analisar_skus`, que faz
+    esse filtro uma única vez por SKU usando um dict pré-agrupado por
+    `vendas.groupby("sku")`, em vez de cada chamada aqui refiltrar as
+    vendas inteiras — eram 3.000 filtros O(n) sobre até 45.000 linhas,
+    o maior gargalo de desempenho medido em `analisar_skus`)."""
     if vendas_sku.empty or vendas_sku["quantidade"].sum() == 0:
         return None
     receita = (vendas_sku["quantidade"] * vendas_sku["preco_unitario"]).sum()
@@ -318,13 +338,22 @@ def analisar_skus(
 
     velocidades = calcular_velocidade_vendas(vendas, hoje)
 
+    # Pré-agrupar fornecedores e vendas por SKU uma única vez, em vez de
+    # refiltrar o DataFrame inteiro a cada SKU dentro do loop abaixo —
+    # isso trocava um custo O(n_skus × n_fornecedores + n_skus × n_vendas)
+    # por O(n_fornecedores + n_vendas), essencial para rodar em segundos
+    # com milhares de SKUs e dezenas de milhares de linhas de venda.
+    fornecedores_por_sku = {sku: grupo for sku, grupo in fornecedores.groupby("sku")}
+    vendas_por_sku = {sku: grupo for sku, grupo in vendas.groupby("sku")}
+    vendas_vazio = vendas.iloc[0:0]
+
     linhas = []
     comparativos: dict[str, pd.DataFrame] = {}
 
-    for _, item_estoque in estoque.iterrows():
-        sku = item_estoque["sku"]
-        fornecedores_sku = fornecedores[fornecedores["sku"] == sku]
-        if fornecedores_sku.empty:
+    for item_estoque in estoque.itertuples(index=False):
+        sku = item_estoque.sku
+        fornecedores_sku = fornecedores_por_sku.get(sku)
+        if fornecedores_sku is None or fornecedores_sku.empty:
             raise ValueError(f"SKU {sku} não possui fornecedor cadastrado.")
 
         vel_row = velocidades.loc[sku] if sku in velocidades.index else pd.Series(
@@ -332,8 +361,8 @@ def analisar_skus(
         )
         velocidade_referencia = float(vel_row["velocidade_referencia"])
 
-        estoque_atual = int(item_estoque["estoque_atual"])
-        estoque_minimo = int(item_estoque["estoque_minimo"])
+        estoque_atual = int(item_estoque.estoque_atual)
+        estoque_minimo = int(item_estoque.estoque_minimo)
 
         fornecedor_recomendado = escolher_fornecedor_recomendado(fornecedores_sku)
         lead_time_dias = int(fornecedor_recomendado["lead_time_dias"])
@@ -357,7 +386,7 @@ def analisar_skus(
             ponto_pedido=ponto_pedido,
         )
 
-        preco_venda_medio = calcular_preco_venda_medio(vendas, sku)
+        preco_venda_medio = calcular_preco_venda_medio(vendas_por_sku.get(sku, vendas_vazio))
         margem_estimada = (
             preco_venda_medio - float(fornecedor_recomendado["custo_unitario"])
             if preco_venda_medio is not None
@@ -381,7 +410,7 @@ def analisar_skus(
         linhas.append(
             {
                 "sku": sku,
-                "produto": item_estoque["produto"],
+                "produto": item_estoque.produto,
                 "estoque_atual": estoque_atual,
                 "estoque_minimo": estoque_minimo,
                 "velocidade_7d_total": float(vel_row["velocidade_7d_total"]),
