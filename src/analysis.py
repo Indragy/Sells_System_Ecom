@@ -440,6 +440,16 @@ def calcular_indicadores_financeiros(
 
     classificacao_saude_compra = classificar_saude_compra(percentual_faturamento_comprometido)
 
+    # Capital imobilizado (Fase 1, item 6): dinheiro já parado em estoque
+    # HOJE, independente de qualquer compra sugerida — não é projeção, é o
+    # estoque atual x custo unitário, somado por SKU (ver `analisar_skus`).
+    capital_total_imobilizado_reais = (
+        float(resumo["valor_em_estoque_reais"].sum()) if "valor_em_estoque_reais" in resumo.columns else 0.0
+    )
+    capital_em_excesso_reais = (
+        float(resumo["valor_em_excesso_reais"].sum()) if "valor_em_excesso_reais" in resumo.columns else 0.0
+    )
+
     return {
         "dias_periodo_analisado": dias_periodo,
         "faturamento_total_periodo": faturamento_total_periodo,
@@ -451,6 +461,8 @@ def calcular_indicadores_financeiros(
         "saldo_projetado_apos_compras": saldo_projetado_apos_compras,
         "percentual_faturamento_comprometido": percentual_faturamento_comprometido,
         "classificacao_saude_compra": classificacao_saude_compra,
+        "capital_total_imobilizado_reais": capital_total_imobilizado_reais,
+        "capital_em_excesso_reais": capital_em_excesso_reais,
     }
 
 
@@ -605,6 +617,15 @@ def analisar_skus(
         if tem_multiplos_fornecedores:
             comparativos[sku] = comparar_fornecedores(fornecedores_sku, preco_venda_medio)
 
+        # Capital imobilizado (Fase 1, item 6): dinheiro já parado no estoque
+        # atual deste SKU, independente de qualquer compra sugerida.
+        # valor_em_excesso_reais isola a parte desse capital que está
+        # especificamente em itens sem giro ("Excesso") — os outros status
+        # (Crítico/Atenção/OK/Sem Giro) têm capital imobilizado, mas não é
+        # capital PARADO no sentido de "devia ter sido vendido e não foi".
+        valor_em_estoque_reais = estoque_atual * float(fornecedor_recomendado["custo_unitario"])
+        valor_em_excesso_reais = valor_em_estoque_reais if urgencia == "Excesso" else 0.0
+
         linhas.append(
             {
                 "sku": sku,
@@ -633,6 +654,8 @@ def analisar_skus(
                 "margem_percentual": margem_percentual,
                 "n_fornecedores": len(fornecedores_sku),
                 "tem_multiplos_fornecedores": tem_multiplos_fornecedores,
+                "valor_em_estoque_reais": valor_em_estoque_reais,
+                "valor_em_excesso_reais": valor_em_excesso_reais,
             }
         )
 

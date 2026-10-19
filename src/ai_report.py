@@ -868,6 +868,16 @@ def _secao_saude_financeira(financeiro: dict) -> list[str]:
 
     linhas.append(f"- Saldo projetado após as compras: **{_formatar_moeda(financeiro.get('saldo_projetado_apos_compras'))}**")
 
+    capital_total = financeiro.get("capital_total_imobilizado_reais")
+    capital_excesso = financeiro.get("capital_em_excesso_reais")
+    if capital_total is not None:
+        linhas.append(f"- Capital total imobilizado em estoque hoje: **{_formatar_moeda(capital_total)}**")
+        if capital_excesso:
+            linhas.append(
+                f"  - Desse total, **{_formatar_moeda(capital_excesso)}** está parado em itens sem giro "
+                "(\"Excesso\") — ver seção \"Capital Parado\" abaixo."
+            )
+
     if percentual is not None:
         linhas.append(
             f"- O impacto mensal das compras sugeridas representa **{percentual:.1f}%** do faturamento "
@@ -1006,6 +1016,25 @@ def _construir_doc_compras(payload: dict) -> str:
                 linhas.append(f"  - Fornecedores disponíveis: {'; '.join(partes)}.")
     else:
         linhas.append("Nenhum SKU em risco crítico no momento.")
+
+    em_excesso = [s for s in skus if s.get("urgencia") == "Excesso" and s.get("valor_em_excesso_reais")]
+    if em_excesso:
+        em_excesso.sort(key=lambda s: s.get("valor_em_excesso_reais", 0.0), reverse=True)
+        linhas.append("")
+        linhas.append("## Capital Parado (Excesso de Estoque)")
+        linhas.append("")
+        linhas.append(
+            "_Itens sem giro recente, com estoque muito acima do normal — dinheiro parado que "
+            "poderia estar em outro lugar._"
+        )
+        linhas.append("")
+        linhas.append("| SKU | Produto | Estoque Atual | Capital Parado |")
+        linhas.append("|---|---|---|---|")
+        for s in em_excesso:
+            linhas.append(
+                f"| {s['sku']} | {s['produto']} | {s['estoque_atual']} | "
+                f"{_formatar_moeda(s['valor_em_excesso_reais'])} |"
+            )
 
     linhas_rejeitadas = payload.get("linhas_rejeitadas") or []
     if linhas_rejeitadas:

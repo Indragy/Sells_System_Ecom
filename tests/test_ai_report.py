@@ -400,3 +400,39 @@ def test_documento_com_linhas_rejeitadas_lista_planilha_linha_e_motivo():
     assert "Linhas Rejeitadas na Importação" in doc
     assert "vendas.csv" in doc and "| 3 |" in doc and "canal desconhecido" in doc
     assert "estoque.csv" in doc and "| 5 |" in doc and "SKU duplicado" in doc
+
+
+# ---------------------------------------------------------------------------
+# _construir_doc_compras — seção "Capital Parado (Excesso de Estoque)"
+# (Fase 1, item 6)
+# ---------------------------------------------------------------------------
+def test_documento_sem_skus_em_excesso_nao_mostra_a_secao_de_capital_parado():
+    payload = _payload_minimo_para_documento()
+    payload["skus"] = [
+        {
+            "sku": "SKU_OK", "produto": "P", "urgencia": "OK", "quantidade_sugerida": 0,
+            "custo_estimado_compra": 0.0, "estoque_atual": 10, "valor_em_excesso_reais": 0.0,
+        }
+    ]
+    doc = _construir_doc_compras(payload)
+    assert "Capital Parado" not in doc
+
+
+def test_documento_com_sku_em_excesso_lista_capital_parado_ordenado_por_valor():
+    payload = _payload_minimo_para_documento()
+    payload["skus"] = [
+        {
+            "sku": "SKU_POUCO", "produto": "Pouco Parado", "urgencia": "Excesso", "quantidade_sugerida": 0,
+            "custo_estimado_compra": 0.0, "estoque_atual": 10, "valor_em_excesso_reais": 100.0,
+        },
+        {
+            "sku": "SKU_MUITO", "produto": "Muito Parado", "urgencia": "Excesso", "quantidade_sugerida": 0,
+            "custo_estimado_compra": 0.0, "estoque_atual": 500, "valor_em_excesso_reais": 9000.0,
+        },
+    ]
+    doc = _construir_doc_compras(payload)
+
+    assert "Capital Parado (Excesso de Estoque)" in doc
+    pos_muito = doc.index("SKU_MUITO")
+    pos_pouco = doc.index("SKU_POUCO")
+    assert pos_muito < pos_pouco  # maior valor parado aparece primeiro

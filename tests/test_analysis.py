@@ -661,11 +661,11 @@ def test_calcular_desvio_padrao_sem_nenhuma_venda_na_janela_e_zero():
     assert calcular_pico_demanda_diaria(vendas_vazio, HOJE) == 0.0
 
 
-def _fornecedor_unico(lead_time_dias=10, lead_time_maximo_dias=None, custo_unitario=20.0):
+def _fornecedor_unico(sku="SKU_X", lead_time_dias=10, lead_time_maximo_dias=None, custo_unitario=20.0):
     return _fornecedores_df(
         [
             {
-                "sku": "SKU_X",
+                "sku": sku,
                 "fornecedor": "Fornecedor Único",
                 "lead_time_dias": lead_time_dias,
                 "lead_time_maximo_dias": lead_time_maximo_dias if lead_time_maximo_dias is not None else lead_time_dias,
@@ -730,3 +730,68 @@ def test_estoque_minimo_ausente_com_historico_curto_usa_fallback_pico_demanda():
     linha = resultado.resumo.iloc[0]
     assert linha["estoque_minimo_origem"] == "calculado_fallback_pico_demanda"
     assert linha["estoque_minimo"] >= 0
+
+
+# ---------------------------------------------------------------------------
+# Fase 1, item 6: capital imobilizado e excesso por SKU
+# ---------------------------------------------------------------------------
+def test_sku_em_excesso_tem_valor_em_excesso_igual_ao_valor_em_estoque():
+    # sem nenhuma venda recente e com estoque em mãos -> classificado "Excesso"
+    # (ver classificar_urgencia).
+    vendas = _vendas_vazio()
+    estoque = _estoque_df(
+        [{"sku": "SKU_PARADO", "produto": "Produto Parado", "estoque_atual": 100, "estoque_minimo": 0, "deposito": "Central"}]
+    )
+    resultado = analisar_skus(vendas, estoque, _fornecedor_unico(sku="SKU_PARADO", custo_unitario=12.5), hoje=HOJE)
+
+    linha = resultado.resumo.iloc[0]
+    assert linha["urgencia"] == "Excesso"
+    assert linha["valor_em_estoque_reais"] == pytest.approx(1250.0)  # 100 * 12.5
+    assert linha["valor_em_excesso_reais"] == pytest.approx(linha["valor_em_estoque_reais"])
+
+
+def test_sku_nao_excesso_tem_valor_em_excesso_zero_mas_capital_imobilizado_positivo():
+    vendas = _vendas_df(
+        [
+            {"data": "2026-09-16", "sku": "SKU_OK", "canal": "Mercado Livre", "quantidade": 2, "preco_unitario": 50.0},
+        ]
+    )
+    estoque = _estoque_df(
+        [{"sku": "SKU_OK", "produto": "Produto OK", "estoque_atual": 10, "estoque_minimo": 0, "deposito": "Central"}]
+    )
+    resultado = analisar_skus(vendas, estoque, _fornecedor_unico(sku="SKU_OK", custo_unitario=12.5), hoje=HOJE)
+
+    linha = resultado.resumo.iloc[0]
+    assert linha["urgencia"] != "Excesso"
+    assert linha["valor_em_estoque_reais"] == pytest.approx(125.0)  # 10 * 12.5
+    assert linha["valor_em_excesso_reais"] == 0.0
+
+
+def test_capital_imobilizado_agregado_bate_com_a_soma_manual_dos_skus():
+    vendas = _vendas_vazio()
+    estoque = _estoque_df(
+        [
+            {"sku": "SKU_A", "produto": "A", "estoque_atual": 100, "estoque_minimo": 0, "deposito": "Central"},
+            {"sku": "SKU_B", "produto": "B", "estoque_atual": 50, "estoque_minimo": 0, "deposito": "Central"},
+        ]
+    )
+    fornecedores = _fornecedores_df(
+        [
+            {
+                "sku": "SKU_A", "fornecedor": "F1", "lead_time_dias": 10, "lead_time_maximo_dias": 10,
+                "quantidade_minima_pedido": 1, "custo_unitario": 10.0, "ativo": True,
+            },
+            {
+                "sku": "SKU_B", "fornecedor": "F1", "lead_time_dias": 10, "lead_time_maximo_dias": 10,
+                "quantidade_minima_pedido": 1, "custo_unitario": 4.0, "ativo": True,
+            },
+        ]
+    )
+    resultado = analisar_skus(vendas, estoque, fornecedores, hoje=HOJE)
+
+    soma_manual_imobilizado = resultado.resumo["valor_em_estoque_reais"].sum()
+    soma_manual_excesso = resultado.resumo["valor_em_excesso_reais"].sum()
+    assert resultado.financeiro["capital_total_imobilizado_reais"] == pytest.approx(soma_manual_imobilizado)
+    assert resultado.financeiro["capital_em_excesso_reais"] == pytest.approx(soma_manual_excesso)
+    # ambos SKUs sem venda recente e com estoque -> ambos em excesso -> os dois totais coincidem
+    assert resultado.financeiro["capital_em_excesso_reais"] == pytest.approx(1200.0)  # 100*10 + 50*4
