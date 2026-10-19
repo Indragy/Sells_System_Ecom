@@ -108,7 +108,14 @@ ESTOQUE_COLUNAS = {
     "sku": "string",
     "produto": "string",
     "estoque_atual": "int64",
-    "estoque_minimo": "int64",
+    # "Int64" (maiúsculo — tipo nullable do pandas, não o "int64" numpy comum)
+    # porque quando a coluna não vem na planilha, `ler_estoque` preenche com
+    # pd.NA em vez de 0: 0 significa "usuário decidiu não ter buffer", NA
+    # significa "usuário não informou nada" — e só o segundo caso faz
+    # `analysis.analisar_skus` calcular um estoque de segurança estatístico
+    # (ver Fase 1, item 5). Um int64 comum não consegue representar essa
+    # diferença (não existe NA nele).
+    "estoque_minimo": "Int64",
     "deposito": "string",
 }
 
@@ -116,6 +123,11 @@ FORNECEDORES_COLUNAS = {
     "sku": "string",
     "fornecedor": "string",
     "lead_time_dias": "int64",
+    # Opcional na planilha (ver SINONIMOS_FORNECEDORES/`ler_fornecedores`):
+    # quando ausente, `ler_fornecedores` preenche com o próprio
+    # `lead_time_dias` antes da validação de colunas, então aqui sempre
+    # chega preenchida — por isso "int64" comum, sem precisar ser nullable.
+    "lead_time_maximo_dias": "int64",
     "quantidade_minima_pedido": "int64",
     "custo_unitario": "float64",
     "ativo": "bool",
@@ -213,6 +225,17 @@ SINONIMOS_FORNECEDORES: dict[str, set[str]] = {
         "prazo_entrega",
         "prazo_de_entrega_dias",
     },
+    # Opcional (ver DEFAULTS_FORNECEDORES/`ler_fornecedores`): pior caso de
+    # lead time já visto desse fornecedor, usado pelo método de fallback
+    # (pico de demanda) do estoque de segurança calculado (Fase 1, item 5)
+    # quando o SKU tem pouco histórico de venda para o método estatístico.
+    "lead_time_maximo_dias": {
+        "lead_time_maximo_dias",
+        "lead_time_maximo",
+        "prazo_entrega_maximo_dias",
+        "prazo_maximo_entrega",
+        "lead_time_pior_caso",
+    },
     "quantidade_minima_pedido": {
         "quantidade_minima_pedido",
         "pedido_minimo_unidades",
@@ -237,7 +260,13 @@ SINONIMOS_FORNECEDORES: dict[str, set[str]] = {
 # delas é um dado de negócio sensível (preço, custo, quantidade); são todas
 # metadados ou convenções seguras (ex.: fornecedor listado é considerado ativo
 # até dizerem o contrário).
-DEFAULTS_ESTOQUE = {"estoque_minimo": 0, "deposito": "Não informado"}
+# `estoque_minimo` (estoque.csv) e `lead_time_maximo_dias` (fornecedores.csv)
+# NÃO entram aqui porque o valor-padrão de cada um não é uma constante fixa
+# (ver o tratamento específico em `ler_estoque`/`ler_fornecedores`): o
+# primeiro precisa ficar indistinguível de "ausente" (pd.NA) para
+# `analysis.analisar_skus` saber quando calcular um estoque de segurança; o
+# segundo copia o valor de `lead_time_dias` da própria linha.
+DEFAULTS_ESTOQUE = {"deposito": "Não informado"}
 DEFAULTS_FORNECEDORES = {"ativo": True}
 
 
@@ -352,7 +381,11 @@ def _parse_numero_br(serie: pd.Series) -> pd.Series:
         return serie
 
     def _limpar(valor: object) -> object:
-        if valor is None or (isinstance(valor, float) and pd.isna(valor)):
+        # `pd.isna` (em vez de só checar `isinstance(valor, float)`) também
+        # reconhece `pd.NA` (coluna nullable "Int64", ver `estoque_minimo`
+        # ausente em `ler_estoque`) e `pd.NaT`, não só `float('nan')` —
+        # sem isso, um valor ausente virava o texto literal "<NA>" aqui.
+        if valor is None or pd.isna(valor):
             return valor
         texto = str(valor).strip()
         texto = re.sub(r"[^\d,.\-]", "", texto)  # remove "R$", espaços, etc.
@@ -437,7 +470,7 @@ def _converter_tipos(df: pd.DataFrame, esperado: dict[str, str], nome_planilha: 
                 df[coluna] = df[coluna].astype("string").str.strip()
             elif tipo == "bool":
                 df[coluna] = _parse_booleano_pt(df[coluna]).astype("bool")
-            elif tipo in ("float64", "int64"):
+            elif tipo in ("float64", "int64", "Int64"):
                 df[coluna] = _parse_numero_br(df[coluna]).astype(tipo)
             else:
                 df[coluna] = df[coluna].astype(tipo)
@@ -586,6 +619,22 @@ def ler_estoque(
     if avisos is not None:
         avisos.extend(novos_avisos)
 
+    # `estoque_minimo` ausente vira pd.NA (nunca 0): 0 é uma decisão do
+    # usuário ("não quero buffer neste SKU"), NA é "o usuário não informou
+    # nada" — só o segundo caso faz `analysis.analisar_skus` calcular um
+    # estoque de segurança estatístico/fallback em vez de usar um override
+    # manual (Fase 1, item 5). Fora do dict genérico de DEFAULTS_ESTOQUE
+    # porque o valor não é uma constante simples (é "ausente", não um
+    # valor-padrão de negócio).
+    if "estoque_minimo" not in df.columns:
+        df["estoque_minimo"] = pd.NA
+        if avisos is not None:
+            avisos.append(
+                "estoque.csv: coluna 'estoque_minimo' ausente — o Alfred vai calcular um valor "
+                "estatisticamente para cada SKU em vez de assumir 0 (ver 'estoque_minimo_origem' "
+                "no resultado da análise)"
+            )
+
     _validar_colunas(df, ESTOQUE_COLUNAS, "estoque.csv")
     df = _converter_tipos(df, ESTOQUE_COLUNAS, "estoque.csv")
 
@@ -618,6 +667,22 @@ def ler_fornecedores(caminho: str | Path, avisos: list[str] | None = None) -> pd
     df, novos_avisos = _mapear_colunas(df, SINONIMOS_FORNECEDORES, DEFAULTS_FORNECEDORES, "fornecedores.csv")
     if avisos is not None:
         avisos.extend(novos_avisos)
+
+    # `lead_time_maximo_dias` ausente copia o próprio `lead_time_dias` da
+    # linha (pior caso = caso normal, já que não há dado melhor) — usado só
+    # pelo método de fallback do estoque de segurança calculado quando o SKU
+    # tem pouco histórico de venda (ver analysis.py, Fase 1 item 5). Fora do
+    # dict genérico de DEFAULTS_FORNECEDORES porque o valor-padrão não é uma
+    # constante: depende de outra coluna da própria linha.
+    if "lead_time_maximo_dias" not in df.columns:
+        df["lead_time_maximo_dias"] = df["lead_time_dias"]
+        if avisos is not None:
+            avisos.append(
+                "fornecedores.csv: coluna 'lead_time_maximo_dias' ausente — assumido igual a "
+                "'lead_time_dias' (sem o pior caso real do fornecedor, o estoque de segurança "
+                "calculado por fallback de pico de demanda fica MENOS conservador do que seria "
+                "com o dado real — informe o lead time máximo já visto para um buffer mais seguro)"
+            )
 
     _validar_colunas(df, FORNECEDORES_COLUNAS, "fornecedores.csv")
     df = _converter_tipos(df, FORNECEDORES_COLUNAS, "fornecedores.csv")

@@ -13,6 +13,7 @@ import io
 import sys
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
@@ -92,8 +93,13 @@ def test_data_dd_mm_aaaa_nao_e_confundida_com_mes_15():
 def test_colunas_opcionais_ausentes_recebem_valor_padrao():
     dados = _carregar_mundo_real()
 
-    assert dados.estoque.loc[0, "estoque_minimo"] == 0
+    # estoque_minimo ausente vira NA, não 0 (Fase 1, item 5): 0 é uma decisão
+    # do usuário, NA é "não informado" e aciona o cálculo estatístico em
+    # analysis.analisar_skus — ver test_analysis.py para esse comportamento.
+    assert dados.estoque.loc[0, "estoque_minimo"] is pd.NA
     assert bool(dados.fornecedores.loc[0, "ativo"]) is True
+    # lead_time_maximo_dias ausente copia lead_time_dias da própria linha (20).
+    assert dados.fornecedores.loc[0, "lead_time_maximo_dias"] == 20
 
 
 def test_avisos_relatam_todos_os_mapeamentos_e_defaults_aplicados():

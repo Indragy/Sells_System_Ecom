@@ -37,11 +37,13 @@ def _gerar_dados_sinteticos(seed: int = 42):
         }
     )
 
+    lead_time_dias = rng.integers(3, 30, size=N_SKUS)
     fornecedores = pd.DataFrame(
         {
             "sku": skus,
             "fornecedor": [f"Fornecedor {i % 50}" for i in range(N_SKUS)],
-            "lead_time_dias": rng.integers(3, 30, size=N_SKUS),
+            "lead_time_dias": lead_time_dias,
+            "lead_time_maximo_dias": lead_time_dias + rng.integers(0, 10, size=N_SKUS),
             "quantidade_minima_pedido": rng.integers(10, 200, size=N_SKUS),
             "custo_unitario": rng.uniform(5.0, 200.0, size=N_SKUS),
             "ativo": True,

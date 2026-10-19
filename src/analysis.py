@@ -33,6 +33,161 @@ PESOS_VELOCIDADE_REFERENCIA = {7: 0.5, 14: 0.3, 30: 0.2}
 HORIZONTE_COBERTURA_ALVO_DIAS = 30  # até quantos dias de estoque a compra sugerida deve cobrir
 LIMIAR_EXCESSO_DIAS = 60  # cobertura acima disso é considerada estoque parado
 
+# Estoque de segurança calculado (Fase 1, item 5): portado de
+# alfred-saas/alfred/engine/formulas.py, em float em vez de Decimal — este
+# módulo já é float/pandas do início ao fim, então usar Decimal só aqui
+# criaria conversões de ida e volta sem ganho real de precisão (estoque de
+# segurança é sempre arredondado para um número inteiro de unidades).
+#
+# Duas fórmulas coexistem pela mesma razão documentada em alfred-saas/
+# CLAUDE.md: a estatística (regra, por classe ABC) precisa de histórico
+# suficiente para um desvio-padrão confiável; a de pico de demanda é o
+# fallback para SKU com pouco histórico de venda.
+Z_POR_CLASSE_ABC: dict[str, float] = {"A": 1.645, "B": 1.282, "C": 1.036}
+LIMIAR_DIAS_HISTORICO_PARA_METODO_ESTATISTICO = 30
+JANELA_DIAS_DEMANDA_DIARIA = 90  # histórico usado para desvio-padrão/pico de demanda diária
+
+
+def escolher_metodo_estoque_seguranca(dias_de_historico: int) -> str:
+    """Decide qual método de estoque de segurança usar para um SKU: "estatistico"
+    (regra) ou "fallback_pico_demanda" (SKU com menos de
+    `LIMIAR_DIAS_HISTORICO_PARA_METODO_ESTATISTICO` dias de histórico de venda —
+    desvio-padrão não é confiável com tão pouco dado). Quem chama esta função
+    sempre sinaliza em `avisos` quando o retorno for o fallback (nunca é uma
+    troca silenciosa) — ver `estoque_minimo_origem` no resultado de `analisar_skus`."""
+    if dias_de_historico < LIMIAR_DIAS_HISTORICO_PARA_METODO_ESTATISTICO:
+        return "fallback_pico_demanda"
+    return "estatistico"
+
+
+def calcular_estoque_seguranca_estatistico(
+    desvio_padrao_demanda_diaria: float, lead_time_dias: float, classe_abc: str
+) -> float:
+    """Estoque de segurança = z × desvio-padrão da demanda diária × √lead time,
+    com z pelo nível de serviço da classe ABC do SKU (A=95%, B=90%, C=85%)."""
+    z = Z_POR_CLASSE_ABC[classe_abc]
+    bruto = z * desvio_padrao_demanda_diaria * math.sqrt(max(lead_time_dias, 0.0))
+    return max(bruto, 0.0)
+
+
+def calcular_estoque_seguranca_fallback_pico_demanda(
+    pico_demanda_diaria: float,
+    lead_time_maximo_dias: float,
+    demanda_diaria_planejada: float,
+    lead_time_dias: float,
+) -> float:
+    """Pior caso de demanda no maior lead time já visto do fornecedor, menos o
+    consumo esperado no lead time normal — usado só quando não há histórico
+    suficiente para o método estatístico (ver `escolher_metodo_estoque_seguranca`)."""
+    bruto = pico_demanda_diaria * lead_time_maximo_dias - demanda_diaria_planejada * lead_time_dias
+    return max(bruto, 0.0)
+
+
+def _serie_diaria_demanda(
+    vendas_sku: pd.DataFrame, hoje: pd.Timestamp, janela_dias: int = JANELA_DIAS_DEMANDA_DIARIA
+) -> pd.Series:
+    """Demanda diária (soma de `quantidade`) do SKU nos últimos `janela_dias`
+    antes de `hoje`, com um dia por índice, preenchendo com 0 qualquer dia
+    sem nenhuma venda (nunca omitindo-o) — omitir dias sem venda sub-estimaria
+    tanto o desvio-padrão quanto o pico real de demanda."""
+    corte_inicio = (hoje - pd.Timedelta(days=janela_dias)).normalize()
+    fim = hoje.normalize()
+    sub = vendas_sku[(vendas_sku["data"] >= corte_inicio) & (vendas_sku["data"] < fim)]
+    por_dia = sub.groupby(sub["data"].dt.normalize())["quantidade"].sum()
+    indice_completo = pd.date_range(corte_inicio, fim - pd.Timedelta(days=1), freq="D")
+    if len(indice_completo) == 0:
+        return pd.Series(dtype="float64")
+    return por_dia.reindex(indice_completo, fill_value=0).astype("float64")
+
+
+def calcular_desvio_padrao_demanda_diaria(
+    vendas_sku: pd.DataFrame, hoje: pd.Timestamp, janela_dias: int = JANELA_DIAS_DEMANDA_DIARIA
+) -> float:
+    """Desvio-padrão (amostral) da demanda diária do SKU na janela recente.
+    Usado pelo método estatístico de estoque de segurança."""
+    serie = _serie_diaria_demanda(vendas_sku, hoje, janela_dias)
+    if len(serie) < 2:
+        return 0.0
+    desvio = serie.std(ddof=1)
+    return float(desvio) if pd.notna(desvio) else 0.0
+
+
+def calcular_pico_demanda_diaria(
+    vendas_sku: pd.DataFrame, hoje: pd.Timestamp, janela_dias: int = JANELA_DIAS_DEMANDA_DIARIA
+) -> float:
+    """Maior demanda num único dia do SKU na janela recente. Usado pelo
+    método de fallback (pico de demanda) de estoque de segurança."""
+    serie = _serie_diaria_demanda(vendas_sku, hoje, janela_dias)
+    if serie.empty:
+        return 0.0
+    return float(serie.max())
+
+
+def _demanda_diaria_estatisticas_por_sku(
+    vendas: pd.DataFrame, hoje: pd.Timestamp, janela_dias: int = JANELA_DIAS_DEMANDA_DIARIA
+) -> tuple[pd.Series, pd.Series]:
+    """Equivalente a chamar `calcular_desvio_padrao_demanda_diaria` e
+    `calcular_pico_demanda_diaria` para cada SKU, mas calculando TODOS os
+    SKUs de uma vez (um único groupby + pivot sobre `vendas` inteiro) em vez
+    de um `groupby` por SKU dentro de um loop de milhares de iterações — o
+    custo fixo de `groupby`/`date_range` por chamada do pandas é que dominava
+    o tempo (mesmo padrão já corrigido em `calcular_velocidade_vendas` e
+    `escolher_fornecedor_recomendado`; sem isso, o estoque de segurança
+    calculado para SKUs sem `estoque_minimo` informado levava ~13s para
+    3.000 SKUs, acima da meta de desempenho da Fase 1).
+
+    Retorna (desvio_padrao_por_sku, pico_por_sku), ambas `pd.Series`
+    indexadas por sku; um SKU sem nenhuma venda na janela simplesmente não
+    aparece em nenhuma das duas (quem chama usa 0.0 como padrão)."""
+    corte_inicio = (hoje - pd.Timedelta(days=janela_dias)).normalize()
+    fim = hoje.normalize()
+    sub = vendas[(vendas["data"] >= corte_inicio) & (vendas["data"] < fim)]
+    indice_completo = pd.date_range(corte_inicio, fim - pd.Timedelta(days=1), freq="D")
+
+    if sub.empty or len(indice_completo) < 2:
+        vazio = pd.Series(dtype="float64")
+        return vazio, vazio
+
+    tabela = (
+        sub.groupby([sub["sku"], sub["data"].dt.normalize()])["quantidade"]
+        .sum()
+        .unstack(fill_value=0)
+        .reindex(columns=indice_completo, fill_value=0)
+    )
+    return tabela.std(axis=1, ddof=1), tabela.max(axis=1)
+
+
+def calcular_classe_abc(vendas: pd.DataFrame) -> pd.Series:
+    """Classificação ABC **simplificada** por faturamento no período —
+    aproximação documentada, não uma curva ABC de verdade por margem/
+    estratégia de negócio (gap conhecido, sem curva ABC própria no sistema
+    ainda; ver alfred-saas/CLAUDE.md, "Fornecedor canônico ainda não
+    modelado"). Critério: SKUs ordenados por faturamento no período,
+    decrescente; os 20% primeiros (por contagem de SKU) = classe A, os 30%
+    seguintes = classe B, os 50% restantes = classe C.
+
+    Usada só para escolher o nível de serviço (z) do estoque de segurança
+    estatístico — nunca para nenhuma outra decisão de negócio. SKU sem
+    nenhum faturamento positivo no período não aparece no resultado; quem
+    chama usa "C" (menor z) como padrão nesse caso.
+    """
+    if vendas.empty:
+        return pd.Series(dtype="string")
+
+    faturamento_por_sku = (vendas["quantidade"] * vendas["preco_unitario"]).groupby(vendas["sku"]).sum()
+    faturamento_por_sku = faturamento_por_sku[faturamento_por_sku > 0].sort_values(ascending=False)
+
+    n = len(faturamento_por_sku)
+    if n == 0:
+        return pd.Series(dtype="string")
+
+    corte_a = math.ceil(n * 0.20)
+    corte_b = math.ceil(n * 0.50)
+    classes = pd.Series("C", index=faturamento_por_sku.index, dtype="string")
+    classes.iloc[:corte_a] = "A"
+    classes.iloc[corte_a:corte_b] = "B"
+    return classes
+
 
 def calcular_velocidade_vendas(vendas: pd.DataFrame, hoje: pd.Timestamp) -> pd.DataFrame:
     """Velocidade de venda (unidades/dia) por SKU, em médias móveis de 7/14/30 dias,
@@ -347,6 +502,18 @@ def analisar_skus(
     vendas_por_sku = {sku: grupo for sku, grupo in vendas.groupby("sku")}
     vendas_vazio = vendas.iloc[0:0]
 
+    # Pré-calculado uma vez para todo o lote (nunca por SKU, mesmo motivo de
+    # desempenho acima): dias de histórico de venda por SKU, para decidir o
+    # método de estoque de segurança (ver `escolher_metodo_estoque_seguranca`),
+    # e a classificação ABC simplificada, para o nível de serviço do método
+    # estatístico (ver `calcular_classe_abc`).
+    if not vendas.empty:
+        dias_historico_por_sku = ((hoje - vendas.groupby("sku")["data"].min()).dt.days).to_dict()
+    else:
+        dias_historico_por_sku = {}
+    classes_abc_por_sku = calcular_classe_abc(vendas).to_dict()
+    desvio_padrao_por_sku, pico_demanda_por_sku = _demanda_diaria_estatisticas_por_sku(vendas, hoje)
+
     linhas = []
     comparativos: dict[str, pd.DataFrame] = {}
 
@@ -362,10 +529,41 @@ def analisar_skus(
         velocidade_referencia = float(vel_row["velocidade_referencia"])
 
         estoque_atual = int(item_estoque.estoque_atual)
-        estoque_minimo = int(item_estoque.estoque_minimo)
 
         fornecedor_recomendado = escolher_fornecedor_recomendado(fornecedores_sku)
         lead_time_dias = int(fornecedor_recomendado["lead_time_dias"])
+
+        # Estoque de segurança: um valor manual informado pelo usuário em
+        # estoque.csv (mesmo quando esse valor é 0 — uma decisão legítima de
+        # "não quero buffer neste SKU") é sempre o override final, nunca
+        # sobrescrito. Só quando a coluna está genuinamente ausente (pd.NA,
+        # ver ingest.DEFAULTS_ESTOQUE) o Alfred calcula um valor — estatístico
+        # quando há histórico de venda suficiente, ou pelo método de pico de
+        # demanda como fallback (ver `escolher_metodo_estoque_seguranca`).
+        vendas_sku = vendas_por_sku.get(sku, vendas_vazio)
+        if pd.notna(item_estoque.estoque_minimo):
+            estoque_minimo = int(item_estoque.estoque_minimo)
+            estoque_minimo_origem = "manual"
+        else:
+            dias_historico = dias_historico_por_sku.get(sku, 0)
+            metodo = escolher_metodo_estoque_seguranca(dias_historico)
+            if metodo == "estatistico":
+                desvio = float(desvio_padrao_por_sku.get(sku, 0.0))
+                desvio = desvio if pd.notna(desvio) else 0.0
+                classe_abc = classes_abc_por_sku.get(sku, "C")
+                estoque_minimo_bruto = calcular_estoque_seguranca_estatistico(desvio, lead_time_dias, classe_abc)
+                estoque_minimo_origem = "calculado_estatistico"
+            else:
+                pico = float(pico_demanda_por_sku.get(sku, 0.0))
+                lead_time_maximo_dias = int(fornecedor_recomendado["lead_time_maximo_dias"])
+                estoque_minimo_bruto = calcular_estoque_seguranca_fallback_pico_demanda(
+                    pico_demanda_diaria=pico,
+                    lead_time_maximo_dias=lead_time_maximo_dias,
+                    demanda_diaria_planejada=velocidade_referencia,
+                    lead_time_dias=lead_time_dias,
+                )
+                estoque_minimo_origem = "calculado_fallback_pico_demanda"
+            estoque_minimo = math.ceil(estoque_minimo_bruto)
 
         cobertura_dias = calcular_cobertura(estoque_atual, velocidade_referencia)
         data_ruptura = calcular_data_ruptura(hoje, cobertura_dias)
@@ -386,7 +584,7 @@ def analisar_skus(
             ponto_pedido=ponto_pedido,
         )
 
-        preco_venda_medio = calcular_preco_venda_medio(vendas_por_sku.get(sku, vendas_vazio))
+        preco_venda_medio = calcular_preco_venda_medio(vendas_sku)
         margem_estimada = (
             preco_venda_medio - float(fornecedor_recomendado["custo_unitario"])
             if preco_venda_medio is not None
@@ -413,6 +611,7 @@ def analisar_skus(
                 "produto": item_estoque.produto,
                 "estoque_atual": estoque_atual,
                 "estoque_minimo": estoque_minimo,
+                "estoque_minimo_origem": estoque_minimo_origem,
                 "velocidade_7d_total": float(vel_row["velocidade_7d_total"]),
                 "velocidade_14d_total": float(vel_row["velocidade_14d_total"]),
                 "velocidade_30d_total": float(vel_row["velocidade_30d_total"]),

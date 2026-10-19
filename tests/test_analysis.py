@@ -23,16 +23,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from analysis import (  # noqa: E402
     ErroPrecificacao,
     analisar_skus,
+    calcular_classe_abc,
     calcular_cobertura,
     calcular_data_ruptura,
+    calcular_desvio_padrao_demanda_diaria,
+    calcular_estoque_seguranca_estatistico,
+    calcular_estoque_seguranca_fallback_pico_demanda,
     calcular_indicadores_financeiros,
     calcular_mensalizacao_compra,
+    calcular_pico_demanda_diaria,
     calcular_ponto_pedido,
     calcular_preco_venda,
     calcular_quantidade_sugerida,
     calcular_velocidade_vendas,
     classificar_urgencia,
     comparar_fornecedores,
+    escolher_metodo_estoque_seguranca,
 )
 
 HOJE = pd.Timestamp("2026-09-17")
@@ -555,3 +561,172 @@ def test_calcular_preco_venda_percentuais_somando_100_ou_mais_levanta_erro():
 def test_calcular_preco_venda_sem_canal_nem_frete_funciona_so_com_custo_e_margem():
     resultado = calcular_preco_venda(custo_produto=100, margem_desejada_percentual=20)
     assert resultado["preco_venda_reais"] == pytest.approx(125.0)
+
+
+# ---------------------------------------------------------------------------
+# Fase 1, item 5: estoque de segurança calculado, com override manual
+# ---------------------------------------------------------------------------
+def test_escolher_metodo_estoque_seguranca_respeita_o_limiar_de_30_dias():
+    assert escolher_metodo_estoque_seguranca(29) == "fallback_pico_demanda"
+    assert escolher_metodo_estoque_seguranca(30) == "estatistico"
+    assert escolher_metodo_estoque_seguranca(0) == "fallback_pico_demanda"
+
+
+def test_calcular_estoque_seguranca_estatistico_formula_z_sigma_raiz_lead_time():
+    # z(A)=1.645, desvio=2, lead_time=9 dias -> 1.645 * 2 * 3 = 9.87
+    resultado = calcular_estoque_seguranca_estatistico(
+        desvio_padrao_demanda_diaria=2.0, lead_time_dias=9, classe_abc="A"
+    )
+    assert resultado == pytest.approx(9.87)
+    # classe C (z menor) produz um buffer menor que classe A nas mesmas condições
+    resultado_c = calcular_estoque_seguranca_estatistico(
+        desvio_padrao_demanda_diaria=2.0, lead_time_dias=9, classe_abc="C"
+    )
+    assert resultado_c < resultado
+
+
+def test_calcular_estoque_seguranca_fallback_pico_demanda_formula():
+    # pico 10/dia, lead_time_maximo 20 dias, demanda planejada 4/dia, lead_time normal 10 dias
+    # -> 10*20 - 4*10 = 200 - 40 = 160
+    resultado = calcular_estoque_seguranca_fallback_pico_demanda(
+        pico_demanda_diaria=10.0, lead_time_maximo_dias=20, demanda_diaria_planejada=4.0, lead_time_dias=10
+    )
+    assert resultado == pytest.approx(160.0)
+
+
+def test_calcular_estoque_seguranca_fallback_nunca_fica_negativo():
+    # quando o consumo esperado no lead time normal supera o pior caso, o
+    # buffer é 0 (não negativo) — não existe "estoque de segurança negativo".
+    resultado = calcular_estoque_seguranca_fallback_pico_demanda(
+        pico_demanda_diaria=1.0, lead_time_maximo_dias=5, demanda_diaria_planejada=10.0, lead_time_dias=10
+    )
+    assert resultado == 0.0
+
+
+def test_calcular_classe_abc_pareto_simplificado_por_contagem_de_sku():
+    # 10 SKUs com faturamento decrescente: 2 primeiros (20%) = A, 3 seguintes
+    # (30%) = B, 5 restantes (50%) = C.
+    linhas = []
+    for i in range(10):
+        linhas.append(
+            {
+                "data": "2026-09-01",
+                "sku": f"SKU{i}",
+                "canal": "Mercado Livre",
+                "quantidade": 10 - i,  # faturamento decrescente: SKU0 > SKU1 > ... > SKU9
+                "preco_unitario": 100.0,
+            }
+        )
+    vendas = _vendas_df(linhas)
+    classes = calcular_classe_abc(vendas)
+
+    assert classes["SKU0"] == "A" and classes["SKU1"] == "A"
+    assert classes["SKU2"] == "B" and classes["SKU3"] == "B" and classes["SKU4"] == "B"
+    assert all(classes[f"SKU{i}"] == "C" for i in range(5, 10))
+
+
+def _vendas_vazio() -> pd.DataFrame:
+    return pd.DataFrame(columns=["data", "sku", "canal", "quantidade", "preco_unitario"]).astype(
+        {"data": "datetime64[ns]", "quantidade": "int64", "preco_unitario": "float64"}
+    )
+
+
+def test_calcular_classe_abc_sem_vendas_devolve_serie_vazia():
+    assert calcular_classe_abc(_vendas_vazio()).empty
+
+
+def test_calcular_desvio_padrao_e_pico_demanda_diaria_contam_dias_sem_venda_como_zero():
+    # vendas só em 2 dos últimos 90 dias -> desvio-padrão deve refletir os
+    # ~88 dias de demanda zero, não só os 2 dias com venda.
+    vendas = _vendas_df(
+        [
+            {"data": "2026-09-01", "sku": "SKU_X", "canal": "Mercado Livre", "quantidade": 100, "preco_unitario": 10.0},
+            {"data": "2026-09-05", "sku": "SKU_X", "canal": "Mercado Livre", "quantidade": 100, "preco_unitario": 10.0},
+        ]
+    )
+    vendas_sku = vendas[vendas["sku"] == "SKU_X"]
+    pico = calcular_pico_demanda_diaria(vendas_sku, HOJE)
+    desvio = calcular_desvio_padrao_demanda_diaria(vendas_sku, HOJE)
+
+    assert pico == 100.0
+    # com a maioria dos ~90 dias em 0 e só 2 dias em 100, o desvio-padrão é
+    # bem alto (longe de 0, que seria o caso se os dias sem venda fossem
+    # ignorados em vez de contados como 0).
+    assert desvio > 10.0
+
+
+def test_calcular_desvio_padrao_sem_nenhuma_venda_na_janela_e_zero():
+    vendas_vazio = _vendas_vazio()
+    assert calcular_desvio_padrao_demanda_diaria(vendas_vazio, HOJE) == 0.0
+    assert calcular_pico_demanda_diaria(vendas_vazio, HOJE) == 0.0
+
+
+def _fornecedor_unico(lead_time_dias=10, lead_time_maximo_dias=None, custo_unitario=20.0):
+    return _fornecedores_df(
+        [
+            {
+                "sku": "SKU_X",
+                "fornecedor": "Fornecedor Único",
+                "lead_time_dias": lead_time_dias,
+                "lead_time_maximo_dias": lead_time_maximo_dias if lead_time_maximo_dias is not None else lead_time_dias,
+                "quantidade_minima_pedido": 1,
+                "custo_unitario": custo_unitario,
+                "ativo": True,
+            }
+        ]
+    )
+
+
+def test_estoque_minimo_manual_mesmo_zero_nunca_e_sobrescrito_pelo_calculo():
+    vendas = _vendas_df(
+        [
+            {"data": "2026-09-10", "sku": "SKU_X", "canal": "Mercado Livre", "quantidade": 5, "preco_unitario": 20.0},
+        ]
+    )
+    estoque = _estoque_df(
+        [{"sku": "SKU_X", "produto": "Produto X", "estoque_atual": 50, "estoque_minimo": 0, "deposito": "Central"}]
+    )
+    resultado = analisar_skus(vendas, estoque, _fornecedor_unico(), hoje=HOJE)
+
+    linha = resultado.resumo.iloc[0]
+    assert linha["estoque_minimo"] == 0
+    assert linha["estoque_minimo_origem"] == "manual"
+
+
+def test_estoque_minimo_ausente_com_historico_longo_usa_metodo_estatistico():
+    # histórico de venda começando bem antes do limiar de 30 dias.
+    vendas = _vendas_df(
+        [
+            {"data": "2026-07-01", "sku": "SKU_X", "canal": "Mercado Livre", "quantidade": 5, "preco_unitario": 20.0},
+            {"data": "2026-08-15", "sku": "SKU_X", "canal": "Mercado Livre", "quantidade": 8, "preco_unitario": 20.0},
+            {"data": "2026-09-10", "sku": "SKU_X", "canal": "Mercado Livre", "quantidade": 3, "preco_unitario": 20.0},
+        ]
+    )
+    estoque = _estoque_df(
+        [{"sku": "SKU_X", "produto": "Produto X", "estoque_atual": 50, "estoque_minimo": pd.NA, "deposito": "Central"}]
+    )
+    estoque["estoque_minimo"] = estoque["estoque_minimo"].astype("Int64")
+    resultado = analisar_skus(vendas, estoque, _fornecedor_unico(), hoje=HOJE)
+
+    linha = resultado.resumo.iloc[0]
+    assert linha["estoque_minimo_origem"] == "calculado_estatistico"
+    assert linha["estoque_minimo"] >= 0
+
+
+def test_estoque_minimo_ausente_com_historico_curto_usa_fallback_pico_demanda():
+    # primeira venda há só 5 dias -> bem abaixo do limiar de 30 dias.
+    vendas = _vendas_df(
+        [
+            {"data": "2026-09-12", "sku": "SKU_X", "canal": "Mercado Livre", "quantidade": 20, "preco_unitario": 20.0},
+            {"data": "2026-09-14", "sku": "SKU_X", "canal": "Mercado Livre", "quantidade": 5, "preco_unitario": 20.0},
+        ]
+    )
+    estoque = _estoque_df(
+        [{"sku": "SKU_X", "produto": "Produto X", "estoque_atual": 50, "estoque_minimo": pd.NA, "deposito": "Central"}]
+    )
+    estoque["estoque_minimo"] = estoque["estoque_minimo"].astype("Int64")
+    resultado = analisar_skus(vendas, estoque, _fornecedor_unico(lead_time_maximo_dias=20), hoje=HOJE)
+
+    linha = resultado.resumo.iloc[0]
+    assert linha["estoque_minimo_origem"] == "calculado_fallback_pico_demanda"
+    assert linha["estoque_minimo"] >= 0
