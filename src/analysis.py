@@ -492,6 +492,44 @@ class ResultadoAnalise:
     financeiro: dict = field(default_factory=dict)
 
 
+# Colunas de `resumo`, na ordem em que são montadas em `analisar_skus` —
+# passadas explicitamente ao construir o DataFrame para que um `estoque`
+# vazio (ex.: loja nova, ainda sem nenhum SKU cadastrado) produza um
+# `resumo` vazio mas com as colunas certas, em vez de um DataFrame sem
+# nenhuma coluna (que quebraria tanto a ordenação por urgência abaixo
+# quanto `calcular_indicadores_financeiros`).
+COLUNAS_RESUMO_SKU = [
+    "sku",
+    "produto",
+    "estoque_atual",
+    "estoque_minimo",
+    "estoque_minimo_origem",
+    "velocidade_7d_total",
+    "velocidade_14d_total",
+    "velocidade_30d_total",
+    "velocidade_referencia",
+    "cobertura_dias",
+    "data_estimada_ruptura",
+    "fornecedor_recomendado",
+    "lead_time_dias",
+    "custo_unitario",
+    "quantidade_minima_pedido",
+    "ponto_pedido",
+    "quantidade_sugerida",
+    "custo_estimado_compra",
+    "dias_cobertura_compra_sugerida",
+    "custo_mensalizado_compra",
+    "urgencia",
+    "preco_venda_medio",
+    "margem_estimada",
+    "margem_percentual",
+    "n_fornecedores",
+    "tem_multiplos_fornecedores",
+    "valor_em_estoque_reais",
+    "valor_em_excesso_reais",
+]
+
+
 def analisar_skus(
     vendas: pd.DataFrame,
     estoque: pd.DataFrame,
@@ -660,11 +698,12 @@ def analisar_skus(
         )
 
     ordem_urgencia = {"Crítico": 0, "Atenção": 1, "OK": 2, "Excesso": 3, "Sem Giro": 4}
-    resumo = pd.DataFrame(linhas)
-    resumo["_ordem_urgencia"] = resumo["urgencia"].map(ordem_urgencia)
-    resumo = resumo.sort_values(["_ordem_urgencia", "cobertura_dias"], na_position="last").drop(
-        columns="_ordem_urgencia"
-    ).reset_index(drop=True)
+    resumo = pd.DataFrame(linhas, columns=COLUNAS_RESUMO_SKU)
+    if not resumo.empty:
+        resumo["_ordem_urgencia"] = resumo["urgencia"].map(ordem_urgencia)
+        resumo = resumo.sort_values(["_ordem_urgencia", "cobertura_dias"], na_position="last").drop(
+            columns="_ordem_urgencia"
+        ).reset_index(drop=True)
 
     financeiro = calcular_indicadores_financeiros(vendas, resumo)
 

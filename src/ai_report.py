@@ -394,6 +394,86 @@ def montar_payload(resultado: ResultadoAnalise, hoje: pd.Timestamp) -> dict:
     }
 
 
+def montar_payload_backtest(resultado, hoje: pd.Timestamp) -> dict:
+    """Serializa um `backtest.ResultadoBacktest` para JSON — mesmo
+    princípio de `montar_payload`: nenhum valor é recomputado aqui, só
+    convertido para tipos nativos."""
+    por_sku = [
+        {chave: _serializar(valor) for chave, valor in registro.items()}
+        for registro in resultado.por_sku.to_dict(orient="records")
+    ]
+    return {
+        "data_referencia": hoje.date().isoformat(),
+        "janela_dias": resultado.janela_dias,
+        "r_evitado_ruptura_reais": resultado.r_evitado_ruptura_reais,
+        "r_evitado_excesso_reais": resultado.r_evitado_excesso_reais,
+        "dias_ruptura_evitados_total": resultado.dias_ruptura_evitados_total,
+        "premissas": list(resultado.premissas),
+        "por_sku": por_sku,
+    }
+
+
+def _construir_doc_backtest(payload: dict) -> str:
+    """Relatório em markdown do backtest — sempre com as premissas junto do
+    número (nunca um R$ sem a estimativa que o sustenta, ver
+    `backtest.PREMISSAS_BACKTEST`)."""
+    por_sku = payload.get("por_sku") or []
+    com_ruptura_evitada = sorted(
+        (s for s in por_sku if s.get("dias_ruptura_evitados", 0) > 0),
+        key=lambda s: s.get("r_evitado_ruptura_reais", 0.0),
+        reverse=True,
+    )
+    com_excesso_evitavel = sorted(
+        (s for s in por_sku if s.get("r_evitado_excesso_reais", 0.0) > 0),
+        key=lambda s: s.get("r_evitado_excesso_reais", 0.0),
+        reverse=True,
+    )
+
+    linhas = [
+        f"# Backtest — últimos {payload.get('janela_dias', 0)} dias (referência: {payload.get('data_referencia')})",
+        "",
+        "_Estimativa, não um valor medido/realizado — ver \"Premissas\" no final deste "
+        "relatório antes de usar estes números numa decisão._",
+        "",
+        f"- R$ evitado em ruptura (lucro não perdido): **{_formatar_moeda(payload.get('r_evitado_ruptura_reais'))}**",
+        f"- R$ evitado em capital parado em excesso: **{_formatar_moeda(payload.get('r_evitado_excesso_reais'))}**",
+        f"- Dias de ruptura evitados no total: **{payload.get('dias_ruptura_evitados_total', 0)}**",
+        "",
+    ]
+
+    linhas.append("## SKUs com Ruptura Evitada")
+    linhas.append("")
+    if com_ruptura_evitada:
+        linhas.append("| SKU | Produto | Dias de Ruptura Evitados | R$ Evitado |")
+        linhas.append("|---|---|---|---|")
+        for s in com_ruptura_evitada:
+            linhas.append(
+                f"| {s['sku']} | {s['produto']} | {s['dias_ruptura_evitados']} | "
+                f"{_formatar_moeda(s['r_evitado_ruptura_reais'])} |"
+            )
+    else:
+        linhas.append("Nenhum SKU teria evitado ruptura nesta janela.")
+    linhas.append("")
+
+    linhas.append("## SKUs com Capital em Excesso Evitável")
+    linhas.append("")
+    if com_excesso_evitavel:
+        linhas.append("| SKU | Produto | Capital Evitável |")
+        linhas.append("|---|---|---|")
+        for s in com_excesso_evitavel:
+            linhas.append(f"| {s['sku']} | {s['produto']} | {_formatar_moeda(s['r_evitado_excesso_reais'])} |")
+    else:
+        linhas.append("Nenhum SKU com capital em excesso evitável identificado nesta janela.")
+    linhas.append("")
+
+    linhas.append("## Premissas desta Estimativa")
+    linhas.append("")
+    for premissa in payload.get("premissas") or []:
+        linhas.append(f"- {premissa}")
+
+    return "\n".join(linhas)
+
+
 # Heurística determinística (nunca a IA) para detectar um teto de orçamento
 # ("no máximo 45% do faturamento") dito explicitamente pelo usuário na
 # mensagem. Mesmo espírito de _detectar_periodo_mock: texto simples, sem

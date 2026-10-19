@@ -9,11 +9,13 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from ai_report import (  # noqa: E402
+    _construir_doc_backtest,
     _construir_doc_compras,
     _detectar_periodo_mock,
     _formatar_percentual,
@@ -23,6 +25,7 @@ from ai_report import (  # noqa: E402
     aplicar_teto_orcamento,
     construir_resposta_historico,
     detectar_teto_orcamento_percentual,
+    montar_payload_backtest,
 )
 
 
@@ -436,3 +439,62 @@ def test_documento_com_sku_em_excesso_lista_capital_parado_ordenado_por_valor():
     pos_muito = doc.index("SKU_MUITO")
     pos_pouco = doc.index("SKU_POUCO")
     assert pos_muito < pos_pouco  # maior valor parado aparece primeiro
+
+
+# ---------------------------------------------------------------------------
+# montar_payload_backtest / _construir_doc_backtest (Fase 1, item 7)
+# ---------------------------------------------------------------------------
+def test_montar_payload_backtest_e_construir_doc_backtest_ponta_a_ponta():
+    from backtest import executar_backtest
+
+    hoje = pd.Timestamp("2026-10-11")
+    vendas = pd.DataFrame(
+        {
+            "data": pd.date_range("2026-09-01", periods=40, freq="D"),
+            "sku": "SKU_X",
+            "canal": "Mercado Livre",
+            "quantidade": 10,
+            "preco_unitario": 50.0,
+        }
+    )
+    estoque = pd.DataFrame(
+        [{"sku": "SKU_X", "produto": "Produto X", "estoque_atual": 0, "estoque_minimo": 0, "deposito": "Central"}]
+    )
+    fornecedores = pd.DataFrame(
+        [
+            {
+                "sku": "SKU_X", "fornecedor": "F1", "lead_time_dias": 2, "lead_time_maximo_dias": 2,
+                "quantidade_minima_pedido": 1, "custo_unitario": 30.0, "ativo": True,
+            }
+        ]
+    )
+
+    resultado = executar_backtest(vendas, estoque, fornecedores, hoje=hoje, janela_dias=5)
+    payload = montar_payload_backtest(resultado, hoje)
+
+    assert payload["janela_dias"] == 5
+    assert payload["r_evitado_ruptura_reais"] == pytest.approx(200.0)
+    assert len(payload["por_sku"]) == 1
+    assert payload["premissas"]  # nunca vazio
+
+    doc = _construir_doc_backtest(payload)
+    assert "Backtest" in doc
+    assert "SKU_X" in doc
+    assert "Premissas desta Estimativa" in doc
+    for premissa in payload["premissas"]:
+        assert premissa in doc
+
+
+def test_construir_doc_backtest_sem_nenhum_sku_nao_quebra():
+    payload = {
+        "data_referencia": "2026-10-11",
+        "janela_dias": 90,
+        "r_evitado_ruptura_reais": 0.0,
+        "r_evitado_excesso_reais": 0.0,
+        "dias_ruptura_evitados_total": 0,
+        "premissas": ["premissa 1"],
+        "por_sku": [],
+    }
+    doc = _construir_doc_backtest(payload)
+    assert "Nenhum SKU teria evitado ruptura" in doc
+    assert "Nenhum SKU com capital em excesso evitável" in doc
