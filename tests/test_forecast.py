@@ -85,6 +85,35 @@ def test_prever_demanda_diaria_censura_dias_de_ruptura_quando_estoque_informado(
     assert pred_com_censura.fatores.get("demanda_base", 0) > pred_sem_censura.fatores.get("demanda_base", 999)
 
 
+def test_prever_demanda_diaria_sku_recente_nao_e_arrastado_pela_pre_historia():
+    # SKU com só 40 dias de vida (venda constante, sem nenhum dia zero),
+    # avaliado com a janela padrão de 180 dias: os ~140 dias antes da
+    # primeira venda não são "demanda zero" (o SKU não existia) — se
+    # entrassem como zero real, a demanda base cairia bem abaixo de 10 e o
+    # SKU seria classificado (erradamente) como intermitente.
+    dias = pd.date_range("2026-01-01", periods=40, freq="D")
+    vendas = _vendas_df(dias, "SKU_NOVO", [10] * 40)
+    hoje = pd.Timestamp("2026-02-11")  # um dia após a última venda
+
+    pred = prever_demanda_diaria(vendas, hoje, estoque_atual=0.0)
+
+    assert pred.metodo == "robusta"
+    assert pred.previsao_central == pytest.approx(10.0)
+
+
+def test_construir_series_diarias_por_sku_sku_recente_nao_tem_pre_historia_zerada():
+    dias = pd.date_range("2026-01-01", periods=40, freq="D")
+    vendas = _vendas_df(dias, "SKU_NOVO", [10] * 40)
+    hoje = pd.Timestamp("2026-02-10")  # dia seguinte à última venda (sem dia zero no meio)
+
+    series = construir_series_diarias_por_sku(vendas, hoje)
+    serie_sku = series["SKU_NOVO"]
+
+    assert len(serie_sku) == 40
+    assert serie_sku.index.min() == pd.Timestamp("2026-01-01")
+    assert (serie_sku == 10.0).all()
+
+
 # ---------------------------------------------------------------------------
 # Tendência (limitada)
 # ---------------------------------------------------------------------------

@@ -114,13 +114,32 @@ def _serie_diaria_vazia_ou_corte(
     if len(indice_completo) == 0:
         return pd.Series(dtype="float64")
 
-    sub = vendas_sku[(vendas_sku["data"] >= corte_inicio) & (vendas_sku["data"] < fim)]
-    if sub.empty:
+    # Um SKU com menos histórico do que `janela_dias` não tinha "demanda
+    # zero" nos dias antes da sua primeira venda registrada — não existia
+    # ainda (ou ainda não era vendido). Sem este corte, esses dias de
+    # pré-história entrariam como zero real na demanda base, nos fatores
+    # sazonais e na checagem de intermitência, subestimando a demanda de
+    # um SKU com pouco histórico mas venda constante. Usa a primeira venda
+    # de TODO o histórico do SKU (não só dentro da janela): um SKU antigo
+    # que simplesmente parou de vender recentemente continua com os dias
+    # zero da janela tratados como demanda real.
+    vendas_antes_do_corte = vendas_sku[vendas_sku["data"] < fim]
+    if vendas_antes_do_corte.empty:
         return pd.Series(0.0, index=indice_completo, dtype="float64")
+
+    primeira_data = vendas_antes_do_corte["data"].min().normalize()
+    inicio_efetivo = max(corte_inicio, primeira_data)
+    indice_efetivo = pd.date_range(inicio_efetivo, fim - pd.Timedelta(days=1), freq="D")
+    if len(indice_efetivo) == 0:
+        return pd.Series(dtype="float64")
+
+    sub = vendas_sku[(vendas_sku["data"] >= inicio_efetivo) & (vendas_sku["data"] < fim)]
+    if sub.empty:
+        return pd.Series(0.0, index=indice_efetivo, dtype="float64")
     return (
         sub.groupby(sub["data"].dt.normalize())["quantidade"]
         .sum()
-        .reindex(indice_completo, fill_value=0.0)
+        .reindex(indice_efetivo, fill_value=0.0)
         .astype("float64")
     )
 
@@ -151,7 +170,21 @@ def construir_series_diarias_por_sku(
         .unstack(fill_value=0.0)
         .reindex(columns=indice_completo, fill_value=0.0)
     )
-    return {sku: tabela.loc[sku] for sku in tabela.index}
+
+    # Mesmo corte de pré-história de `_serie_diaria_vazia_ou_corte` (ver o
+    # comentário lá) — aqui calculado uma vez para todo o lote, com a
+    # primeira venda de cada SKU em TODO o histórico (não só na janela).
+    primeira_data_por_sku = vendas.groupby("sku")["data"].min()
+
+    resultado: dict[str, pd.Series] = {}
+    for sku in tabela.index:
+        serie = tabela.loc[sku]
+        primeira_data = primeira_data_por_sku.get(sku)
+        if primeira_data is not None:
+            inicio_efetivo = max(corte_inicio, primeira_data.normalize())
+            serie = serie[serie.index >= inicio_efetivo]
+        resultado[sku] = serie
+    return resultado
 
 
 # ---------------------------------------------------------------------------

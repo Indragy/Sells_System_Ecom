@@ -22,6 +22,8 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
+import forecast
+
 JANELAS_DIAS = (7, 14, 30)
 CANAIS = {"Mercado Livre": "ml", "Shopee": "shopee"}
 
@@ -531,6 +533,14 @@ COLUNAS_RESUMO_SKU = [
     "velocidade_14d_total",
     "velocidade_30d_total",
     "velocidade_referencia",
+    "velocidade_referencia_baseline",
+    "previsao_demanda_diaria",
+    "previsao_pessimista",
+    "previsao_otimista",
+    "confianca_previsao",
+    "metodo_previsao",
+    "fatores_previsao",
+    "avisos_previsao",
     "cobertura_dias",
     "data_estimada_ruptura",
     "fornecedor_recomendado",
@@ -558,9 +568,17 @@ def analisar_skus(
     estoque: pd.DataFrame,
     fornecedores: pd.DataFrame,
     hoje: pd.Timestamp | None = None,
+    eventos_comerciais: list[forecast.EventoComercial] | None = None,
 ) -> ResultadoAnalise:
     """Executa a análise completa por SKU. Todas as contas são feitas aqui; nenhuma
-    chamada de rede ou de IA acontece neste módulo."""
+    chamada de rede ou de IA acontece neste módulo.
+
+    `eventos_comerciais` (Fase 2, opcional): calendário comercial já
+    carregado pelo chamador (ver `forecast.carregar_calendario_comercial`
+    — a leitura do arquivo é responsabilidade de quem chama, nunca deste
+    módulo, que continua sem nenhum I/O). Sem ele, nenhum fator de
+    calendário é aplicado à previsão.
+    """
     if hoje is None:
         hoje = (vendas["data"].max() + pd.Timedelta(days=1)) if not vendas.empty else pd.Timestamp.today().normalize()
 
@@ -587,6 +605,25 @@ def analisar_skus(
     classes_abc_por_sku = calcular_classe_abc(vendas).to_dict()
     desvio_padrao_por_sku, pico_demanda_por_sku = _demanda_diaria_estatisticas_por_sku(vendas, hoje)
 
+    # Previsão de demanda (Fase 2): substitui a média móvel como motor
+    # principal das contas de reposição (cobertura, ponto de pedido,
+    # quantidade sugerida, estoque de segurança por fallback) — a média
+    # móvel continua calculada (ver `velocidade_referencia_baseline` no
+    # resumo) como fallback automático (se a previsão falhar) e como base
+    # de comparação, nunca removida. Pré-calculado em lote pelo mesmo
+    # motivo de desempenho de todo o resto desta função.
+    # `categoria` é opcional em estoque.csv (ver `ingest.DEFAULTS_ESTOQUE`);
+    # quem chama `analisar_skus` diretamente (sem passar por `ingest.py`,
+    # como os testes) pode não ter a coluna — nesse caso ninguém herda
+    # fator sazonal de categoria, só da loja (ver `forecast.escolher_fator_sazonal`).
+    categoria_por_sku = (
+        dict(zip(estoque["sku"], estoque["categoria"])) if "categoria" in estoque.columns else {}
+    )
+    contexto_previsao = forecast.calcular_contexto_previsao(
+        vendas, categoria_por_sku, hoje, eventos_comerciais or []
+    )
+    series_diarias_por_sku = forecast.construir_series_diarias_por_sku(vendas, hoje)
+
     linhas = []
     comparativos: dict[str, pd.DataFrame] = {}
 
@@ -599,12 +636,42 @@ def analisar_skus(
         vel_row = velocidades.loc[sku] if sku in velocidades.index else pd.Series(
             {f"velocidade_{j}d_total": 0.0 for j in JANELAS_DIAS} | {"velocidade_referencia": 0.0}
         )
-        velocidade_referencia = float(vel_row["velocidade_referencia"])
+        velocidade_referencia_baseline = float(vel_row["velocidade_referencia"])
 
         estoque_atual = int(item_estoque.estoque_atual)
 
         fornecedor_recomendado = escolher_fornecedor_recomendado(fornecedores_sku)
         lead_time_dias = int(fornecedor_recomendado["lead_time_dias"])
+
+        vendas_sku = vendas_por_sku.get(sku, vendas_vazio)
+        categoria_sku = categoria_por_sku.get(sku)
+
+        # Previsão de demanda (Fase 2) passa a ser a taxa diária usada em
+        # todas as contas de reposição abaixo (cobertura, ponto de pedido,
+        # quantidade sugerida, fallback de estoque de segurança) — a
+        # análise nunca quebra por causa do motor novo: qualquer falha cai
+        # de volta para a média móvel, sinalizada em `metodo_previsao`.
+        try:
+            previsao = forecast.prever_demanda_diaria(
+                vendas_sku,
+                hoje,
+                categoria=categoria_sku,
+                contexto=contexto_previsao,
+                estoque_atual=float(estoque_atual),
+                serie_diaria_precalculada=series_diarias_por_sku.get(sku),
+            )
+            velocidade_referencia = previsao.previsao_central
+        except Exception as exc:  # motor novo nunca pode derrubar a análise
+            previsao = forecast.PrevisaoDemanda(
+                previsao_central=velocidade_referencia_baseline,
+                previsao_pessimista=velocidade_referencia_baseline,
+                previsao_otimista=velocidade_referencia_baseline,
+                confianca="baixa",
+                metodo="media_movel_fallback_erro",
+                fatores={},
+                avisos=[f"previsão de demanda falhou ({exc}); usando média móvel"],
+            )
+            velocidade_referencia = velocidade_referencia_baseline
 
         # Estoque de segurança: um valor manual informado pelo usuário em
         # estoque.csv (mesmo quando esse valor é 0 — uma decisão legítima de
@@ -613,7 +680,6 @@ def analisar_skus(
         # ver ingest.DEFAULTS_ESTOQUE) o Alfred calcula um valor — estatístico
         # quando há histórico de venda suficiente, ou pelo método de pico de
         # demanda como fallback (ver `escolher_metodo_estoque_seguranca`).
-        vendas_sku = vendas_por_sku.get(sku, vendas_vazio)
         if pd.notna(item_estoque.estoque_minimo):
             estoque_minimo = int(item_estoque.estoque_minimo)
             estoque_minimo_origem = "manual"
@@ -698,6 +764,14 @@ def analisar_skus(
                 "velocidade_14d_total": float(vel_row["velocidade_14d_total"]),
                 "velocidade_30d_total": float(vel_row["velocidade_30d_total"]),
                 "velocidade_referencia": velocidade_referencia,
+                "velocidade_referencia_baseline": velocidade_referencia_baseline,
+                "previsao_demanda_diaria": previsao.previsao_central,
+                "previsao_pessimista": previsao.previsao_pessimista,
+                "previsao_otimista": previsao.previsao_otimista,
+                "confianca_previsao": previsao.confianca,
+                "metodo_previsao": previsao.metodo,
+                "fatores_previsao": previsao.fatores,
+                "avisos_previsao": previsao.avisos,
                 "cobertura_dias": cobertura_dias,
                 "data_estimada_ruptura": data_ruptura,
                 "fornecedor_recomendado": fornecedor_recomendado["fornecedor"],
