@@ -373,6 +373,10 @@ def test_quantidade_e_preco_negativos_viram_rejeicao_por_linha():
     motivos = [r["motivo"] for r in dados.linhas_rejeitadas]
     assert any("quantidade negativa" in m for m in motivos)
     assert any("preco_unitario negativo" in m for m in motivos)
+    # O motivo vai para o relatório de rejeições: o número aparece legível
+    # ("-10.0"), nunca a representação interna do numpy ("np.float64(-10.0)").
+    assert "preco_unitario negativo: -10.0" in motivos
+    assert not any("np." in m for m in motivos)
 
 
 def test_sku_duplicado_em_estoque_mantem_a_primeira_ocorrencia_e_rejeita_a_segunda():
