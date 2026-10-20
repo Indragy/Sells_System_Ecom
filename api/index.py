@@ -409,7 +409,7 @@ async def chat(
             )
 
     if avisos_ingestao:
-        nota = "_Observação: para ler suas planilhas, assumi automaticamente: " + "; ".join(avisos_ingestao) + "._"
+        nota = "_Observação: para ler suas planilhas, assumi automaticamente: " + "; ".join(a.rstrip(".") for a in avisos_ingestao) + "._"
         reply = f"{reply}\n\n{nota}"
 
     # Registro leve de USO do chat — só metadados (modo, se gerou documento,

@@ -580,13 +580,13 @@ def ler_vendas_completa(
             df, mascara_canal_invalido, "vendas.csv", lambda linha: f"canal desconhecido: {linha['canal']!r}"
         )
         + _coletar_rejeicoes(
-            df, mascara_qtd_negativa, "vendas.csv", lambda linha: f"quantidade negativa: {linha['quantidade']!r}"
+            df, mascara_qtd_negativa, "vendas.csv", lambda linha: f"quantidade negativa: {linha['quantidade']}"
         )
         + _coletar_rejeicoes(
             df,
             mascara_preco_negativo,
             "vendas.csv",
-            lambda linha: f"preco_unitario negativo: {linha['preco_unitario']!r}",
+            lambda linha: f"preco_unitario negativo: {linha['preco_unitario']}",
         )
     )
     if rejeicoes is not None:
@@ -651,7 +651,7 @@ def ler_estoque(
         df,
         mascara_estoque_negativo,
         "estoque.csv",
-        lambda linha: f"estoque_atual negativo: {linha['estoque_atual']!r}",
+        lambda linha: f"estoque_atual negativo: {linha['estoque_atual']}",
     )
     if rejeicoes is not None:
         rejeicoes.extend(rejeicoes_locais)
