@@ -97,11 +97,26 @@ def gerar_pdf_documento(nome: str, conteudo_markdown: str) -> bytes:
     return buffer.getvalue()
 
 
+# Campos-lista que viram texto numa célula (em vez de serem descartados):
+# os avisos da previsão precisam aparecer no arquivo exportado.
+CAMPOS_LISTA_COMO_TEXTO = {"avisos_previsao"}
+
+
 def _preparar_skus_para_planilha(skus: list[dict]) -> pd.DataFrame:
     """Remove campos não-escalares (ex.: `comparativo_fornecedores`, uma
-    lista de dicts por SKU) antes de montar a planilha — Excel/CSV não
-    representam isso de forma útil numa célula."""
-    linhas = [{chave: valor for chave, valor in sku.items() if not isinstance(valor, (list, dict))} for sku in skus]
+    lista de dicts por SKU; `fatores_aplicados`, já descritos em texto em
+    `justificativa_previsao`) antes de montar a planilha — Excel/CSV não
+    representam isso de forma útil numa célula. Listas de texto em
+    `CAMPOS_LISTA_COMO_TEXTO` viram uma célula separada por "; "."""
+    linhas = []
+    for sku in skus:
+        linha = {}
+        for chave, valor in sku.items():
+            if chave in CAMPOS_LISTA_COMO_TEXTO and isinstance(valor, list):
+                linha[chave] = "; ".join(str(v) for v in valor)
+            elif not isinstance(valor, (list, dict)):
+                linha[chave] = valor
+        linhas.append(linha)
     return pd.DataFrame(linhas)
 
 

@@ -113,7 +113,8 @@ _validar_configuracao_producao()
 
 app = FastAPI(title="Alfred - API")
 
-MAX_ARQUIVOS = 3
+# 3 planilhas obrigatórias + promoções planejadas (opcional, Fase 2).
+MAX_ARQUIVOS = 4
 MAX_BYTES_POR_ARQUIVO = 2 * 1024 * 1024  # 2MB é bastante folga para estas planilhas
 MAX_BYTES_ZIP = 8 * 1024 * 1024  # um .zip pode embutir as 3 planilhas juntas
 EXTENSOES_ACEITAS = (".csv", ".xlsx", ".xls", ".zip")
@@ -194,7 +195,11 @@ def _classificar_arquivos(conteudos: dict[str, bytes]) -> dict[str, tuple[str, b
     mapeado: dict[str, tuple[str, bytes]] = {}
     sem_nome_reconhecido: dict[str, bytes] = {}
     for nome, dados in conteudos.items():
-        if "venda" in nome:
+        # Promoções planejadas (opcional, Fase 2) antes de "venda": um
+        # arquivo "promocoes_de_vendas.csv" é de promoções, não de vendas.
+        if "promo" in nome:
+            mapeado["promocoes"] = (nome, dados)
+        elif "venda" in nome:
             mapeado["vendas"] = (nome, dados)
         elif "estoque" in nome:
             mapeado["estoque"] = (nome, dados)
@@ -303,6 +308,7 @@ async def chat(
                 _buffer_com_nome(mapeado["vendas"]),
                 _buffer_com_nome(mapeado["estoque"]),
                 _buffer_com_nome(mapeado["fornecedores"]),
+                _buffer_com_nome(mapeado["promocoes"]) if "promocoes" in mapeado else None,
             )
         except SchemaError as exc:
             return JSONResponse(
@@ -319,12 +325,16 @@ async def chat(
         # abaixo, decidir que a mensagem realmente pediu uma análise.
         hoje = dados_carregados.vendas["data"].max() + pd.Timedelta(days=1)
         resultado = analisar_skus(
-            dados_carregados.vendas, dados_carregados.estoque, dados_carregados.fornecedores, hoje=hoje
+            dados_carregados.vendas,
+            dados_carregados.estoque,
+            dados_carregados.fornecedores,
+            hoje=hoje,
+            promocoes_planejadas=dados_carregados.promocoes_planejadas,
         )
         payload = montar_payload(resultado, hoje)
         payload["linhas_rejeitadas"] = dados_carregados.linhas_rejeitadas
         arquivos_novos = True
-        avisos_ingestao = dados_carregados.avisos
+        avisos_ingestao = dados_carregados.avisos + resultado.avisos
 
         # Histórico persistente (opcional): guarda todo pedido já visto, com
         # dedup por id_pedido, para consultas por período mais tarde (ver

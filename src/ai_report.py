@@ -22,6 +22,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from analysis import ErroPrecificacao, ResultadoAnalise, calcular_preco_venda, classificar_saude_compra
@@ -158,8 +159,18 @@ Conhecimento de domínio que você deve aplicar:
   lucro por unidade que vieram da ferramenta — nunca escreva você mesmo
   uma conta diferente da que ela devolveu.
 
+- PREVISÃO DE DEMANDA: a velocidade de venda usada nas contas vem de uma
+  previsão (sazonalidade semanal/anual, tendência limitada, datas
+  comerciais, promoções planejadas, ruptura tratada como dado censurado),
+  com a média móvel 7/14/30 só como comparação (`velocidade_media_movel`).
+  Cada SKU traz `justificativa_previsao` (os fatores e os números usados),
+  `confianca_previsao` (alta/media/baixa) e `avisos_previsao`. Ao explicar
+  uma sugestão, cite a justificativa como está; quando a confiança for
+  baixa, avise que a previsão é pouco confiável e o motivo. Nunca ajuste
+  uma previsão, fator ou lift por conta própria.
+
 Regras inegociáveis:
-1. TODOS os números (velocidade de venda, cobertura, ponto de pedido,
+1. TODOS os números (velocidade de venda, previsão de demanda e seus fatores, cobertura, ponto de pedido,
    quantidade sugerida, custo, margem, faturamento e demais indicadores
    financeiros) já foram calculados em Python por um pipeline determinístico
    e vêm prontos no contexto. Você NUNCA recalcula, arredonda ou "corrige"
@@ -356,15 +367,24 @@ MAX_RODADAS_TOOL_USE = 4  # evita loop infinito se o modelo insistir em chamar f
 
 
 def _serializar(valor: Any) -> Any:
-    """Converte tipos do pandas/numpy para tipos nativos serializáveis em JSON."""
+    """Converte tipos do pandas/numpy para tipos nativos serializáveis em
+    JSON, inclusive dentro de listas/dicts (ex.: `fatores_aplicados`)."""
     if valor is None:
         return None
-    if isinstance(valor, (pd.Timestamp,)):
+    if isinstance(valor, pd.Timestamp):
         return valor.date().isoformat()
+    if isinstance(valor, dict):
+        return {chave: _serializar(v) for chave, v in valor.items()}
+    if isinstance(valor, (list, tuple)):
+        return [_serializar(v) for v in valor]
+    if isinstance(valor, np.ndarray):
+        return _serializar(valor.tolist())
+    if isinstance(valor, np.generic):  # numpy scalars (int64, float64, bool_, etc.)
+        return _serializar(valor.item())
     if isinstance(valor, float) and math.isnan(valor):
         return None
-    if hasattr(valor, "item"):  # numpy scalars (int64, float64, bool_, etc.)
-        return _serializar(valor.item())
+    if valor is pd.NA or valor is pd.NaT:
+        return None
     return valor
 
 
@@ -391,6 +411,21 @@ def montar_payload(resultado: ResultadoAnalise, hoje: pd.Timestamp) -> dict:
         "total_skus_analisados": len(skus),
         "skus": skus,
         "financeiro": financeiro_serializado,
+        # Fase 2: de onde veio a demanda usada nas contas e as premissas da previsão.
+        "metodo_demanda": getattr(resultado, "metodo_demanda", "media_movel"),
+        "versao_metodo_previsao": getattr(resultado, "versao_metodo_previsao", None),
+        "premissas_previsao": list(getattr(resultado, "premissas_previsao", []) or []),
+        "avisos_analise": list(getattr(resultado, "avisos", []) or []),
+    }
+
+
+def payload_para_ia(payload: dict) -> dict:
+    """Cópia do payload sem `fatores_aplicados` (a mesma informação já está,
+    em texto e com os números, em `justificativa_previsao`) — economiza
+    tokens no prompt sem esconder nada da IA."""
+    return {
+        **payload,
+        "skus": [{k: v for k, v in sku.items() if k != "fatores_aplicados"} for sku in payload.get("skus", [])],
     }
 
 
@@ -623,7 +658,7 @@ def aplicar_teto_orcamento(payload: dict, teto_percentual: float) -> dict:
 
 
 def _montar_prompt(payload: dict) -> str:
-    payload_json = json.dumps(payload, ensure_ascii=False, indent=2)
+    payload_json = json.dumps(payload_para_ia(payload), ensure_ascii=False, indent=2)
 
     return f"""Você é um analista de compras sênior de um e-commerce que vende no
 Mercado Livre e na Shopee, com estoque compartilhado entre os dois canais e
@@ -632,8 +667,10 @@ múltiplos fornecedores por SKU.
 Os números abaixo já foram calculados por um pipeline determinístico em
 Python (velocidade de venda, cobertura de estoque, data estimada de
 ruptura, ponto de pedido, quantidade sugerida de compra já respeitando a
-quantidade mínima de pedido de cada fornecedor, e margem estimada). NÃO
-RECALCULE NADA: use os números exatamente como estão. Sua função é
+quantidade mínima de pedido de cada fornecedor, margem estimada, e a
+previsão de demanda com seus fatores, intervalo e confiança). NÃO
+RECALCULE NADA: use os números exatamente como estão — inclusive nunca
+ajuste uma previsão, um fator sazonal ou um efeito de promoção. Sua função é
 priorizar, justificar e redigir o relatório em linguagem natural e clara
 para um gestor de compras — não fazer nenhuma conta sozinho.
 
@@ -656,12 +693,15 @@ Uma tabela markdown com as colunas: SKU, Produto, Quantidade Sugerida,
 Fornecedor Recomendado, Custo Estimado, Urgência, Justificativa. Inclua
 apenas SKUs com quantidade sugerida maior que zero, ordenados por
 urgência (mais crítico primeiro). A justificativa deve citar os números
-relevantes (cobertura em dias, lead time, ponto de pedido) sem inventar
-valores que não estejam nos dados.
+relevantes (cobertura em dias, lead time, ponto de pedido) e a
+`justificativa_previsao` do SKU (os fatores da previsão com os números
+usados), sem inventar valores que não estejam nos dados.
 
 ## Alertas de Risco
 Destaque os SKUs classificados como "Crítico" (risco de ruptura antes que
-uma nova compra chegue) com a data estimada de ruptura e o motivo. Se
+uma nova compra chegue) com a data estimada de ruptura e o motivo. Liste
+também, explicitamente, os SKUs com compra sugerida cuja
+`confianca_previsao` é "baixa", com o motivo (`avisos_previsao`). Se
 houver SKU com mais de um fornecedor, comente a diferença de margem entre
 eles usando o campo `comparativo_fornecedores`.
 
@@ -704,6 +744,19 @@ def _formatar_percentual(valor: float) -> str:
 
 
 def _justificativa(sku: dict) -> str:
+    """Motivo da urgência + a justificativa da previsão (fatores e números
+    usados, montada em Python por forecast.py) + aviso de confiança baixa."""
+    texto = _justificativa_urgencia(sku)
+    previsao = sku.get("justificativa_previsao")
+    if previsao:
+        texto += f" Previsão: {previsao}."
+    if sku.get("confianca_previsao") == "baixa":
+        motivos = "; ".join(sku.get("avisos_previsao") or []) or "erro histórico alto ou pouco dado"
+        texto += f" ⚠ Previsão de confiança BAIXA ({motivos})."
+    return texto
+
+
+def _justificativa_urgencia(sku: dict) -> str:
     urgencia = sku["urgencia"]
     cobertura = sku.get("cobertura_dias")
     lead_time = sku.get("lead_time_dias")
@@ -721,6 +774,73 @@ def _justificativa(sku: dict) -> str:
             f"ainda há tempo dentro do lead time de {lead_time} dias, mas é hora de comprar."
         )
     return "Sem urgência de compra no momento."
+
+
+ROTULOS_CONFIANCA = {"alta": "Alta", "media": "Média", "baixa": "Baixa"}
+
+
+def _secao_previsao(payload: dict) -> list[str]:
+    """Seção de previsão de demanda: previsão do período de reposição por
+    SKU com compra sugerida (ou em risco), intervalo e confiança; avisos
+    explícitos para previsões pouco confiáveis; e as premissas usadas."""
+    skus = payload.get("skus") or []
+    if payload.get("metodo_demanda") != "previsao":
+        avisos = payload.get("avisos_analise") or []
+        linhas = ["## Previsão de Demanda", ""]
+        linhas.append(
+            "_Esta análise usou a média móvel ponderada 7/14/30 dias (sem previsão de demanda)._"
+        )
+        linhas.extend(f"- {a}" for a in avisos)
+        linhas.append("")
+        return linhas
+
+    relevantes = [s for s in skus if s.get("quantidade_sugerida", 0) > 0 or s.get("urgencia") in ("Crítico", "Atenção")]
+    relevantes.sort(key=lambda s: {"Crítico": 0, "Atenção": 1}.get(s["urgencia"], 2))
+    linhas = ["## Previsão de Demanda", ""]
+    linhas.append(
+        f"_Método: {payload.get('versao_metodo_previsao')}. Previsão para o período de reposição de "
+        "cada SKU (o maior entre 30 dias e o lead time), com cenário pessimista e otimista (P10/P90 "
+        "do erro histórico). A média móvel 7/14/30 aparece só como comparação._"
+    )
+    linhas.append("")
+    if relevantes:
+        linhas.append("| SKU | Período (dias) | Previsão | Pessimista–Otimista | Média móvel (comparação) | Confiança |")
+        linhas.append("|---|---|---|---|---|---|")
+        for s in relevantes:
+            pess, otim = s.get("previsao_pessimista"), s.get("previsao_otimista")
+            faixa = f"{pess:.0f}–{otim:.0f}" if pess is not None and otim is not None else "—"
+            mm = (s.get("velocidade_media_movel") or 0.0) * (s.get("previsao_periodo_dias") or 0)
+            linhas.append(
+                f"| {s['sku']} | {s.get('previsao_periodo_dias')} | {s.get('previsao_periodo', 0):.0f} | {faixa} | "
+                f"{mm:.0f} | {ROTULOS_CONFIANCA.get(s.get('confianca_previsao'), '—')} |"
+            )
+        linhas.append("")
+
+    pouco_confiaveis = [s for s in relevantes if s.get("confianca_previsao") == "baixa"]
+    linhas.append("### ⚠ Previsões Pouco Confiáveis")
+    linhas.append("")
+    if pouco_confiaveis:
+        linhas.append(
+            "_Revise estas sugestões com mais cuidado: a previsão tem pouco dado ou erro histórico alto._"
+        )
+        linhas.append("")
+        for s in pouco_confiaveis:
+            motivos = "; ".join(s.get("avisos_previsao") or []) or "erro histórico alto ou pouco dado"
+            linhas.append(f"- **{s['sku']} — {s['produto']}**: {motivos}.")
+    else:
+        linhas.append("Nenhum SKU com compra sugerida tem previsão de confiança baixa.")
+    demais_baixa = sum(1 for s in skus if s.get("confianca_previsao") == "baixa") - len(pouco_confiaveis)
+    if demais_baixa > 0:
+        linhas.append(f"- Outros {demais_baixa} SKU(s) sem compra sugerida também têm previsão de confiança baixa.")
+    linhas.append("")
+
+    premissas = payload.get("premissas_previsao") or []
+    if premissas:
+        linhas.append("### Premissas da Previsão")
+        linhas.append("")
+        linhas.extend(f"- {p}" for p in premissas)
+        linhas.append("")
+    return linhas
 
 
 def _gerar_relatorio_mock(payload: dict) -> str:
@@ -776,6 +896,8 @@ def _gerar_relatorio_mock(payload: dict) -> str:
     else:
         linhas.append("Nenhuma compra necessária no momento.")
     linhas.append("")
+
+    linhas.extend(_secao_previsao(payload))
 
     linhas.append("## Alertas de Risco")
     linhas.append("")
@@ -1077,6 +1199,8 @@ def _construir_doc_compras(payload: dict) -> str:
             )
         linhas.append("")
 
+    linhas.extend(_secao_previsao(payload))
+
     linhas.append("## Pontos Críticos")
     linhas.append("")
     if criticos:
@@ -1340,7 +1464,9 @@ def _montar_conteudo_usuario(mensagem: str, payload: dict | None, arquivos_novos
             if arquivos_novos
             else "Dados já calculados de uma análise anterior nesta conversa, ainda válidos"
         )
-        partes.append(f"[{rotulo} — não recalcule nada, use como estão]\n{json.dumps(payload, ensure_ascii=False)}")
+        partes.append(
+            f"[{rotulo} — não recalcule nada, use como estão]\n{json.dumps(payload_para_ia(payload), ensure_ascii=False)}"
+        )
     partes.append(mensagem.strip() if mensagem and mensagem.strip() else "(mensagem vazia; arquivos foram anexados)")
     return "\n\n".join(partes)
 

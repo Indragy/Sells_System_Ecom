@@ -971,9 +971,12 @@ const els = {
 let history=[], context=null, files=[], busy=false, mode=null, skuList=[];
 const CONV_KEY = CONFIG.demo
   ? 'alfred-conversation-demo' : 'alfred-conversation';
-const labels={venda:'Vendas',estoque:'Estoque',fornecedor:'Fornecedores'};
-const recognized=name=>Object.keys(labels)
-  .filter(k=>name.toLocaleLowerCase('pt-BR').includes(k));
+const labels={promo:'Promoções planejadas',venda:'Vendas',estoque:'Estoque',fornecedor:'Fornecedores'};
+/* Mesma regra de api/index.py: "promo" no nome vence "venda". */
+const recognized=name=>{
+  let n=name.toLocaleLowerCase('pt-BR');
+  return n.includes('promo')?['promo']:Object.keys(labels).filter(k=>k!=='promo'&&n.includes(k));
+};
 const EXTENSOES_ACEITAS=['.csv','.xlsx','.xls','.zip'];
 const extensaoDe=name=>{
   let m=name.toLowerCase().match(/\.[a-z0-9]+$/);
@@ -1142,8 +1145,8 @@ function renderFiles() {
 function addFiles(selected) {
   let issue='';
   for(const f of selected) {
-    if(files.length>=3) {
-      issue='Você pode anexar até 3 arquivos por vez.';break;
+    if(files.length>=4) {
+      issue='Você pode anexar até 4 arquivos por vez (vendas, estoque, fornecedores e, opcional, promoções planejadas).';break;
     }
     let ext=extensaoDe(f.name);
     if(!EXTENSOES_ACEITAS.includes(ext)) {

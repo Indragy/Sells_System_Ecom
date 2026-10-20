@@ -109,3 +109,19 @@ def test_teto_de_orcamento_novo_na_mensagem_sobrescreve_o_anterior_sem_aviso_de_
 
     assert payload_2["financeiro"]["teto_orcamento_percentual"] == 80
     assert "mantive o teto de orçamento" not in corpo_2["reply"]
+
+
+def test_promocoes_planejadas_enviadas_no_chat_chegam_na_previsao():
+    """Fase 2: um arquivo com "promo" no nome é lido como promoções
+    planejadas e repassado à previsão (aparece por SKU no payload)."""
+    promos = "sku,data_inicio,data_fim,descricao\nSKU001,2026-08-20,2026-08-25,Semana do Fone\n"
+    client = TestClient(app)
+    resposta = client.post(
+        "/api/chat",
+        data={"message": "analise e sugira compras"},
+        files=_arquivos() + [("files", ("promocoes_planejadas.csv", promos, "text/csv"))],
+    )
+    assert resposta.status_code == 200
+    sku = resposta.json()["analysis_context"]["skus"][0]
+    assert sku["fonte_velocidade"] == "previsao"
+    assert "Semana do Fone" in " ".join(sku["avisos_previsao"])  # sem histórico de promoção: avisa e não aplica
