@@ -255,6 +255,40 @@ SINONIMOS_FORNECEDORES: dict[str, set[str]] = {
     "ativo": {"ativo", "status_ativo", "fornecedor_ativo", "situacao"},
 }
 
+# Colunas OPCIONAIS da Fase 2 (previsão de demanda — ver src/forecast.py).
+# Ficam em dicionários separados dos sinônimos acima de propósito:
+# `identificar_planilha_por_conteudo` exige que um arquivo cubra metade das
+# colunas de cada schema — somar colunas opcionais novas aos schemas
+# mudaria esse limiar e poderia passar a recusar planilhas que hoje são
+# reconhecidas. Ausentes, nenhuma delas muda nada no resultado: a previsão
+# simplesmente não aplica o componente correspondente (sem efeito de
+# promoção inventado, sem dia de ruptura marcado, sazonalidade herdada do
+# agregado da loja em vez da categoria).
+SINONIMOS_VENDAS_OPCIONAIS: dict[str, set[str]] = {
+    # Dia/linha vendida sob promoção. Base para estimar o lift de promoção.
+    "em_promocao": {"em_promocao", "promocao", "promo", "em_promo", "flag_promocao", "promocional"},
+    # Dia em que o SKU estava SEM estoque (venda zero ou baixa por falta de
+    # produto, não por falta de demanda) — dado censurado na previsão.
+    "em_ruptura": {"em_ruptura", "ruptura", "sem_estoque", "stockout", "falta_estoque"},
+}
+
+SINONIMOS_ESTOQUE_OPCIONAIS: dict[str, set[str]] = {
+    # Usada para herdar sazonalidade/lift de promoção quando o SKU tem pouco
+    # histórico próprio.
+    "categoria": {"categoria", "category", "categoria_produto", "familia", "grupo", "departamento", "linha_produto"},
+}
+
+# Promoções PLANEJADAS informadas pelo comprador (arquivo opcional
+# promocoes_planejadas.csv). Cada linha vale para um SKU OU para uma
+# categoria inteira, num intervalo de datas inclusivo.
+SINONIMOS_PROMOCOES_PLANEJADAS: dict[str, set[str]] = {
+    "sku": SINONIMOS_VENDAS["sku"],
+    "categoria": SINONIMOS_ESTOQUE_OPCIONAIS["categoria"],
+    "data_inicio": {"data_inicio", "inicio", "data_de_inicio", "dt_inicio", "inicio_promocao"},
+    "data_fim": {"data_fim", "fim", "data_de_fim", "dt_fim", "fim_promocao", "data_final"},
+    "descricao": {"descricao", "nome", "nome_promocao", "campanha", "observacao"},
+}
+
 # Colunas opcionais: se realmente não existirem (nem por sinônimo), assume-se
 # este valor-padrão em vez de falhar — sempre reportado em `avisos`. Nenhuma
 # delas é um dado de negócio sensível (preço, custo, quantidade); são todas
@@ -419,6 +453,31 @@ def _parse_booleano_pt(serie: pd.Series) -> pd.Series:
     return serie.map(_converter)
 
 
+def _parse_booleano_opcional(serie: pd.Series) -> tuple[pd.Series, int]:
+    """Como `_parse_booleano_pt`, mas para colunas OPCIONAIS da previsão
+    (`em_promocao`, `em_ruptura`): célula vazia vira False (o caso comum —
+    só os dias marcados são preenchidos) e um valor não reconhecido vira
+    <NA> ("não sei") em vez de derrubar o arquivo ou a linha — a venda
+    continua valendo; só o marcador é ignorado. Devolve também quantos
+    valores não foram reconhecidos, para virar aviso."""
+
+    def _converter(valor: object):
+        if isinstance(valor, bool):
+            return valor
+        if valor is None or pd.isna(valor) or str(valor).strip() == "":
+            return False
+        texto = _normalizar_nome(str(valor))
+        if texto in VALORES_VERDADEIROS_PT:
+            return True
+        if texto in VALORES_FALSOS_PT:
+            return False
+        return pd.NA
+
+    convertido = serie.map(_converter).astype("boolean")
+    nao_reconhecidos = int(convertido.isna().sum())
+    return convertido, nao_reconhecidos
+
+
 # Ano primeiro (AAAA-MM-DD ou AAAA/MM/DD, com ou sem hora) é uma data sem
 # ambiguidade — nunca deve ser tratada como "dia primeiro". Só o restante
 # (ex.: DD/MM/AAAA) é ambíguo o suficiente para precisar de dayfirst.
@@ -563,12 +622,22 @@ def ler_vendas_completa(
     faturamento. `analisar_skus` e o restante do pipeline continuam usando
     exclusivamente `ler_vendas` (só pedidos válidos)."""
     df = _ler_planilha(caminho, "vendas.csv")
-    df, novos_avisos = _mapear_colunas(df, SINONIMOS_VENDAS, None, "vendas.csv")
+    df, novos_avisos = _mapear_colunas(df, SINONIMOS_VENDAS | SINONIMOS_VENDAS_OPCIONAIS, None, "vendas.csv")
     if avisos is not None:
         avisos.extend(novos_avisos)
 
     _validar_colunas(df, VENDAS_COLUNAS, "vendas.csv")
     df = _converter_tipos(df, VENDAS_COLUNAS, "vendas.csv")
+
+    for coluna in SINONIMOS_VENDAS_OPCIONAIS:
+        if coluna in df.columns:
+            df[coluna], nao_reconhecidos = _parse_booleano_opcional(df[coluna])
+            if nao_reconhecidos and avisos is not None:
+                avisos.append(
+                    f"vendas.csv: {nao_reconhecidos} valor(es) não reconhecido(s) na coluna "
+                    f"'{coluna}' — tratados como 'não informado' (a venda da linha continua "
+                    "valendo; só esse marcador é ignorado na previsão)"
+                )
 
     canais_validos = _canais_validos_configurados()
     mascara_canal_invalido = ~df["canal"].isin(canais_validos)
@@ -615,7 +684,9 @@ def ler_estoque(
     rejeicoes: list[dict] | None = None,
 ) -> pd.DataFrame:
     df = _ler_planilha(caminho, "estoque.csv")
-    df, novos_avisos = _mapear_colunas(df, SINONIMOS_ESTOQUE, DEFAULTS_ESTOQUE, "estoque.csv")
+    df, novos_avisos = _mapear_colunas(
+        df, SINONIMOS_ESTOQUE | SINONIMOS_ESTOQUE_OPCIONAIS, DEFAULTS_ESTOQUE, "estoque.csv"
+    )
     if avisos is not None:
         avisos.extend(novos_avisos)
 
@@ -637,6 +708,12 @@ def ler_estoque(
 
     _validar_colunas(df, ESTOQUE_COLUNAS, "estoque.csv")
     df = _converter_tipos(df, ESTOQUE_COLUNAS, "estoque.csv")
+
+    if "categoria" in df.columns:
+        # Célula vazia = SKU sem categoria (<NA>): a previsão herda do
+        # agregado da loja para esse SKU, nunca de uma categoria inventada.
+        categoria = df["categoria"].astype("string").str.strip()
+        df["categoria"] = categoria.mask(categoria == "", pd.NA)
 
     # SKU duplicado mantém a primeira ocorrência (duplicated() sem keep=
     # explícito já marca só a(s) ocorrência(s) seguinte(s) como True) — a
@@ -697,6 +774,55 @@ def ler_fornecedores(caminho: str | Path, avisos: list[str] | None = None) -> pd
     return df
 
 
+def ler_promocoes_planejadas(
+    caminho: str | Path,
+    avisos: list[str] | None = None,
+    rejeicoes: list[dict] | None = None,
+) -> pd.DataFrame:
+    """Lê o arquivo OPCIONAL de promoções planejadas pelo comprador
+    (promocoes_planejadas.csv): colunas `sku` e/ou `categoria`, `data_inicio`,
+    `data_fim` (inclusivas) e `descricao` opcional. É a ÚNICA fonte de
+    "promoção futura" que a previsão aplica — o Alfred nunca supõe uma
+    promoção que o comprador não informou.
+
+    Linha sem sku nem categoria, ou com data_fim antes de data_inicio, vira
+    rejeição por linha (mesmo contrato das demais planilhas); falta das
+    colunas de data é erro estrutural (SchemaError)."""
+    nome = "promocoes_planejadas.csv"
+    df = _ler_planilha(caminho, nome)
+    df, novos_avisos = _mapear_colunas(df, SINONIMOS_PROMOCOES_PLANEJADAS, None, nome)
+    if avisos is not None:
+        avisos.extend(novos_avisos)
+
+    _validar_colunas(df, {"data_inicio": "datetime64[ns]", "data_fim": "datetime64[ns]"}, nome)
+    if "sku" not in df.columns and "categoria" not in df.columns:
+        raise SchemaError(f"{nome}: informe a coluna 'sku' ou 'categoria' (ou ambas).")
+
+    for coluna in ("sku", "categoria", "descricao"):
+        if coluna not in df.columns:
+            df[coluna] = pd.NA
+        texto = df[coluna].astype("string").str.strip()
+        df[coluna] = texto.mask(texto == "", pd.NA)
+
+    df = _converter_tipos(df, {"data_inicio": "datetime64[ns]", "data_fim": "datetime64[ns]"}, nome)
+
+    mascara_sem_alvo = df["sku"].isna() & df["categoria"].isna()
+    mascara_datas_invertidas = df["data_fim"] < df["data_inicio"]
+    rejeicoes_locais = _coletar_rejeicoes(
+        df, mascara_sem_alvo, nome, lambda linha: "linha sem sku nem categoria"
+    ) + _coletar_rejeicoes(
+        df,
+        mascara_datas_invertidas & ~mascara_sem_alvo,
+        nome,
+        lambda linha: f"data_fim ({linha['data_fim'].date()}) anterior a data_inicio ({linha['data_inicio'].date()})",
+    )
+    if rejeicoes is not None:
+        rejeicoes.extend(rejeicoes_locais)
+
+    df = df.loc[~(mascara_sem_alvo | mascara_datas_invertidas)].reset_index(drop=True)
+    return df[["sku", "categoria", "data_inicio", "data_fim", "descricao"]]
+
+
 @dataclass
 class DadosCarregados:
     vendas: pd.DataFrame
@@ -704,12 +830,16 @@ class DadosCarregados:
     fornecedores: pd.DataFrame
     avisos: list[str] = field(default_factory=list)
     linhas_rejeitadas: list[dict] = field(default_factory=list)
+    # Opcional (Fase 2): promoções planejadas pelo comprador. None quando o
+    # arquivo não foi enviado — a previsão então não aplica nenhum lift.
+    promocoes_planejadas: pd.DataFrame | None = None
 
 
 def carregar_dados(
     caminho_vendas: str | Path,
     caminho_estoque: str | Path,
     caminho_fornecedores: str | Path,
+    caminho_promocoes_planejadas: str | Path | None = None,
 ) -> DadosCarregados:
     """Lê e valida as 3 planilhas, verificando também a consistência entre elas.
     Tolera nomes de coluna alternativos e formatos numéricos/data comuns — o que
@@ -720,6 +850,11 @@ def carregar_dados(
     vendas = ler_vendas(caminho_vendas, avisos, rejeicoes)
     estoque = ler_estoque(caminho_estoque, avisos, rejeicoes)
     fornecedores = ler_fornecedores(caminho_fornecedores, avisos)
+    promocoes_planejadas = (
+        ler_promocoes_planejadas(caminho_promocoes_planejadas, avisos, rejeicoes)
+        if caminho_promocoes_planejadas is not None
+        else None
+    )
 
     skus_estoque = set(estoque["sku"])
     skus_fornecedores = set(fornecedores["sku"])
@@ -761,4 +896,5 @@ def carregar_dados(
         fornecedores=fornecedores,
         avisos=avisos,
         linhas_rejeitadas=rejeicoes,
+        promocoes_planejadas=promocoes_planejadas,
     )
