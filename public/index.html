@@ -496,6 +496,41 @@ textarea::placeholder { color:var(--muted); }
 .sku-controls input::placeholder { color:var(--muted); }
 .sku-controls select { width:42%; }
 .sku-list { display:grid; gap:10px; }
+/* Decisões do comprador (Fase 2): ações rápidas por SKU + fila local. */
+.decisoes-bar {
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px;
+  margin:14px 0 4px; padding:12px; border:1px solid var(--line);
+  border-radius:10px; background:var(--surface2);
+}
+.decisoes-bar .resumo { flex:1 1 180px; font-size:12px; color:var(--muted); }
+.dec-btn {
+  border:1px solid var(--line-strong); background:var(--surface); color:var(--ink);
+  border-radius:8px; padding:8px 11px; font-size:13px; min-height:36px; cursor:pointer;
+}
+.dec-btn.primary { border-color:var(--accent); color:var(--accent-text); }
+.dec-btn[aria-pressed="true"] { background:var(--accent); color:#fff; border-color:var(--accent); }
+.dec-btn:disabled { opacity:.5; cursor:default; }
+.dec-actions { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
+.dec-edit { display:grid; gap:8px; margin-top:10px; }
+.dec-edit .linha { display:flex; gap:8px; flex-wrap:wrap; }
+.dec-edit input {
+  flex:1 1 120px; min-width:0; border:1px solid var(--control-line); border-radius:8px;
+  background:var(--surface); color:var(--ink); padding:8px; font-size:13px; min-height:36px;
+}
+.dec-chips { display:flex; flex-wrap:wrap; gap:6px; }
+.dec-chip {
+  border:1px solid var(--line-strong); border-radius:999px; padding:4px 10px;
+  font-size:12px; background:transparent; color:var(--ink); cursor:pointer; min-height:30px;
+}
+.dec-chip[aria-pressed="true"] { background:var(--accent); border-color:var(--accent); color:#fff; }
+.dec-status { font-size:12px; color:var(--muted); margin-top:8px; }
+.pendentes-banner {
+  display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:12px 0;
+  padding:10px 12px; border:1px dashed var(--yellow); border-radius:10px; font-size:13px;
+}
+.badge.conf-baixa { color:var(--red); }
+.badge.conf-media { color:var(--yellow); }
+.badge.conf-alta { color:var(--green); }
 .sku-card {
   position:relative; background:var(--surface2);
   border:1px solid var(--line); border-radius:10px; padding:15px;
@@ -860,7 +895,7 @@ details th,details td,.history th,.history td {
         <div class="attachments" id="attachments" aria-label="Arquivos anexados"></div>
         <div class="inputbox">
           <button class="attach" id="attachButton" type="button"
-            aria-label="Anexar arquivos" title="Anexar até 3 arquivos">
+            aria-label="Anexar arquivos" title="Anexar até 4 arquivos">
             <svg class="icon" aria-hidden="true"><use href="#i-attach"/></svg>
           </button>
           <input id="fileInput" type="file"
@@ -875,7 +910,7 @@ details th,details td,.history th,.history td {
           </button>
         </div>
         <div class="hint" id="composerHint">
-          <span>Até 3 arquivos · CSV, XLSX, XLS ou ZIP</span>
+          <span>Até 4 arquivos (o 4º: promoções planejadas, opcional) · CSV, XLSX, XLS ou ZIP</span>
           <span class="keyboard">Enter envia · Shift + Enter quebra linha</span>
         </div>
         <details class="upload-help">
@@ -969,6 +1004,15 @@ const els = {
   dropOverlay:$('#dropOverlay')
 };
 let history=[], context=null, files=[], busy=false, mode=null, skuList=[];
+/* Decisões do comprador: rascunho por SKU da análise atual e fila local
+   (localStorage) do que não pôde ser gravado com o banco indisponível. */
+let decisoesLocais={}, decisoesAnaliseId=null;
+const DEC_QUEUE_KEY='alfred-decisoes-pendentes';
+const MOTIVOS_DECISAO=[
+  ['preco','Preço'],['prazo','Prazo'],['fornecedor','Fornecedor'],['orcamento','Orçamento'],
+  ['promocao_planejada','Promoção planejada'],['demanda_diferente_da_prevista','Demanda diferente'],['outro','Outro']
+];
+const ROTULO_DECISAO={aceitou:'Aceito',ajustou:'Ajustado',recusou:'Recusado',adiou:'Adiado'};
 const CONV_KEY = CONFIG.demo
   ? 'alfred-conversation-demo' : 'alfred-conversation';
 const labels={promo:'Promoções planejadas',venda:'Vendas',estoque:'Estoque',fornecedor:'Fornecedores'};
@@ -1291,6 +1335,7 @@ async function send() {
   batch.forEach(f=>body.append('files',f));
   body.append('history',JSON.stringify(history));
   body.append('analysis_context',JSON.stringify(context));
+  body.append('usuario',usuarioId());
 
   try {
     let r=await enviarMensagem(body);
@@ -1313,6 +1358,10 @@ async function send() {
     // já existe um plano de compras calculado (ver appendMessage).
     if(Object.prototype.hasOwnProperty.call(data,'analysis_context')) {
       context=data.analysis_context;
+      // Decisões registradas pelo chat com o banco fora: vão para a fila local.
+      if(context&&Array.isArray(context.decisoes_pendentes)) {
+        enfileirarDecisoes(context.decisoes_pendentes);delete context.decisoes_pendentes;
+      }
     }
     appendMessage('assistant',data.reply,[],
       Array.isArray(data.documents)?data.documents:[]);
@@ -1412,6 +1461,8 @@ function renderAnalysis(c) {
     box.append(el('small','',k),value);metrics.append(box);
   });
   els.analysis.append(metrics);
+  if(c.analise_id!==decisoesAnaliseId){decisoesLocais={};decisoesAnaliseId=c.analise_id||null}
+  els.analysis.append(barraDecisoes(c));
 
   let section=el('section','data-block'),title=el('div','section-title');
   title.append(
@@ -1449,6 +1500,7 @@ function renderAnalysis(c) {
   };
   search.oninput=select.onchange=update;
   update();prepareMotion(els.analysis);
+  atualizarBannerFila();
 }
 function skuCard(s) {
   let card=el('article','sku-card spotlight');
@@ -1465,6 +1517,10 @@ function skuCard(s) {
   badges.append(el('span','badge '+cls(s.urgencia),s.urgencia||'—'));
   if(s.dentro_do_orcamento===false) {
     badges.append(el('span','badge warning','Adiado'));
+  }
+  if(s.confianca_previsao) {
+    let rot={alta:'Previsão: alta',media:'Previsão: média',baixa:'Previsão: baixa'}[s.confianca_previsao];
+    badges.append(el('span','badge conf-'+s.confianca_previsao,rot||s.confianca_previsao));
   }
   top.append(name,badges);card.append(top);
 
@@ -1490,9 +1546,18 @@ function skuCard(s) {
   );
   card.append(foot);
 
+  if((s.quantidade_sugerida||0)>0)card.append(controlesDecisao(s));
+
   let details=el('details');
   let summary=el('summary','','Ver detalhes e fornecedores');
   details.append(summary);
+  if(s.justificativa_previsao) {
+    let prev=el('div','muted','Previsão: '+s.justificativa_previsao);
+    prev.style.marginTop='9px';details.append(prev);
+    (s.avisos_previsao||[]).forEach(a=>{
+      let av=el('div','muted','⚠ '+a);av.style.marginTop='4px';details.append(av);
+    });
+  }
   let info=el('div','muted',
     `Ruptura estimada: ${date(s.data_estimada_ruptura)} · Lead time: ${number(s.lead_time_dias)} dias · Ponto de pedido: ${number(s.ponto_pedido)} · Cobertura sugerida: ${s.dias_cobertura_compra_sugerida==null?'Não aplicável':number(s.dias_cobertura_compra_sugerida)+' dias'} · Custo mensalizado: ${money(s.custo_mensalizado_compra)}`
   );
@@ -1517,6 +1582,160 @@ function skuCard(s) {
   }
   card.append(details);
   return card;
+}
+
+/* Decisões do comprador — aceitar tudo em um clique, ajustar por exceção. */
+function usuarioId() {
+  let id=null;
+  try{id=localStorage.getItem('alfred-usuario')}catch{}
+  if(!id) {
+    id=(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random());
+    try{localStorage.setItem('alfred-usuario',id)}catch{}
+  }
+  return id;
+}
+function filaDecisoes() {
+  try{return JSON.parse(localStorage.getItem(DEC_QUEUE_KEY))||[]}catch{return []}
+}
+function salvarFila(fila) {
+  try{localStorage.setItem(DEC_QUEUE_KEY,JSON.stringify(fila))}catch{}
+}
+function enfileirarDecisoes(registros) {
+  if(!Array.isArray(registros)||!registros.length)return;
+  // Mesma chave do banco (análise + SKU): a versão mais nova substitui a antiga.
+  let chave=r=>r.analise_id+'|'+r.sku;
+  let fila=filaDecisoes().filter(r=>!registros.some(n=>chave(n)===chave(r)));
+  salvarFila(fila.concat(registros));
+}
+async function postarJson(path,corpo) {
+  let r=await fetch(path,{method:'POST',headers:{...headers(),'Content-Type':'application/json'},body:JSON.stringify(corpo)});
+  let data=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(data.erro||data.detail||('Erro '+r.status));
+  return data;
+}
+async function reenviarFila(silencioso) {
+  let fila=filaDecisoes();
+  if(!fila.length||CONFIG.demo){atualizarBannerFila();return}
+  try {
+    let data=await postarJson('/api/decisoes/reenviar',{registros:fila});
+    salvarFila(data.pendentes||[]);
+    if(!silencioso&&data.aviso)showError(data.aviso);
+  } catch(e){if(!silencioso)showError(e.message)}
+  atualizarBannerFila();
+}
+function baixarFilaCsv() {
+  let fila=filaDecisoes();if(!fila.length)return;
+  let cols=['analise_id','data_referencia','sku','decisao','quantidade_sugerida','quantidade_final','fornecedor_sugerido','fornecedor_final','motivos','comentario'];
+  let esc=v=>'"'+String(Array.isArray(v)?v.join(';'):v??'').replaceAll('"','""')+'"';
+  let csv=[cols.join(',')].concat(fila.map(r=>cols.map(c=>esc(r[c])).join(','))).join('\n');
+  let url=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv'}));
+  let a=el('a');a.href=url;a.download='decisoes_pendentes.csv';a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+function atualizarBannerFila() {
+  document.querySelectorAll('.pendentes-banner').forEach(b=>b.remove());
+  let n=filaDecisoes().length;
+  if(!n||!els.analysis)return;
+  let banner=el('div','pendentes-banner');
+  banner.append(el('span','',`${n} decisão(ões) aguardando envio (banco indisponível) — guardadas neste navegador, nada foi perdido.`));
+  let tentar=el('button','dec-btn','Tentar agora');tentar.type='button';tentar.onclick=()=>reenviarFila(false);
+  let baixar=el('button','dec-btn','Baixar CSV');baixar.type='button';baixar.onclick=baixarFilaCsv;
+  banner.append(tentar,baixar);
+  els.analysis.prepend(banner);
+}
+function resumoDecisoes() {
+  let n=Object.keys(decisoesLocais).length,total=skuList.filter(s=>(s.quantidade_sugerida||0)>0).length;
+  return `${n} de ${total} sugestões decididas`;
+}
+function barraDecisoes(c) {
+  let bar=el('div','decisoes-bar');
+  let total=(c.skus||[]).filter(s=>(s.quantidade_sugerida||0)>0).length;
+  let resumo=el('div','resumo','');
+  let aceitarTudo=el('button','dec-btn','Aceitar todas as sugestões');aceitarTudo.type='button';
+  let enviar=el('button','dec-btn primary','Registrar decisões');enviar.type='button';
+  const atualizar=()=>{resumo.textContent=resumoDecisoes()+' · ajuste só as exceções';enviar.disabled=!Object.keys(decisoesLocais).length};
+  aceitarTudo.disabled=!total;
+  aceitarTudo.onclick=()=>{
+    (c.skus||[]).forEach(s=>{if((s.quantidade_sugerida||0)>0&&!decisoesLocais[s.sku])decisoesLocais[s.sku]={sku:s.sku,decisao:'aceitou'}});
+    renderAnalysis(context);
+  };
+  enviar.onclick=()=>registrarDecisoes(enviar);
+  bar.append(resumo,aceitarTudo,enviar);
+  bar._atualizar=atualizar;atualizar();
+  return bar;
+}
+async function registrarDecisoes(botao) {
+  let itens=Object.values(decisoesLocais);
+  if(!itens.length||!context)return;
+  for(let i of itens) {
+    if((i.decisao==='ajustou'||i.decisao==='recusou')&&!(i.motivos||[]).length) {
+      showError(`${i.sku}: escolha pelo menos um motivo para "${ROTULO_DECISAO[i.decisao]}".`);return;
+    }
+  }
+  if(CONFIG.demo){showError('Demonstração: as decisões não são gravadas.');return}
+  botao.disabled=true;
+  try {
+    let data=await postarJson('/api/decisoes',{analysis_context:context,itens,usuario:usuarioId()});
+    enfileirarDecisoes(data.pendentes);
+    context.decisoes_registradas={...(context.decisoes_registradas||{}),
+      ...Object.fromEntries(itens.map(i=>[i.sku,{decisao:i.decisao,quantidade_final:i.quantidade_final}]))};
+    decisoesLocais={};persistConversation();renderAnalysis(context);
+    if(data.aviso)showError(data.aviso);
+    else if(data.registrados)reenviarFila(true);
+  } catch(e){showError(e.message);botao.disabled=false}
+}
+function controlesDecisao(s) {
+  let box=el('div'),acoes=el('div','dec-actions'),edicao=el('div','dec-edit');
+  let registrada=(context&&context.decisoes_registradas||{})[s.sku];
+  let atual=decisoesLocais[s.sku];
+  const desenhar=()=>{
+    atual=decisoesLocais[s.sku];
+    acoes.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(!!atual&&b.dataset.decisao===atual.decisao)));
+    edicao.replaceChildren();
+    if(!atual||atual.decisao==='aceitou')return;
+    if(atual.decisao==='ajustou') {
+      let linha=el('div','linha'),qtd=el('input'),forn=el('input');
+      qtd.type='number';qtd.min='0';qtd.inputMode='numeric';qtd.placeholder=`Quantidade (sugerido ${number(s.quantidade_sugerida)})`;
+      qtd.setAttribute('aria-label','Quantidade final');qtd.value=atual.quantidade_final??'';
+      qtd.oninput=()=>{atual.quantidade_final=qtd.value===''?undefined:Number(qtd.value)};
+      forn.placeholder=`Fornecedor (sugerido ${s.fornecedor_recomendado||'—'})`;
+      forn.setAttribute('aria-label','Fornecedor final');forn.value=atual.fornecedor_final||'';
+      forn.oninput=()=>{atual.fornecedor_final=forn.value.trim()||undefined};
+      linha.append(qtd,forn);edicao.append(linha);
+    }
+    let chips=el('div','dec-chips');
+    MOTIVOS_DECISAO.forEach(([valor,rotulo])=>{
+      let chip=el('button','dec-chip',rotulo);chip.type='button';
+      let marcado=()=>(atual.motivos||[]).includes(valor);
+      chip.setAttribute('aria-pressed',String(marcado()));
+      chip.onclick=()=>{
+        atual.motivos=marcado()?atual.motivos.filter(m=>m!==valor):[...(atual.motivos||[]),valor];
+        chip.setAttribute('aria-pressed',String(marcado()));
+      };
+      chips.append(chip);
+    });
+    edicao.append(el('small','muted',atual.decisao==='adiou'?'Motivo (opcional):':'Motivo:'),chips);
+    let obs=el('input');obs.placeholder='Comentário (opcional — não escreva dados de clientes)';
+    obs.setAttribute('aria-label','Comentário');obs.maxLength=500;obs.value=atual.comentario||'';
+    obs.oninput=()=>{atual.comentario=obs.value||undefined};
+    edicao.append(obs);
+  };
+  [['aceitou','✓ Aceitar'],['ajustou','✎ Ajustar'],['recusou','✗ Recusar'],['adiou','⏸ Adiar']].forEach(([decisao,rotulo])=>{
+    let b=el('button','dec-btn',rotulo);b.type='button';b.dataset.decisao=decisao;
+    b.onclick=()=>{
+      if(decisoesLocais[s.sku]?.decisao===decisao)delete decisoesLocais[s.sku];
+      else decisoesLocais[s.sku]={sku:s.sku,decisao};
+      desenhar();document.querySelector('.decisoes-bar')?._atualizar?.();
+    };
+    acoes.append(b);
+  });
+  box.append(acoes,edicao);
+  if(registrada) {
+    box.append(el('div','dec-status',`Registrado: ${ROTULO_DECISAO[registrada.decisao]||registrada.decisao}`+
+      (registrada.quantidade_final!=null?` · ${number(registrada.quantidade_final)} un.`:'')+' (pode alterar e registrar de novo)'));
+  }
+  desenhar();
+  return box;
 }
 
 /* Histórico de vendas: rotas e campos originais. */
@@ -2035,6 +2254,7 @@ restoreConversation();
 if(CONFIG.demo&&!context)renderAnalysis(DEMO_ANALYSIS);
 health();
 loadHistory();
+reenviarFila(true);  // decisões que ficaram na fila com o banco indisponível
 prepareMotion(document);
 startTypewriter();
 els.insights.inert=innerWidth<1000&&!els.insights.classList.contains('open');

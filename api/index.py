@@ -76,6 +76,8 @@ from ingest import (  # noqa: E402
     ler_vendas_completa,
 )
 from backtest import comparar_metodos, executar_backtest  # noqa: E402
+from decisoes import DecisaoInvalida, montar_registros, validar_registros_pendentes  # noqa: E402
+from decisoes import registrar as registrar_decisoes  # noqa: E402
 from relatorio_backtest import gerar_csv as gerar_csv_backtest  # noqa: E402
 from relatorio_backtest import gerar_html as gerar_html_backtest  # noqa: E402
 from relatorio_backtest import gerar_xlsx as gerar_xlsx_backtest  # noqa: E402
@@ -242,6 +244,7 @@ async def chat(
     files: list[UploadFile] = File(default=[]),
     history: str = Form("[]"),
     analysis_context: str = Form("null"),
+    usuario: str = Form(""),
     x_access_code: Optional[str] = Header(default=None, alias="X-Access-Code"),
 ) -> JSONResponse:
     _checar_acesso(x_access_code)
@@ -389,6 +392,10 @@ async def chat(
             )
 
     try:
+        if payload is not None:
+            # Pseudônimo do navegador, para a ferramenta registrar_decisoes
+            # saber "quem decidiu" (nunca enviado à IA — ver payload_para_ia).
+            payload["_usuario_decisor"] = usuario
         reply, documentos, periodo_solicitado, payload = gerar_resposta_chat(
             message, payload, arquivos_novos, historico
         )
@@ -612,6 +619,61 @@ async def backtest_comparar(
             "avisos": dados.avisos,
         }
     )
+
+
+# ---------------------------------------------------------------------------
+# Registro de decisões do comprador (Fase 2, src/decisoes.py)
+# ---------------------------------------------------------------------------
+
+
+def _resposta_registro(resultado) -> JSONResponse:
+    """Sempre 200 quando a validação passou: se o banco estiver fora, as
+    decisões voltam em `pendentes` (a interface guarda e reenvia) com um
+    aviso — a análise e o chat nunca quebram por causa do banco."""
+    return JSONResponse(
+        {"registrados": resultado.registrados, "pendentes": resultado.pendentes, "aviso": resultado.aviso}
+    )
+
+
+@app.post("/api/decisoes")
+def decisoes_registrar(
+    corpo: dict = Body(...),
+    x_access_code: Optional[str] = Header(default=None, alias="X-Access-Code"),
+) -> JSONResponse:
+    """Registra as decisões do comprador sobre a análise em `analysis_context`.
+    Corpo: {"analysis_context": {...}, "itens": [{"sku": "*" | "SKU",
+    "decisao": "aceitou|ajustou|recusou|adiou", "quantidade_final"?,
+    "fornecedor_final"?, "motivos"?, "comentario"?}], "usuario"?: id
+    pseudônimo do navegador}."""
+    _checar_acesso(x_access_code)
+    contexto = corpo.get("analysis_context")
+    if not isinstance(contexto, dict):
+        return JSONResponse({"erro": "Envie o analysis_context da análise que está sendo decidida."}, status_code=400)
+    try:
+        registros = montar_registros(contexto, corpo.get("itens") or [], usuario=corpo.get("usuario"))
+    except DecisaoInvalida as exc:
+        return JSONResponse({"erro": str(exc)}, status_code=400)
+    return _resposta_registro(registrar_decisoes(registros))
+
+
+@app.post("/api/decisoes/reenviar")
+def decisoes_reenviar(
+    corpo: dict = Body(...),
+    x_access_code: Optional[str] = Header(default=None, alias="X-Access-Code"),
+) -> JSONResponse:
+    """Reenvia decisões que ficaram na fila do navegador quando o banco
+    estava indisponível. Os registros são revalidados aqui (não se confia
+    no cliente); o upsert é idempotente, então reenviar duas vezes não
+    duplica."""
+    _checar_acesso(x_access_code)
+    registros = corpo.get("registros")
+    if not isinstance(registros, list) or not registros:
+        return JSONResponse({"erro": "Nenhum registro para reenviar."}, status_code=400)
+    try:
+        validos = validar_registros_pendentes(registros)
+    except (DecisaoInvalida, TypeError, ValueError) as exc:
+        return JSONResponse({"erro": f"Registro pendente inválido: {exc}"}, status_code=400)
+    return _resposta_registro(registrar_decisoes(validos))
 
 
 _MEDIA_TYPE_POR_FORMATO = {

@@ -27,6 +27,8 @@ import numpy as np
 import pandas as pd
 
 from analysis import ErroPrecificacao, ResultadoAnalise, calcular_preco_venda, classificar_saude_compra
+from decisoes import DecisaoInvalida, montar_registros
+from decisoes import registrar as registrar_decisoes_no_banco
 from historico import PERIODOS_NOMEADOS
 
 MODELO_PADRAO = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5")
@@ -160,6 +162,15 @@ Conhecimento de domínio que você deve aplicar:
   lucro por unidade que vieram da ferramenta — nunca escreva você mesmo
   uma conta diferente da que ela devolveu.
 
+- DECISÕES DO COMPRADOR: quando o usuário disser o que vai fazer com as
+  sugestões (aceitar tudo, comprar outra quantidade, trocar fornecedor,
+  recusar, deixar para depois), chame a ferramenta `registrar_decisoes` —
+  "aceitar tudo" é um item com sku "*". Use só números e motivos que ele
+  disse (motivos: preco, prazo, fornecedor, orcamento, promocao_planejada,
+  demanda_diferente_da_prevista, outro); se ajustar ou recusar sem dizer o
+  motivo, pergunte antes. Se a ferramenta avisar que o banco está
+  indisponível, diga que as decisões ficaram guardadas para reenvio
+  automático (nada foi perdido).
 - PREVISÃO DE DEMANDA: a velocidade de venda usada nas contas vem de uma
   previsão (sazonalidade semanal/anual, tendência limitada, datas
   comerciais, promoções planejadas, ruptura tratada como dado censurado),
@@ -362,6 +373,47 @@ FERRAMENTAS_CHAT = [
             "required": ["custo_produto", "margem_desejada_percentual"],
         },
     },
+    {
+        "name": "registrar_decisoes",
+        "description": (
+            "Registra o que o comprador DECIDIU sobre as sugestões de compra da análise atual "
+            "(aceitou, ajustou, recusou ou adiou), para o Alfred aprender com as correções. Chame "
+            "quando o usuário disser o que vai fazer com as sugestões — ex.: \"aceito tudo\", "
+            "\"compra só 50 do SKU001, o preço subiu\", \"o SKU003 deixa pra próxima\". Use "
+            "sku='*' para \"aceitar tudo\" (vale para todos os SKUs com compra sugerida que não "
+            "tenham item próprio) e itens específicos para as exceções. Só use quantidades, "
+            "fornecedores e motivos que o usuário disse — nunca invente nem calcule. Se ele ajustar "
+            "ou recusar sem dizer o motivo, pergunte o motivo antes de chamar."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "itens": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "sku": {"type": "string", "description": "SKU, ou '*' para todos os demais com compra sugerida."},
+                            "decisao": {"type": "string", "enum": ["aceitou", "ajustou", "recusou", "adiou"]},
+                            "quantidade_final": {"type": "integer", "description": "Só em 'ajustou': a quantidade que o usuário disse."},
+                            "fornecedor_final": {"type": "string", "description": "Só se o usuário trocar o fornecedor."},
+                            "motivos": {
+                                "type": "array",
+                                "items": {
+                                    "type": "string",
+                                    "enum": ["preco", "prazo", "fornecedor", "orcamento", "promocao_planejada",
+                                             "demanda_diferente_da_prevista", "outro"],
+                                },
+                            },
+                            "comentario": {"type": "string", "description": "Observação curta do usuário, sem dados de clientes."},
+                        },
+                        "required": ["sku", "decisao"],
+                    },
+                }
+            },
+            "required": ["itens"],
+        },
+    },
 ]
 
 MAX_RODADAS_TOOL_USE = 4  # evita loop infinito se o modelo insistir em chamar ferramenta
@@ -425,10 +477,11 @@ def montar_payload(resultado: ResultadoAnalise, hoje: pd.Timestamp) -> dict:
 
 def payload_para_ia(payload: dict) -> dict:
     """Cópia do payload sem `fatores_aplicados` (a mesma informação já está,
-    em texto e com os números, em `justificativa_previsao`) — economiza
-    tokens no prompt sem esconder nada da IA."""
+    em texto e com os números, em `justificativa_previsao`), sem chaves
+    internas ("_..." ) e sem a fila de decisões pendentes — economiza tokens
+    no prompt sem esconder nada de que a IA precise."""
     return {
-        **payload,
+        **{k: v for k, v in payload.items() if not k.startswith("_") and k != "decisoes_pendentes"},
         "skus": [{k: v for k, v in sku.items() if k != "fatores_aplicados"} for sku in payload.get("skus", [])],
     }
 
@@ -1554,6 +1607,34 @@ def _executar_ferramenta_chat(nome: str, entrada: dict, payload_atual: dict | No
         except ErroPrecificacao as exc:
             return str(exc), payload_atual
         return json.dumps(resultado, ensure_ascii=False), payload_atual
+
+    if nome == "registrar_decisoes":
+        if payload_atual is None:
+            return "Não há sugestões de compra no contexto ainda — nada para registrar.", payload_atual
+        try:
+            registros = montar_registros(payload_atual, entrada.get("itens") or [], usuario=payload_atual.get("_usuario_decisor"))
+        except DecisaoInvalida as exc:
+            return f"Não registrei: {exc}", payload_atual
+        resultado = registrar_decisoes_no_banco(registros)
+        payload_atualizado = copy.deepcopy(payload_atual)
+        # A interface lê estas chaves: as pendentes vão para a fila do
+        # navegador (banco indisponível) e as decisões aparecem marcadas.
+        payload_atualizado.setdefault("decisoes_pendentes", []).extend(resultado.pendentes)
+        payload_atualizado["decisoes_registradas"] = {
+            **payload_atual.get("decisoes_registradas", {}),
+            **{r["sku"]: {"decisao": r["decisao"], "quantidade_final": r["quantidade_final"]} for r in registros},
+        }
+        resumo = {
+            "registradas_no_banco": resultado.registrados,
+            "guardadas_para_reenvio": len(resultado.pendentes),
+            "aviso": resultado.aviso,
+            "decisoes": [
+                {"sku": r["sku"], "decisao": r["decisao"], "quantidade_final": r["quantidade_final"],
+                 "quantidade_sugerida": r["quantidade_sugerida"], "motivos": r["motivos"]}
+                for r in registros
+            ],
+        }
+        return json.dumps(resumo, ensure_ascii=False), payload_atualizado
 
     return f"Ferramenta desconhecida: {nome}", payload_atual
 
