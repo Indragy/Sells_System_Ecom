@@ -27,7 +27,12 @@ Componentes (cada um documentado na sua função):
   ver `calendario_comercial.py`): o efeito de cada data é MEDIDO nas
   ocorrências passadas (categoria, ou loja quando a categoria tem pouco
   volume); sem ocorrência no histórico, só se aplica um fator informado
-  pelo cliente no arquivo — nunca um efeito suposto.
+  pelo cliente no arquivo — nunca um efeito suposto;
+- promoções: lift estimado comparando dias com e sem promoção (coluna
+  `em_promocao`, ou promoção inferida por queda de preço quando a coluna
+  não existe), por SKU, categoria ou loja; aplicado SÓ nos dias de
+  promoção planejada informados pelo comprador. Sem histórico de
+  promoção, nenhum efeito é aplicado.
 
 Vazamento temporal: `prever_demanda` só enxerga linhas com
 `data < hoje` — qualquer dado de `hoje` em diante é descartado antes de
@@ -117,6 +122,24 @@ MINIMO_DIAS_REFERENCIA_EVENTO = 14
 MINIMO_UNIDADES_EVENTO_CATEGORIA = 50.0  # abaixo disso (na referência), usa a loja
 LIMITES_FATOR_EVENTO = (0.3, 5.0)
 
+# Promoções. Sem a coluna `em_promocao`, um dia conta como promoção quando o
+# preço médio do dia fica pelo menos 15% abaixo da mediana de preço do SKU
+# no histórico (aprovado no plano da Fase 2) — sinalizado como "inferida
+# pelo preço" na justificativa.
+DESCONTO_MINIMO_PROMOCAO_INFERIDA = 0.15
+MINIMO_DIAS_PRECO_PARA_INFERIR = 14
+# Lift = Σ demanda (dessazonalizada) nos dias de promoção ÷ Σ nível de
+# referência nesses dias, onde a referência é a média dos dias SEM promoção
+# numa janela CENTRADA de ±14 dias em torno de cada um — local, para não
+# confundir tendência com efeito da promoção (uma janela só para trás
+# superestimava o lift em ~6% com crescimento de 0,4%/dia). Usa só o
+# histórico (datas < hoje), então não há vazamento do futuro.
+JANELA_REFERENCIA_PROMOCAO_DIAS = 14  # para cada lado
+MINIMO_DIAS_REFERENCIA_PROMOCAO = 7
+MINIMO_DIAS_PROMOCAO_SKU = 5
+MINIMO_DIAS_PROMOCAO_AGREGADO = 10
+LIMITES_LIFT_PROMOCAO = (0.5, 5.0)
+
 NOME_LOJA = "loja (todos os SKUs)"
 DIAS_DA_SEMANA_PT = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
 MESES_PT = (
@@ -185,6 +208,9 @@ class _Historico:
     Y: np.ndarray  # demanda (unidades vendidas) por dia
     existe: np.ndarray  # bool: o SKU já existia nesse dia (>= primeira linha de venda)
     ruptura_informada: np.ndarray  # bool: em_ruptura=True em alguma linha do dia
+    promocao: np.ndarray | None = None  # bool: dia de promoção
+    promocao_conhecida: np.ndarray | None = None  # bool: sabe-se se o dia foi ou não de promoção
+    fonte_promocao: str | None = None  # "coluna em_promocao" | "inferida pelo preço" | None
 
 
 def _matriz_diaria(vendas: pd.DataFrame, skus: pd.Index, inicio: pd.Timestamp, n_dias: int) -> _Historico:
@@ -194,8 +220,9 @@ def _matriz_diaria(vendas: pd.DataFrame, skus: pd.Index, inicio: pd.Timestamp, n
     Y = np.zeros((n, n_dias))
     tem_linha = np.zeros((n, n_dias), dtype=bool)
     ruptura = np.zeros((n, n_dias), dtype=bool)
+    sem_promocao = np.zeros((n, n_dias), dtype=bool)
     if n == 0 or n_dias == 0 or vendas.empty:
-        return _Historico(inicio, Y, np.zeros((n, n_dias), dtype=bool), ruptura)
+        return _Historico(inicio, Y, np.zeros((n, n_dias), dtype=bool), ruptura, sem_promocao, sem_promocao, None)
 
     idx_sku = skus.get_indexer(vendas["sku"])
     idx_dia = (vendas["data"].dt.normalize() - inicio).dt.days.to_numpy()
@@ -208,12 +235,53 @@ def _matriz_diaria(vendas: pd.DataFrame, skus: pd.Index, inicio: pd.Timestamp, n
         flag = vendas["em_ruptura"].fillna(False).to_numpy(dtype=bool)[ok]
         ruptura[i[flag], d[flag]] = True
 
+    promocao, conhecida, fonte = _promocao_por_dia(vendas, ok, i, d, Y, tem_linha)
+
     # "Existe" a partir da primeira linha de venda do SKU (mesmo que de
     # quantidade 0): dias ANTES do lançamento não são demanda zero, são
     # dias em que o produto não estava à venda.
     primeira = np.where(tem_linha.any(axis=1), tem_linha.argmax(axis=1), n_dias)
     existe = np.arange(n_dias)[None, :] >= primeira[:, None]
-    return _Historico(inicio, Y, existe, ruptura)
+    return _Historico(inicio, Y, existe, ruptura, promocao, conhecida, fonte)
+
+
+def _promocao_por_dia(vendas, ok, i, d, Y, tem_linha):
+    """Matriz de dias de promoção. Com a coluna `em_promocao`: dia com
+    alguma linha True é promoção; dia só com linhas <NA> é "desconhecido"
+    (fica fora da estimativa do lift dos dois lados). Sem a coluna: inferida
+    pelo preço (ver `DESCONTO_MINIMO_PROMOCAO_INFERIDA`)."""
+    n, T = Y.shape
+    promocao = np.zeros((n, T), dtype=bool)
+    if "em_promocao" in vendas.columns:
+        coluna = vendas["em_promocao"].astype("boolean")
+        verdadeiro = coluna.fillna(False).to_numpy(dtype=bool)[ok]
+        desconhecido = coluna.isna().to_numpy()[ok]
+        promocao[i[verdadeiro], d[verdadeiro]] = True
+        tem_conhecido = np.zeros((n, T), dtype=bool)
+        tem_conhecido[i[~desconhecido], d[~desconhecido]] = True
+        conhecida = promocao | tem_conhecido | ~tem_linha
+        return promocao, conhecida, "coluna em_promocao"
+
+    # Inferência pelo preço: preço médio do dia (ponderado pela quantidade).
+    qtd = vendas["quantidade"].to_numpy(dtype=float)[ok]
+    receita = np.zeros((n, T))
+    np.add.at(receita, (i, d), qtd * vendas["preco_unitario"].to_numpy(dtype=float)[ok])
+    com_preco = Y > 0
+    if not com_preco.any():
+        return promocao, np.ones((n, T), dtype=bool), None
+    preco = np.where(com_preco, receita / np.where(com_preco, Y, 1.0), np.nan)
+    dias_com_preco = com_preco.sum(axis=1)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        mediana = np.nanmedian(preco, axis=1)
+    elegivel = (dias_com_preco >= MINIMO_DIAS_PRECO_PARA_INFERIR) & (mediana > 0)
+    limite = mediana * (1 - DESCONTO_MINIMO_PROMOCAO_INFERIDA)
+    promocao = com_preco & elegivel[:, None] & (preco <= limite[:, None])
+    # Dia sem venda não tem preço; é tratado como dia sem promoção (venda
+    # zero é demanda real, não pode sair da conta da demanda base).
+    conhecida = np.ones((n, T), dtype=bool)
+    fonte = "inferida pelo preço" if promocao.any() else None
+    return promocao, conhecida, fonte
 
 
 def _inferir_ruptura_final(
@@ -634,6 +702,97 @@ def _aplicar_eventos(
     return fator_sku, [aplicados_grupo[g] for g in saz.grupo_sku]
 
 
+def _lift_promocao(
+    Z: np.ndarray,
+    validos: np.ndarray,
+    promocao: np.ndarray,
+    conhecida: np.ndarray,
+    grupo_sku: np.ndarray,
+    grupos: list[str],
+):
+    """Lift de promoção por SKU com herança: SKU (>= 5 dias de promoção
+    medidos) -> categoria -> loja (>= 10 dias somando os SKUs); senão NaN
+    (sem efeito conhecido). Ver `JANELA_REFERENCIA_PROMOCAO_DIAS`.
+    Devolve (lift por SKU, origem por SKU, dias de promoção medidos por SKU)."""
+    n, T = Z.shape
+    lift = np.full(n, np.nan)
+    origem: list[str | None] = [None] * n
+    if n == 0 or T == 0 or not promocao.any():
+        return lift, origem, np.zeros(n, dtype=int)
+
+    normal = validos & conhecida & ~promocao
+    soma = np.concatenate([np.zeros((n, 1)), np.cumsum(np.where(normal, Z, 0.0), axis=1)], axis=1)
+    cont = np.concatenate([np.zeros((n, 1)), np.cumsum(normal, axis=1)], axis=1)
+    w = JANELA_REFERENCIA_PROMOCAO_DIAS
+    t = np.arange(T)
+    inicio = np.maximum(t - w, 0)
+    fim = np.minimum(t + w + 1, T)
+    soma_ref = soma[:, fim] - soma[:, inicio]  # dias [t-14, t+14] sem promoção
+    cont_ref = cont[:, fim] - cont[:, inicio]
+    referencia = np.divide(soma_ref, cont_ref, out=np.zeros_like(soma_ref), where=cont_ref > 0)
+
+    medido = validos & conhecida & promocao & (cont_ref >= MINIMO_DIAS_REFERENCIA_PROMOCAO) & (referencia > 0)
+    num = np.where(medido, Z, 0.0).sum(axis=1)
+    den = np.where(medido, referencia, 0.0).sum(axis=1)
+    dias = medido.sum(axis=1)
+
+    n_grupos = len(grupos)
+    loja = n_grupos - 1
+    num_g, den_g, dias_g = np.zeros(n_grupos), np.zeros(n_grupos), np.zeros(n_grupos)
+    np.add.at(num_g, grupo_sku, num)
+    np.add.at(den_g, grupo_sku, den)
+    np.add.at(dias_g, grupo_sku, dias)
+    num_g[loja], den_g[loja], dias_g[loja] = num.sum(), den.sum(), dias.sum()
+
+    for k in range(n):
+        g = grupo_sku[k]
+        if dias[k] >= MINIMO_DIAS_PROMOCAO_SKU and den[k] > 0:
+            lift[k], origem[k] = num[k] / den[k], "histórico do próprio SKU"
+        elif g != loja and dias_g[g] >= MINIMO_DIAS_PROMOCAO_AGREGADO and den_g[g] > 0:
+            lift[k], origem[k] = num_g[g] / den_g[g], f"categoria {grupos[g]}"
+        elif dias_g[loja] >= MINIMO_DIAS_PROMOCAO_AGREGADO and den_g[loja] > 0:
+            lift[k], origem[k] = num_g[loja] / den_g[loja], NOME_LOJA
+    lift = np.where(np.isnan(lift), np.nan, np.clip(lift, *LIMITES_LIFT_PROMOCAO))
+    return lift, origem, dias
+
+
+def _promocoes_planejadas_por_sku(
+    promocoes: pd.DataFrame | None, skus: pd.Index, categoria_sku: list, datas_fut: pd.DatetimeIndex
+) -> tuple[np.ndarray, list[list[dict]]]:
+    """Máscara SKU × dia futuro dos dias com promoção PLANEJADA (por SKU ou
+    por categoria) e a lista de promoções que tocam o horizonte de cada SKU."""
+    n, H = len(skus), len(datas_fut)
+    mascara = np.zeros((n, H), dtype=bool)
+    lista: list[list[dict]] = [[] for _ in range(n)]
+    if promocoes is None or promocoes.empty or n == 0 or H == 0:
+        return mascara, lista
+    posicao = {sku: k for k, sku in enumerate(skus)}
+    por_categoria: dict[str, list[int]] = {}
+    for k, cat in enumerate(categoria_sku):
+        if cat is not None:
+            por_categoria.setdefault(cat, []).append(k)
+    for linha in promocoes.itertuples(index=False):
+        dias = (datas_fut >= linha.data_inicio.normalize()) & (datas_fut <= linha.data_fim.normalize())
+        if not dias.any():
+            continue
+        alvos: list[int] = []
+        if isinstance(linha.sku, str) and linha.sku in posicao:
+            alvos = [posicao[linha.sku]]
+        elif not isinstance(linha.sku, str) and isinstance(linha.categoria, str):
+            alvos = por_categoria.get(linha.categoria, [])
+        for k in alvos:
+            mascara[k] |= dias
+            lista[k].append(
+                {
+                    "descricao": linha.descricao if isinstance(linha.descricao, str) else None,
+                    "inicio": linha.data_inicio.date().isoformat(),
+                    "fim": linha.data_fim.date().isoformat(),
+                    "dias_no_horizonte": int(dias.sum()),
+                }
+            )
+    return mascara, lista
+
+
 def _formatar_numero(valor: float, casas: int = 1) -> str:
     """Número no formato brasileiro (vírgula decimal), para a justificativa."""
     return f"{valor:.{casas}f}".replace(".", ",")
@@ -647,6 +806,7 @@ def prever_demanda(
     estoque_atual: dict[str, float] | None = None,
     categorias: dict[str, str] | None = None,
     calendario: list[DataComercial] | None = None,
+    promocoes_planejadas: pd.DataFrame | None = None,
 ) -> ResultadoPrevisao:
     """Previsão diária de demanda por SKU para `horizonte_dias` dias a
     partir de `hoje`, usando SOMENTE vendas com `data < hoje`.
@@ -660,7 +820,9 @@ def prever_demanda(
     `categoria` de vendas.csv quando existir (a mais frequente por SKU);
     SKU sem categoria herda sazonalidade direto do agregado da loja.
     `calendario`: datas comerciais (padrão: `carregar_calendario()`, isto é,
-    config/calendario_comercial.json). Passe [] para desligar."""
+    config/calendario_comercial.json). Passe [] para desligar.
+    `promocoes_planejadas`: ver `ingest.ler_promocoes_planejadas`. É a única
+    fonte de promoção FUTURA — o lift só é aplicado nesses dias."""
     hoje = pd.Timestamp(hoje).normalize()
     vendas = vendas.loc[vendas["data"] < hoje]  # nunca enxerga o futuro
     skus_idx = pd.Index(sorted(vendas["sku"].unique()) if skus is None else list(skus), dtype="object")
@@ -690,9 +852,13 @@ def prever_demanda(
     datas_fut = pd.date_range(hoje, periods=horizonte_dias, freq="D")
     em_evento_hist = _mascara_janelas(datas_hist, calendario)
     dia_de_evento = em_evento_hist.any(axis=0)
+    # Dias de promoção (e de promoção desconhecida) ficam fora de TODA
+    # estimativa de nível/sazonalidade/data comercial: o efeito deles é
+    # medido à parte (lift) e só volta nos dias de promoção planejada.
+    validos_sem_promocao = validos & hist.promocao_conhecida & ~hist.promocao
     saz = _sazonalidade(
         hist.Y,
-        validos,
+        validos_sem_promocao,
         categoria_sku,
         datas_hist.dayofweek.to_numpy(),
         datas_hist.month.to_numpy() - 1,
@@ -704,7 +870,7 @@ def prever_demanda(
     )
     # Base e tendência medem o nível "normal": dias de data comercial ficam
     # fora (o efeito delas volta pelo fator do evento, nas datas futuras).
-    validos_nivel = validos & ~dia_de_evento[None, :]
+    validos_nivel = validos_sem_promocao & ~dia_de_evento[None, :]
     # Série dessazonalizada: base e tendência medem o NÍVEL, sem o efeito
     # do dia da semana nem do mês (que voltam na previsão, para as datas
     # futuras).
@@ -719,7 +885,19 @@ def prever_demanda(
     fator_tendencia = _fator_tendencia(razao_tendencia, janela, horizonte_dias)
     fator_sazonal_fut = saz.semanal[:, datas_fut.dayofweek] * saz.anual[:, datas_fut.month - 1]
 
-    diaria = nivel[:, None] * fator_tendencia * fator_sazonal_fut * fator_evento_fut
+    lift, origem_lift, dias_promo_medidos = _lift_promocao(
+        Z, validos & ~dia_de_evento[None, :], hist.promocao, hist.promocao_conhecida, saz.grupo_sku, saz.grupos
+    )
+    promo_fut, promos_planejadas_sku = _promocoes_planejadas_por_sku(
+        promocoes_planejadas, skus_idx, categoria_sku, datas_fut
+    )
+    lift_aplicavel = np.where(np.isnan(lift), 1.0, lift)
+    fator_promocao_fut = np.where(promo_fut, lift_aplicavel[:, None], 1.0)
+    for k, lista in enumerate(promos_planejadas_sku):
+        for promo in lista:
+            promo["lift_aplicado"] = None if np.isnan(lift[k]) else float(lift[k])
+
+    diaria = nivel[:, None] * fator_tendencia * fator_sazonal_fut * fator_evento_fut * fator_promocao_fut
 
     detalhes = pd.DataFrame(
         {
@@ -742,6 +920,11 @@ def prever_demanda(
             "sazonal_anual_peso_sku": saz.peso_sku_anual,
             "sazonal_anual_calculada": saz.anual_calculada,
             "datas_comerciais": eventos_aplicados,
+            "promocao_fonte_historico": hist.fonte_promocao,
+            "promocao_dias_medidos": dias_promo_medidos,
+            "lift_promocao": lift,
+            "lift_promocao_origem": origem_lift,
+            "promocoes_planejadas": promos_planejadas_sku,
         }
     )
     premissas = [
@@ -762,6 +945,11 @@ def prever_demanda(
         "passadas, na categoria ou na loja; sem ocorrência no histórico, só se aplica o fator "
         "informado pelo cliente no arquivo — nunca um efeito suposto. Dias dessas datas ficam "
         "fora do cálculo da demanda base, da tendência e dos fatores semanal e mensal.",
+        "Promoções: o efeito (lift) é medido comparando dias com promoção (coluna "
+        "em_promocao, ou preço do dia 15%+ abaixo da mediana do SKU quando a coluna não "
+        "existe) com a média dos dias sem promoção nas 2 semanas antes e depois; e só é aplicado "
+        "nos dias de promoção PLANEJADA informados pelo comprador. Sem histórico de promoção, "
+        "nenhum efeito é aplicado.",
     ]
     return ResultadoPrevisao(
         skus=skus_idx,

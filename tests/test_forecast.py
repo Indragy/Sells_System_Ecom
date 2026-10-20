@@ -339,3 +339,120 @@ def test_sku_novo_herda_fator_anual_da_categoria():
     assert r.detalhes.loc[i, "sazonal_anual_peso_sku"] == 0.0
     assert bool(r.detalhes.loc[i, "sazonal_anual_calculada"])
     assert r.fatores_anuais[i, 10] / r.fatores_anuais[i, 9] == pytest.approx(1.5, rel=0.05)
+
+
+# ---------------------------------------------------------------------------
+# Promoções
+# ---------------------------------------------------------------------------
+
+
+def _com_promocoes(sku: str, n_dias: int, nivel: float, lift: float, a_cada: int = 15, duracao: int = 3,
+                   crescimento_diario: float = 0.0, coluna: bool = True, desconto: float = 0.2,
+                   fim: pd.Timestamp = HOJE) -> pd.DataFrame:
+    datas = pd.date_range(end=fim - pd.Timedelta(days=1), periods=n_dias, freq="D")
+    t = np.arange(n_dias)
+    em_promo = (t % a_cada) < duracao
+    qtd = nivel * (1 + crescimento_diario) ** t * np.where(em_promo, lift, 1.0)
+    preco = np.where(em_promo, 100.0 * (1 - desconto), 100.0)
+    df = pd.DataFrame({"data": datas, "sku": sku, "canal": "Shopee", "quantidade": qtd, "preco_unitario": preco})
+    if coluna:
+        df["em_promocao"] = pd.array(em_promo, dtype="boolean")
+    return df
+
+
+def _planejada(inicio: str, fim: str, sku=None, categoria=None) -> pd.DataFrame:
+    return pd.DataFrame(
+        {"sku": [sku], "categoria": [categoria], "data_inicio": [pd.Timestamp(inicio)],
+         "data_fim": [pd.Timestamp(fim)], "descricao": ["campanha"]}
+    )
+
+
+def test_lift_medido_na_coluna_e_base_sem_promocao():
+    r = prever_demanda(_com_promocoes("A", 200, 10.0, 1.6), HOJE, horizonte_dias=20)
+    d = r.detalhes.loc[0]
+    assert d["lift_promocao"] == pytest.approx(1.6, rel=0.02)
+    assert d["lift_promocao_origem"] == "histórico do próprio SKU"
+    assert d["promocao_fonte_historico"] == "coluna em_promocao"
+    assert d["demanda_base"] == pytest.approx(10.0, rel=0.01)
+    assert np.allclose(r.diaria, 10.0, rtol=0.01)  # nenhuma promoção planejada: nenhum efeito
+
+
+def test_promocao_planejada_aplica_o_lift_so_nos_dias_dela():
+    planejada = _planejada("2026-10-05", "2026-10-07", sku="A")
+    r = prever_demanda(_com_promocoes("A", 200, 10.0, 1.6), HOJE, horizonte_dias=20, promocoes_planejadas=planejada)
+    futuro = pd.date_range(HOJE, periods=20)
+    na_promo = (futuro >= "2026-10-05") & (futuro <= "2026-10-07")
+    assert np.allclose(r.diaria[0, na_promo], 16.0, rtol=0.02)
+    assert np.allclose(r.diaria[0, ~na_promo], 10.0, rtol=0.02)
+    promo = r.detalhes.loc[0, "promocoes_planejadas"][0]
+    assert promo["dias_no_horizonte"] == 3
+    assert promo["lift_aplicado"] == pytest.approx(1.6, rel=0.02)
+
+
+def test_lift_nao_confunde_tendencia_com_promocao():
+    r = prever_demanda(_com_promocoes("A", 300, 5.0, 1.5, crescimento_diario=0.004), HOJE)
+    assert r.detalhes.loc[0, "lift_promocao"] == pytest.approx(1.5, rel=0.04)
+
+
+def test_sku_com_poucos_dias_de_promocao_herda_lift_da_categoria():
+    muitos = _com_promocoes("A", 200, 20.0, 2.0)
+    poucos = _com_promocoes("B", 200, 3.0, 1.0, a_cada=100, duracao=2)  # 4 dias de promoção
+    r = prever_demanda(pd.concat([muitos, poucos]), HOJE, categorias={"A": "Moda", "B": "Moda"})
+    d = r.detalhes.set_index("sku")
+    assert d.loc["B", "lift_promocao_origem"] == "categoria Moda"
+    assert d.loc["B", "lift_promocao"] > 1.8
+
+
+def test_sem_historico_de_promocao_nao_aplica_efeito_na_planejada():
+    vendas = _vendas("A", [10.0] * 60)  # sem coluna e preço constante
+    planejada = _planejada("2026-10-02", "2026-10-04", sku="A")
+    r = prever_demanda(vendas, HOJE, horizonte_dias=10, promocoes_planejadas=planejada)
+    d = r.detalhes.loc[0]
+    assert np.isnan(d["lift_promocao"])
+    assert d["promocao_fonte_historico"] is None
+    assert d["promocoes_planejadas"][0]["lift_aplicado"] is None
+    assert np.allclose(r.diaria, 10.0)
+
+
+def test_promocao_inferida_pela_queda_de_preco():
+    vendas = _com_promocoes("A", 200, 10.0, 1.5, coluna=False, desconto=0.20)
+    r = prever_demanda(vendas, HOJE)
+    d = r.detalhes.loc[0]
+    assert d["promocao_fonte_historico"] == "inferida pelo preço"
+    assert d["lift_promocao"] == pytest.approx(1.5, rel=0.02)
+
+
+def test_desconto_pequeno_nao_e_inferido_como_promocao():
+    vendas = _com_promocoes("A", 200, 10.0, 1.5, coluna=False, desconto=0.10)
+    r = prever_demanda(vendas, HOJE)
+    assert r.detalhes.loc[0, "promocao_fonte_historico"] is None
+    assert np.isnan(r.detalhes.loc[0, "lift_promocao"])
+
+
+def test_promocao_planejada_por_categoria_so_atinge_a_categoria():
+    a = _com_promocoes("A", 200, 10.0, 2.0)
+    b = _com_promocoes("B", 200, 10.0, 2.0)
+    planejada = _planejada("2026-10-02", "2026-10-03", categoria="Moda")
+    r = prever_demanda(pd.concat([a, b]), HOJE, horizonte_dias=10, categorias={"A": "Moda", "B": "Casa"},
+                       promocoes_planejadas=planejada)
+    d = r.detalhes.set_index("sku")
+    assert len(d.loc["A", "promocoes_planejadas"]) == 1
+    assert d.loc["B", "promocoes_planejadas"] == []
+    assert r.diaria[list(r.skus).index("B")].max() == pytest.approx(10.0, rel=0.02)
+
+
+def test_promocao_planejada_fora_do_horizonte_e_ignorada():
+    planejada = _planejada("2027-03-01", "2027-03-05", sku="A")
+    r = prever_demanda(_com_promocoes("A", 200, 10.0, 1.6), HOJE, horizonte_dias=20, promocoes_planejadas=planejada)
+    assert r.detalhes.loc[0, "promocoes_planejadas"] == []
+
+
+def test_dia_com_promocao_desconhecida_fica_fora_do_lift():
+    vendas = _com_promocoes("A", 200, 10.0, 1.6)
+    # Marca como "não sei" alguns dias SEM promoção com venda anormalmente alta:
+    # se entrassem como "sem promoção", derrubariam o lift.
+    estranhos = vendas.index[(~vendas["em_promocao"].astype(bool)) & (vendas.index % 7 == 4)][:10]
+    vendas.loc[estranhos, "quantidade"] = 16.0
+    vendas.loc[estranhos, "em_promocao"] = pd.NA
+    r = prever_demanda(vendas, HOJE)
+    assert r.detalhes.loc[0, "lift_promocao"] == pytest.approx(1.6, rel=0.03)
