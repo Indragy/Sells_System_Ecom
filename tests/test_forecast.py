@@ -161,3 +161,60 @@ def test_soma_com_um_horizonte_por_sku():
     vendas = pd.concat([_vendas("A", [10.0] * 60), _vendas("B", [2.0] * 60)])
     r = prever_demanda(vendas, HOJE, horizonte_dias=30)
     assert np.allclose(r.soma(np.array([3, 10])), [30.0, 20.0])
+
+
+# ---------------------------------------------------------------------------
+# Tendência
+# ---------------------------------------------------------------------------
+
+
+def test_tendencia_de_crescimento_linear_acompanha_o_nivel_atual():
+    qtd = [10.0 + 0.2 * t for t in range(120)]  # amanhã "de verdade" seria 34
+    r = prever_demanda(_vendas("A", qtd), HOJE, horizonte_dias=7)
+    d = r.detalhes.loc[0]
+    assert bool(d["tendencia_aplicada"])
+    assert d["tendencia_razao_28d"] == pytest.approx(31.1 / 25.5, rel=1e-3)
+    assert r.diaria[0, 0] == pytest.approx(34.0, rel=0.05)
+    # Sem tendência, a previsão ficaria presa na média recente (31,1).
+    assert r.diaria[0, 0] > 33.0
+
+
+def test_tendencia_de_queda():
+    qtd = [40.0 - 0.2 * t for t in range(120)]
+    r = prever_demanda(_vendas("A", qtd), HOJE, horizonte_dias=7)
+    assert r.detalhes.loc[0, "tendencia_razao_28d"] < 1
+    assert r.diaria[0, 0] < r.detalhes.loc[0, "demanda_base"]
+
+
+def test_tendencia_explosiva_fica_limitada_ao_teto():
+    qtd = [1.0] * 28 + [20.0] * 28  # razão 20×
+    r = prever_demanda(_vendas("A", qtd), HOJE, horizonte_dias=120)
+    base = r.detalhes.loc[0, "demanda_base"]
+    assert r.diaria.max() <= base * 1.30 + 1e-9
+    assert r.diaria.min() >= base * 0.70 - 1e-9
+
+
+def test_tendencia_amortecida_nao_cresce_para_sempre():
+    qtd = [10.0 + 0.05 * t for t in range(120)]
+    r = prever_demanda(_vendas("A", qtd), HOJE, horizonte_dias=365)
+    fator = r.diaria[0] / r.detalhes.loc[0, "demanda_base"]
+    assert fator[-1] - fator[300] < 1e-3  # já convergiu (0,98^300 ≈ 0,2%)
+
+
+def test_tendencia_nao_aplicada_com_historico_curto():
+    r = prever_demanda(_vendas("A", [5.0] * 40), HOJE)
+    assert not bool(r.detalhes.loc[0, "tendencia_aplicada"])
+    assert np.allclose(r.diaria, 5.0)
+
+
+def test_tendencia_nao_aplicada_com_volume_muito_baixo():
+    qtd = ([0.0] * 6 + [1.0]) * 4 + ([0.0] * 13 + [1.0]) * 2  # 6 unidades em 56 dias
+    r = prever_demanda(_vendas("A", qtd), HOJE)
+    assert not bool(r.detalhes.loc[0, "tendencia_aplicada"])
+
+
+def test_pico_isolado_nao_vira_tendencia():
+    qtd = [10.0] * 56
+    qtd[-3] = 500.0
+    r = prever_demanda(_vendas("A", qtd), HOJE)
+    assert r.detalhes.loc[0, "tendencia_razao_28d"] == pytest.approx(1.0)

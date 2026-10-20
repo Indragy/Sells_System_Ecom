@@ -16,7 +16,9 @@ sobre o histórico. É o que mantém 3.000 SKUs dentro da meta de 5 segundos.
 
 Componentes (cada um documentado na sua função):
 - demanda base robusta, com dias de ruptura tratados como dado CENSURADO
-  (fora da conta, não como demanda zero) e corte de outliers altos.
+  (fora da conta, não como demanda zero) e corte de outliers altos;
+- tendência recente (últimas 4 semanas × 4 anteriores), amortecida e com
+  teto, para nunca extrapolar crescimento/queda indefinidamente.
 
 Vazamento temporal: `prever_demanda` só enxerga linhas com
 `data < hoje` — qualquer dado de `hoje` em diante é descartado antes de
@@ -59,6 +61,18 @@ K_OUTLIER_MAD = 3.5
 # o giro do SKU: P(zero vendas em k dias | Poisson(λ)) = exp(-λk) < limiar.
 LIMIAR_PROBABILIDADE_RUPTURA_INFERIDA = 0.01
 JANELA_GIRO_RUPTURA_INFERIDA_DIAS = 56
+
+# Tendência: razão r = média das últimas 4 semanas / média das 4 anteriores
+# (blocos de semanas inteiras, então o padrão semanal não distorce a razão).
+# Só é aplicada com dado suficiente nos dois blocos — senão é ruído.
+JANELA_TENDENCIA_DIAS = 28
+MINIMO_DIAS_VALIDOS_TENDENCIA = 14
+MINIMO_UNIDADES_TENDENCIA = 20
+# A taxa diária implícita em r é amortecida a cada dia do horizonte (fator
+# 0,98/dia: o efeito acumulado converge para ~49 dias de crescimento, nunca
+# cresce para sempre) e o fator final fica sempre entre 0,70 e 1,30 da base.
+AMORTECIMENTO_TENDENCIA_DIARIO = 0.98
+LIMITES_FATOR_TENDENCIA = (0.70, 1.30)
 
 
 @dataclass
@@ -182,6 +196,20 @@ def _inferir_ruptura_final(
     return inferida
 
 
+def _sem_outliers_altos(Z: np.ndarray, na_janela: np.ndarray) -> np.ndarray:
+    """Máscara dos dias de `na_janela` que NÃO são outlier alto (ver
+    `K_OUTLIER_MAD`), calculando mediana/MAD só sobre `na_janela`."""
+    valores = np.where(na_janela, Z, np.nan)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)  # linha toda NaN (SKU sem dia válido)
+        mediana = np.nanmedian(valores, axis=1)
+        mad = np.nanmedian(np.abs(valores - mediana[:, None]), axis=1)
+    escala = np.maximum(1.4826 * np.nan_to_num(mad), np.sqrt(np.clip(np.nan_to_num(mediana), 0, None)))
+    escala = np.maximum(escala, 1e-9)
+    corte = mediana + K_OUTLIER_MAD * escala
+    return na_janela & ~(Z > corte[:, None])
+
+
 def _media_robusta(Z: np.ndarray, validos: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Demanda base por SKU: média dos dias válidos da janela escolhida
     (ver `JANELAS_BASE_DIAS`) depois de cortar os outliers altos (ver
@@ -204,22 +232,55 @@ def _media_robusta(Z: np.ndarray, validos: np.ndarray) -> tuple[np.ndarray, np.n
         janela = np.where(suficientes, w, janela)
 
     na_janela = Vr & (posicao >= (maior_janela - janela)[:, None])
-    valores = np.where(na_janela, Zr, np.nan)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)  # linha toda NaN (SKU sem dia válido)
-        mediana = np.nanmedian(valores, axis=1)
-        mad = np.nanmedian(np.abs(valores - mediana[:, None]), axis=1)
-    escala = np.maximum(1.4826 * np.nan_to_num(mad), np.sqrt(np.clip(np.nan_to_num(mediana), 0, None)))
-    escala = np.maximum(escala, 1e-9)
-    corte = mediana + K_OUTLIER_MAD * escala
-    outlier = na_janela & (Zr > corte[:, None])
-    usados = na_janela & ~outlier
+    usados = _sem_outliers_altos(Zr, na_janela)
+    outlier = na_janela & ~usados
 
     dias_usados = usados.sum(axis=1)
     base = np.divide(
         np.where(usados, Zr, 0.0).sum(axis=1), dias_usados, out=np.full(n, np.nan), where=dias_usados > 0
     )
     return base, janela, dias_usados, outlier.sum(axis=1)
+
+
+def _razao_tendencia(Z: np.ndarray, validos: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Razão r = média(últimos 28 dias) / média(28 dias anteriores), por SKU,
+    sobre dias válidos e sem outliers altos. Devolve (r, aplicada); r = 1
+    onde a tendência não se aplica (dado insuficiente em algum bloco)."""
+    n, T = Z.shape
+    w = JANELA_TENDENCIA_DIAS
+    r = np.ones(n)
+    if T < 2 * w or n == 0:
+        return r, np.zeros(n, dtype=bool)
+    Zr, Vr = Z[:, -2 * w :], validos[:, -2 * w :]
+    usados = _sem_outliers_altos(Zr, Vr)
+    anterior, recente = usados[:, :w], usados[:, w:]
+    n_ant, n_rec = anterior.sum(axis=1), recente.sum(axis=1)
+    soma_ant = np.where(anterior, Zr[:, :w], 0.0).sum(axis=1)
+    soma_rec = np.where(recente, Zr[:, w:], 0.0).sum(axis=1)
+    aplicada = (
+        (n_ant >= MINIMO_DIAS_VALIDOS_TENDENCIA)
+        & (n_rec >= MINIMO_DIAS_VALIDOS_TENDENCIA)
+        & (soma_ant + soma_rec >= MINIMO_UNIDADES_TENDENCIA)
+        & (soma_ant > 0)
+    )
+    media_ant = np.divide(soma_ant, n_ant, out=np.ones(n), where=n_ant > 0)
+    media_rec = np.divide(soma_rec, n_rec, out=np.ones(n), where=n_rec > 0)
+    r = np.where(aplicada, np.divide(media_rec, media_ant, out=np.ones(n), where=media_ant > 0), 1.0)
+    return r, aplicada
+
+
+def _fator_tendencia(r: np.ndarray, janela_base: np.ndarray, horizonte_dias: int) -> np.ndarray:
+    """Fator de tendência SKU × dia do horizonte. A base é a média de uma
+    janela centrada (janela+1)/2 dias atrás; o fator leva o nível desse
+    centro até cada dia previsto com a taxa diária g = ln(r)/28, amortecida
+    (`AMORTECIMENTO_TENDENCIA_DIARIO`) e limitada (`LIMITES_FATOR_TENDENCIA`)."""
+    g = np.log(np.clip(r, 1e-6, None)) / JANELA_TENDENCIA_DIAS
+    phi = AMORTECIMENTO_TENDENCIA_DIARIO
+    h = np.arange(horizonte_dias)
+    dias_amortecidos = phi * (1 - phi ** (h + 1)) / (1 - phi)  # ≈ h+1 no começo, converge para ~49
+    distancia = (janela_base[:, None] + 1) / 2 + dias_amortecidos[None, :]
+    fator = np.exp(g[:, None] * distancia)
+    return np.clip(fator, *LIMITES_FATOR_TENDENCIA)
 
 
 def _formatar_numero(valor: float, casas: int = 1) -> str:
@@ -268,7 +329,10 @@ def prever_demanda(
     sem_historico = np.isnan(base)
     nivel = np.where(sem_historico, 0.0, base)
 
-    diaria = np.repeat(nivel[:, None], horizonte_dias, axis=1)
+    razao_tendencia, tendencia_aplicada = _razao_tendencia(hist.Y, validos)
+    fator_tendencia = _fator_tendencia(razao_tendencia, janela, horizonte_dias)
+
+    diaria = nivel[:, None] * fator_tendencia
 
     detalhes = pd.DataFrame(
         {
@@ -278,6 +342,10 @@ def prever_demanda(
             "janela_base_dias": janela,
             "dias_usados_base": dias_usados,
             "outliers_removidos": outliers,
+            "tendencia_razao_28d": razao_tendencia,
+            "tendencia_aplicada": tendencia_aplicada,
+            "fator_tendencia_inicio": fator_tendencia[:, 0],
+            "fator_tendencia_fim": fator_tendencia[:, -1],
             "dias_ruptura_informados": (hist.ruptura_informada & hist.existe).sum(axis=1),
             "dias_ruptura_inferidos": ruptura_inferida.sum(axis=1),
             "dias_historico": hist.existe.sum(axis=1),
@@ -290,5 +358,9 @@ def prever_demanda(
         "Dias antes da primeira venda registrada do SKU não contam como demanda zero.",
         f"Picos isolados acima de mediana + {_formatar_numero(K_OUTLIER_MAD)}× a dispersão "
         "robusta são removidos da demanda base.",
+        "Tendência: média das últimas 4 semanas ÷ 4 semanas anteriores, amortecida dia a "
+        f"dia e limitada a {_formatar_numero(LIMITES_FATOR_TENDENCIA[0], 2)}–"
+        f"{_formatar_numero(LIMITES_FATOR_TENDENCIA[1], 2)}× a demanda base; só aplicada com "
+        f"pelo menos {MINIMO_DIAS_VALIDOS_TENDENCIA} dias válidos em cada bloco.",
     ]
     return ResultadoPrevisao(skus=skus_idx, hoje=hoje, diaria=diaria, detalhes=detalhes, premissas=premissas)
