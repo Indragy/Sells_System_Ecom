@@ -7,6 +7,7 @@ Endpoints:
   GET  /api/health     -> healthcheck simples
   POST /api/chat       -> mensagem de chat, com ou sem as 3 planilhas anexadas
   POST /api/backtest    -> estima R$ evitado em ruptura/excesso (src/backtest.py)
+  POST /api/backtest-comparativo -> compara baseline (média móvel) x previsão nova em janela deslizante
   POST /api/exportar    -> exporta um documento/plano de compras em PDF, XLSX ou CSV
   GET  /api/report      -> (compatibilidade) gera o relatório único de src/main.py
   GET  /api/historico[/{periodo}] -> consulta o histórico persistente de pedidos
@@ -46,6 +47,7 @@ sys.path.insert(0, str(ROOT_DIR / "src"))
 
 from ai_report import (  # noqa: E402
     _construir_doc_backtest,
+    _construir_doc_backtest_comparativo,
     _formatar_percentual,
     aplicar_teto_orcamento,
     construir_resposta_historico,
@@ -54,6 +56,7 @@ from ai_report import (  # noqa: E402
     gerar_resposta_chat,
     montar_payload,
     montar_payload_backtest,
+    montar_payload_backtest_comparativo,
 )
 from analysis import analisar_skus  # noqa: E402
 from chat_logs import obter_estatisticas, registrar_interacao  # noqa: E402
@@ -74,8 +77,14 @@ from ingest import (  # noqa: E402
     identificar_planilha_por_conteudo,
     ler_vendas_completa,
 )
-from backtest import executar_backtest  # noqa: E402
-from exportacao import gerar_csv_plano_compras, gerar_pdf_documento, gerar_xlsx_plano_compras  # noqa: E402
+from backtest import executar_backtest, executar_backtest_comparativo  # noqa: E402
+from exportacao import (  # noqa: E402
+    gerar_csv_backtest_comparativo,
+    gerar_csv_plano_compras,
+    gerar_pdf_documento,
+    gerar_xlsx_backtest_comparativo,
+    gerar_xlsx_plano_compras,
+)
 
 
 def _validar_configuracao_producao() -> None:
@@ -521,6 +530,91 @@ async def backtest(
     )
 
 
+@app.post("/api/backtest-comparativo")
+async def backtest_comparativo(
+    files: list[UploadFile] = File(default=[]),
+    janela_dias: int = Form(180),
+    passo_dias: int = Form(7),
+    x_access_code: Optional[str] = Header(default=None, alias="X-Access-Code"),
+) -> JSONResponse:
+    """Roda o backtest comparativo em janela deslizante (Parte 2 da Fase 2,
+    `backtest.executar_backtest_comparativo`) sobre as 3 planilhas
+    enviadas: compara a média móvel atual (baseline) com a nova previsão
+    de demanda (sazonalidade/tendência/calendário), checkpoint a
+    checkpoint, sem usar dado futuro em nenhum deles.
+
+    Sempre devolve as premissas junto do número (ver
+    `backtest.PREMISSAS_BACKTEST_COMPARATIVO`) e os casos em que o método
+    novo perdeu — nunca escondidos (critério de aprovação 2.6 do plano da
+    Fase 2)."""
+    _checar_acesso(x_access_code)
+
+    arquivos_validos = [f for f in files if f is not None and f.filename]
+    if not arquivos_validos:
+        raise HTTPException(status_code=400, detail="Envie vendas.csv, estoque.csv e fornecedores.csv.")
+    _validar_uploads(arquivos_validos)
+
+    conteudos: dict[str, bytes] = {}
+    for arquivo in arquivos_validos:
+        dados = await arquivo.read()
+        nome = arquivo.filename.lower()
+        if nome.endswith(".zip"):
+            if len(dados) > MAX_BYTES_ZIP:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Arquivo '{arquivo.filename}' excede o limite de "
+                    f"{MAX_BYTES_ZIP // (1024 * 1024)}MB para .zip.",
+                )
+            try:
+                conteudos.update(extrair_arquivos_zip(dados, MAX_BYTES_POR_ARQUIVO))
+            except SchemaError as exc:
+                return JSONResponse({"erro": f"Não consegui ler o arquivo '{arquivo.filename}': {exc}"}, status_code=400)
+        else:
+            if len(dados) > MAX_BYTES_POR_ARQUIVO:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Arquivo '{arquivo.filename}' excede o limite de "
+                    f"{MAX_BYTES_POR_ARQUIVO // (1024 * 1024)}MB.",
+                )
+            conteudos[nome] = dados
+
+    mapeado = _classificar_arquivos(conteudos)
+    faltando = {"vendas", "estoque", "fornecedores"} - mapeado.keys()
+    if faltando:
+        return JSONResponse(
+            {"erro": f"Não consegui identificar {', '.join(sorted(faltando))} entre os arquivos enviados."},
+            status_code=400,
+        )
+
+    try:
+        dados_carregados = carregar_dados(
+            _buffer_com_nome(mapeado["vendas"]),
+            _buffer_com_nome(mapeado["estoque"]),
+            _buffer_com_nome(mapeado["fornecedores"]),
+        )
+    except SchemaError as exc:
+        return JSONResponse({"erro": f"As planilhas enviadas têm um problema de formato: {exc}"}, status_code=400)
+
+    hoje = dados_carregados.vendas["data"].max() + pd.Timedelta(days=1)
+    resultado = executar_backtest_comparativo(
+        dados_carregados.vendas,
+        dados_carregados.estoque,
+        dados_carregados.fornecedores,
+        hoje=hoje,
+        janela_dias=janela_dias,
+        passo_dias=passo_dias,
+    )
+    payload_comparativo = montar_payload_backtest_comparativo(resultado, hoje)
+    documento = _construir_doc_backtest_comparativo(payload_comparativo)
+
+    return JSONResponse(
+        {
+            "backtest_comparativo": payload_comparativo,
+            "documents": [{"name": "backtest_comparativo.md", "content": documento}],
+        }
+    )
+
+
 _MEDIA_TYPE_POR_FORMATO = {
     "pdf": "application/pdf",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -535,12 +629,16 @@ async def exportar(
 ) -> Response:
     """Exporta em PDF, XLSX ou CSV (ver src/exportacao.py) um documento ou
     plano de compras que o chat já gerou — reaproveita o `payload`/
-    `documentos` que o frontend já tem em memória (resposta de /api/chat
-    ou /api/backtest), sem refazer nenhum cálculo.
+    `documentos` que o frontend já tem em memória (resposta de /api/chat,
+    /api/backtest ou /api/backtest-comparativo), sem refazer nenhum
+    cálculo.
 
     Corpo esperado: {"formato": "pdf"|"xlsx"|"csv",
     "documento": {"name":..., "content":...}  (obrigatório só para "pdf"),
-    "analysis_context": <payload>              (obrigatório só para "xlsx"/"csv")}.
+    "analysis_context": <payload>              (obrigatório só para "xlsx"/"csv"),
+    "tipo": "plano_de_compras"|"backtest_comparativo" (opcional, default
+    "plano_de_compras" — só importa para "xlsx"/"csv": decide qual
+    payload/planilha `analysis_context` representa)}.
     """
     _checar_acesso(x_access_code)
 
@@ -562,7 +660,15 @@ async def exportar(
             raise HTTPException(
                 status_code=400, detail="'analysis_context' é obrigatório para exportar em XLSX/CSV."
             )
-        if formato == "xlsx":
+        tipo = corpo.get("tipo") or "plano_de_compras"
+        if tipo == "backtest_comparativo":
+            if formato == "xlsx":
+                conteudo = gerar_xlsx_backtest_comparativo(payload)
+                nome_arquivo = "backtest_comparativo.xlsx"
+            else:
+                conteudo = gerar_csv_backtest_comparativo(payload)
+                nome_arquivo = "backtest_comparativo.csv"
+        elif formato == "xlsx":
             conteudo = gerar_xlsx_plano_compras(payload)
             nome_arquivo = "plano_de_compras.xlsx"
         else:

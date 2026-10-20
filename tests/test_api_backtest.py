@@ -78,3 +78,44 @@ def test_backtest_com_planilha_invalida_devolve_erro_sem_derrubar_o_servidor():
     )
     assert resposta.status_code == 400
     assert "erro" in resposta.json()
+
+
+def test_backtest_comparativo_end_to_end_devolve_baseline_x_novo():
+    client = TestClient(app)
+    resposta = client.post(
+        "/api/backtest-comparativo", data={"janela_dias": "30", "passo_dias": "5"}, files=_arquivos()
+    )
+
+    assert resposta.status_code == 200
+    corpo = resposta.json()
+    comparativo = corpo["backtest_comparativo"]
+
+    assert comparativo["janela_dias"] == 30
+    assert comparativo["passo_dias"] == 5
+    assert comparativo["metodo_vencedor"] in {"novo", "baseline", "empate"}
+    assert len(comparativo["por_sku"]) == 1
+    assert comparativo["por_sku"][0]["sku"] == "SKU001"
+    assert len(comparativo["premissas"]) > 0
+    assert len(corpo["documents"]) == 1
+    assert "Backtest Comparativo" in corpo["documents"][0]["content"]
+
+
+def test_backtest_comparativo_sem_arquivos_devolve_400():
+    client = TestClient(app)
+    resposta = client.post("/api/backtest-comparativo", data={})
+    assert resposta.status_code == 400
+
+
+def test_exportar_xlsx_backtest_comparativo():
+    client = TestClient(app)
+    resposta_backtest = client.post(
+        "/api/backtest-comparativo", data={"janela_dias": "30", "passo_dias": "5"}, files=_arquivos()
+    )
+    comparativo = resposta_backtest.json()["backtest_comparativo"]
+
+    resposta = client.post(
+        "/api/exportar",
+        json={"formato": "xlsx", "tipo": "backtest_comparativo", "analysis_context": comparativo},
+    )
+    assert resposta.status_code == 200
+    assert resposta.headers["content-type"].startswith("application/vnd.openxmlformats")

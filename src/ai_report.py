@@ -531,6 +531,135 @@ def _construir_doc_backtest(payload: dict) -> str:
     return "\n".join(linhas)
 
 
+def montar_payload_backtest_comparativo(resultado, hoje: pd.Timestamp) -> dict:
+    """Serializa um `backtest.ResultadoBacktestComparativo` para JSON —
+    mesmo princípio de `montar_payload`/`montar_payload_backtest`: nenhum
+    valor é recomputado aqui, só convertido para tipos nativos."""
+    por_sku = [
+        {chave: _serializar(valor) for chave, valor in registro.items()}
+        for registro in resultado.por_sku.to_dict(orient="records")
+    ]
+    por_categoria = [
+        {chave: _serializar(valor) for chave, valor in registro.items()}
+        for registro in resultado.por_categoria.to_dict(orient="records")
+    ]
+    totais = {chave: _serializar(valor) for chave, valor in resultado.totais.items()}
+    return {
+        "data_referencia": hoje.date().isoformat(),
+        "janela_dias": resultado.janela_dias,
+        "passo_dias": resultado.passo_dias,
+        "metodo_vencedor": resultado.metodo_vencedor,
+        "totais": totais,
+        "por_categoria": por_categoria,
+        "por_sku": por_sku,
+        "premissas": list(resultado.premissas),
+    }
+
+
+NOMES_METODO_BACKTEST_COMPARATIVO = {
+    "novo": "previsão nova (sazonalidade/tendência/calendário)",
+    "baseline": "média móvel atual",
+    "empate": "empate",
+}
+
+
+def _construir_doc_backtest_comparativo(payload: dict) -> str:
+    """Relatório em markdown do backtest comparativo (Parte 2 da Fase 2):
+    baseline (média móvel) x novo (previsão), lado a lado, com o veredito
+    e os casos em que o método novo perdeu — nunca escondidos (ver
+    `backtest.PREMISSAS_BACKTEST_COMPARATIVO` e o critério de aprovação
+    2.6 do plano)."""
+    totais = payload.get("totais") or {}
+    por_categoria = payload.get("por_categoria") or []
+    por_sku = payload.get("por_sku") or []
+    metodo_vencedor = payload.get("metodo_vencedor", "empate")
+    rotulo_vencedor = NOMES_METODO_BACKTEST_COMPARATIVO.get(metodo_vencedor, metodo_vencedor)
+
+    linhas = [
+        f"# Backtest Comparativo — janela de {payload.get('janela_dias', 0)} dias, "
+        f"checkpoints a cada {payload.get('passo_dias', 0)} dias (referência: {payload.get('data_referencia')})",
+        "",
+        "_Estimativa, não um valor medido/realizado — ver \"Premissas\" no final deste "
+        "relatório antes de usar estes números numa decisão._",
+        "",
+        f"**Método vencedor na métrica de negócio: {rotulo_vencedor}.**",
+        "",
+        "| Métrica | Baseline (média móvel) | Novo (previsão) |",
+        "|---|---|---|",
+        f"| WAPE | {_formatar_percentual((totais.get('wape_baseline') or 0.0) * 100)}% | "
+        f"{_formatar_percentual((totais.get('wape_novo') or 0.0) * 100)}% |",
+        f"| Viés (previsto − real, médio/dia) | {_formatar_numero_pt(totais.get('bias_baseline') or 0.0, 2)} | "
+        f"{_formatar_numero_pt(totais.get('bias_novo') or 0.0, 2)} |",
+        f"| R$ evitado em ruptura | {_formatar_moeda(totais.get('r_evitado_ruptura_baseline'))} | "
+        f"{_formatar_moeda(totais.get('r_evitado_ruptura_novo'))} |",
+        f"| R$ evitado em excesso | {_formatar_moeda(totais.get('r_evitado_excesso_baseline'))} | "
+        f"{_formatar_moeda(totais.get('r_evitado_excesso_novo'))} |",
+        f"| **R$ de negócio total** | **{_formatar_moeda(totais.get('r_negocio_total_baseline'))}** | "
+        f"**{_formatar_moeda(totais.get('r_negocio_total_novo'))}** |",
+        "",
+    ]
+
+    linhas.append("## Por Categoria")
+    linhas.append("")
+    if por_categoria:
+        linhas.append("| Categoria | SKUs | WAPE Baseline | WAPE Novo | R$ Negócio Baseline | R$ Negócio Novo | Vencedor |")
+        linhas.append("|---|---|---|---|---|---|---|")
+        for c in por_categoria:
+            linhas.append(
+                "| {categoria} | {n} | {wb}% | {wn}% | {rb} | {rn} | {vencedor} |".format(
+                    categoria=c["categoria"],
+                    n=c["n_skus"],
+                    wb=_formatar_percentual(c.get("wape_baseline", 0.0) * 100),
+                    wn=_formatar_percentual(c.get("wape_novo", 0.0) * 100),
+                    rb=_formatar_moeda(c.get("r_negocio_total_baseline")),
+                    rn=_formatar_moeda(c.get("r_negocio_total_novo")),
+                    vencedor=NOMES_METODO_BACKTEST_COMPARATIVO.get(
+                        c.get("metodo_vencedor_categoria"), c.get("metodo_vencedor_categoria")
+                    ),
+                )
+            )
+    else:
+        linhas.append("Nenhuma categoria avaliada nesta janela.")
+    linhas.append("")
+
+    perderam = sorted(
+        (
+            s
+            for s in por_sku
+            if s.get("r_negocio_total_novo", 0.0) < s.get("r_negocio_total_baseline", 0.0)
+        ),
+        key=lambda s: s.get("r_negocio_total_baseline", 0.0) - s.get("r_negocio_total_novo", 0.0),
+        reverse=True,
+    )
+    linhas.append("## SKUs em que a Previsão Nova Perdeu (sem maquiagem)")
+    linhas.append("")
+    if perderam:
+        linhas.append(
+            "_Nesses SKUs, a média móvel continua sendo usada como fallback automático "
+            "(ver `analysis.py`) até o método novo melhorar nesse segmento._"
+        )
+        linhas.append("")
+        linhas.append("| SKU | Categoria | R$ Negócio Baseline | R$ Negócio Novo | Diferença |")
+        linhas.append("|---|---|---|---|---|")
+        for s in perderam:
+            diferenca = s.get("r_negocio_total_baseline", 0.0) - s.get("r_negocio_total_novo", 0.0)
+            linhas.append(
+                f"| {s['sku']} | {s.get('categoria', '')} | "
+                f"{_formatar_moeda(s.get('r_negocio_total_baseline'))} | "
+                f"{_formatar_moeda(s.get('r_negocio_total_novo'))} | {_formatar_moeda(diferenca)} |"
+            )
+    else:
+        linhas.append("Nenhum SKU em que a previsão nova tenha perdido da média móvel nesta janela.")
+    linhas.append("")
+
+    linhas.append("## Premissas desta Estimativa")
+    linhas.append("")
+    for premissa in payload.get("premissas") or []:
+        linhas.append(f"- {premissa}")
+
+    return "\n".join(linhas)
+
+
 # Heurística determinística (nunca a IA) para detectar um teto de orçamento
 # ("no máximo 45% do faturamento") dito explicitamente pelo usuário na
 # mensagem. Mesmo espírito de _detectar_periodo_mock: texto simples, sem

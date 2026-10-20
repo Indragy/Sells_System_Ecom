@@ -127,3 +127,28 @@ def gerar_xlsx_plano_compras(payload: dict) -> bytes:
         df_skus.to_excel(writer, sheet_name="Plano de Compras", index=False)
         df_financeiro.to_excel(writer, sheet_name="Resumo Financeiro", index=False)
     return buffer.getvalue()
+
+
+def gerar_csv_backtest_comparativo(payload: dict) -> bytes:
+    """CSV do backtest comparativo (Parte 2 da Fase 2), uma linha por SKU —
+    baseline (média móvel) x novo (previsão), a partir do mesmo payload que
+    `ai_report._construir_doc_backtest_comparativo` usa."""
+    df = pd.DataFrame(payload.get("por_sku") or [])
+    return df.to_csv(index=False).encode("utf-8-sig")
+
+
+def gerar_xlsx_backtest_comparativo(payload: dict) -> bytes:
+    """Workbook .xlsx com 3 abas: "Por SKU", "Por Categoria" e "Totais"
+    (baseline x novo, mesmos números do documento em markdown — nunca
+    recalculados aqui)."""
+    df_sku = pd.DataFrame(payload.get("por_sku") or [])
+    df_categoria = pd.DataFrame(payload.get("por_categoria") or [])
+    totais = payload.get("totais") or {}
+    df_totais = pd.DataFrame(list(totais.items()), columns=["indicador", "valor"])
+
+    buffer = BytesIO()
+    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+        df_sku.to_excel(writer, sheet_name="Por SKU", index=False)
+        df_categoria.to_excel(writer, sheet_name="Por Categoria", index=False)
+        df_totais.to_excel(writer, sheet_name="Totais", index=False)
+    return buffer.getvalue()
