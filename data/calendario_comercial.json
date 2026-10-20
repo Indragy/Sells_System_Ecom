@@ -1,0 +1,12 @@
+{
+  "_comentario": "Calendário comercial editável — adicione/remova eventos livremente. O FATOR de cada evento nunca é escrito aqui: o Alfred calcula do histórico de vendas de cada categoria (ver src/forecast.py, calcular_fator_evento). Um evento sem nenhuma ocorrência no histórico simplesmente não é aplicado, com aviso no relatório — nunca um número inventado. 'regra' aceita 'data_fixa:MM-DD' ou um nome de regra calculável (black_friday, dia_das_maes, dia_dos_namorados, dia_do_consumidor, natal).",
+  "eventos": [
+    { "nome": "Black Friday", "regra": "black_friday", "janela_dias_antes": 3, "janela_dias_depois": 1 },
+    { "nome": "Natal", "regra": "natal", "janela_dias_antes": 10, "janela_dias_depois": 0 },
+    { "nome": "Dia das Mães", "regra": "dia_das_maes", "janela_dias_antes": 7, "janela_dias_depois": 0 },
+    { "nome": "Dia dos Namorados", "regra": "dia_dos_namorados", "janela_dias_antes": 5, "janela_dias_depois": 0 },
+    { "nome": "Dia do Consumidor", "regra": "dia_do_consumidor", "janela_dias_antes": 3, "janela_dias_depois": 0 },
+    { "nome": "11.11", "regra": "data_fixa:11-11", "janela_dias_antes": 1, "janela_dias_depois": 1 },
+    { "nome": "12.12", "regra": "data_fixa:12-12", "janela_dias_antes": 1, "janela_dias_depois": 1 }
+  ]
+}
