@@ -12,6 +12,9 @@ Endpoints:
   GET  /api/report      -> (compatibilidade) gera o relatório único de src/main.py
   GET  /api/historico[/{periodo}] -> consulta o histórico persistente de pedidos
   GET  /api/dashboard   -> métricas agregadas (histórico de pedidos + uso do chat) para o dashboard
+  POST /api/decisoes    -> registra a decisão do comprador sobre sugestões do Alfred
+  POST /api/decisoes/resultado -> fecha o ciclo (vendeu/rompeu/sobrou) das decisões já registradas
+  GET  /api/decisoes/painel    -> painel de aprendizado (taxa de aceitação, erro de previsão realizado)
 
 Nenhum cálculo numérico vive aqui: este arquivo só orquestra os módulos de
 /src (ingest, analysis, ai_report). O sistema continua apenas recomendando
@@ -78,6 +81,12 @@ from ingest import (  # noqa: E402
     ler_vendas_completa,
 )
 from backtest import executar_backtest, executar_backtest_comparativo  # noqa: E402
+from decisoes import (  # noqa: E402
+    DecisaoInvalida,
+    fechar_resultado_decisoes,
+    obter_painel_aprendizado,
+    registrar_decisoes,
+)
 from exportacao import (  # noqa: E402
     gerar_csv_backtest_comparativo,
     gerar_csv_plano_compras,
@@ -827,3 +836,134 @@ def dashboard_dados(
             "chat": estatisticas_chat,
         }
     )
+
+
+@app.post("/api/decisoes")
+async def registrar_decisoes_endpoint(
+    corpo: dict = Body(...),
+    x_access_code: Optional[str] = Header(default=None, alias="X-Access-Code"),
+) -> JSONResponse:
+    """Registra a decisão do comprador sobre uma ou mais sugestões do
+    Alfred (Parte 3 da Fase 2, ver src/decisoes.py): cada item de
+    `decisoes` é o snapshot da sugestão (sku, previsão, cobertura,
+    fornecedor sugerido etc. — o mesmo payload de /api/chat ou
+    /api/backtest) mais a decisão em si (aceitou/ajustou/recusou/adiou).
+
+    Corpo esperado: {"decisoes": [{"analise_id":..., "sku":...,
+    "decisao":..., ...}, ...]}.
+
+    DIFERENTE do logging best-effort de uso do chat: se o Supabase não
+    estiver configurado/disponível, ou algum item do lote for inválido,
+    esta rota devolve erro explícito (501/400) em vez de fingir sucesso —
+    o frontend deve guardar a decisão em localStorage e tentar reenviar
+    depois (nunca perder a sugestão silenciosamente)."""
+    _checar_acesso(x_access_code)
+
+    decisoes_recebidas = corpo.get("decisoes")
+    if not isinstance(decisoes_recebidas, list) or not decisoes_recebidas:
+        raise HTTPException(status_code=400, detail="'decisoes' deve ser uma lista não vazia.")
+
+    try:
+        resultado = registrar_decisoes(decisoes_recebidas)
+    except DecisaoInvalida as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except HistoricoIndisponivel as exc:
+        raise HTTPException(status_code=501, detail=str(exc)) from exc
+
+    return JSONResponse({"linhas_recebidas": resultado.linhas_recebidas, "linhas_gravadas": resultado.linhas_gravadas})
+
+
+@app.post("/api/decisoes/resultado")
+async def fechar_resultado_decisoes_endpoint(
+    files: list[UploadFile] = File(default=[]),
+    periodo_minimo_dias: int = Form(1),
+    x_access_code: Optional[str] = Header(default=None, alias="X-Access-Code"),
+) -> JSONResponse:
+    """Fecha o ciclo das decisões já registradas (Parte 3 da Fase 2, item
+    3.4): a partir das 3 planilhas enviadas AGORA (a venda já registrada e
+    o estoque atual), calcula quanto vendeu, se rompeu e quanto sobrou
+    para cada decisão aberta (`resultado_calculado_em` nulo) com pelo
+    menos `periodo_minimo_dias` desde que foi registrada — ver
+    `decisoes.calcular_resultados_decisoes` para a conta e suas
+    limitações (mesma reconstrução retroativa do backtest, sem snapshot
+    diário de estoque)."""
+    _checar_acesso(x_access_code)
+
+    arquivos_validos = [f for f in files if f is not None and f.filename]
+    if not arquivos_validos:
+        raise HTTPException(status_code=400, detail="Envie vendas.csv, estoque.csv e fornecedores.csv.")
+    _validar_uploads(arquivos_validos)
+
+    conteudos: dict[str, bytes] = {}
+    for arquivo in arquivos_validos:
+        dados = await arquivo.read()
+        nome = arquivo.filename.lower()
+        if nome.endswith(".zip"):
+            if len(dados) > MAX_BYTES_ZIP:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Arquivo '{arquivo.filename}' excede o limite de "
+                    f"{MAX_BYTES_ZIP // (1024 * 1024)}MB para .zip.",
+                )
+            try:
+                conteudos.update(extrair_arquivos_zip(dados, MAX_BYTES_POR_ARQUIVO))
+            except SchemaError as exc:
+                return JSONResponse({"erro": f"Não consegui ler o arquivo '{arquivo.filename}': {exc}"}, status_code=400)
+        else:
+            if len(dados) > MAX_BYTES_POR_ARQUIVO:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Arquivo '{arquivo.filename}' excede o limite de "
+                    f"{MAX_BYTES_POR_ARQUIVO // (1024 * 1024)}MB.",
+                )
+            conteudos[nome] = dados
+
+    mapeado = _classificar_arquivos(conteudos)
+    faltando = {"vendas", "estoque", "fornecedores"} - mapeado.keys()
+    if faltando:
+        return JSONResponse(
+            {"erro": f"Não consegui identificar {', '.join(sorted(faltando))} entre os arquivos enviados."},
+            status_code=400,
+        )
+
+    try:
+        dados_carregados = carregar_dados(
+            _buffer_com_nome(mapeado["vendas"]),
+            _buffer_com_nome(mapeado["estoque"]),
+            _buffer_com_nome(mapeado["fornecedores"]),
+        )
+    except SchemaError as exc:
+        return JSONResponse({"erro": f"As planilhas enviadas têm um problema de formato: {exc}"}, status_code=400)
+
+    hoje = dados_carregados.vendas["data"].max() + pd.Timedelta(days=1)
+    estoque_atual_por_sku = dict(zip(dados_carregados.estoque["sku"], dados_carregados.estoque["estoque_atual"]))
+
+    try:
+        resultado = fechar_resultado_decisoes(
+            dados_carregados.vendas, estoque_atual_por_sku, hoje, periodo_minimo_dias=periodo_minimo_dias
+        )
+    except HistoricoIndisponivel as exc:
+        raise HTTPException(status_code=501, detail=str(exc)) from exc
+
+    return JSONResponse(
+        {"decisoes_avaliadas": resultado.decisoes_avaliadas, "decisoes_atualizadas": resultado.decisoes_atualizadas}
+    )
+
+
+@app.get("/api/decisoes/painel")
+def painel_decisoes(x_access_code: Optional[str] = Header(default=None, alias="X-Access-Code")) -> JSONResponse:
+    """Painel simples de aprendizado (Parte 3 da Fase 2, item 3.5): taxa de
+    aceitação por categoria e por motivo, e o erro de previsão realizado
+    nas decisões já fechadas (ver /api/decisoes/resultado), separado entre
+    quem aceitou e quem corrigiu o Alfred — sinaliza onde o modelo mais
+    erra segundo o comprador. Requer SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY
+    configuradas; sem isso, 501, mesmo padrão dos outros endpoints de
+    histórico."""
+    _checar_acesso(x_access_code)
+
+    try:
+        painel = obter_painel_aprendizado()
+    except HistoricoIndisponivel as exc:
+        raise HTTPException(status_code=501, detail=str(exc)) from exc
+
+    return JSONResponse(painel)
