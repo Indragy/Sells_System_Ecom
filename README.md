@@ -8,9 +8,9 @@ O sistema analisa vendas, estoque e fornecedores e gera um **relatório em
 markdown** com sugestões de compra por SKU. **O sistema nunca compra
 sozinho** — ele apenas recomenda; a decisão final é sempre de uma pessoa.
 
-Todos os cálculos numéricos (velocidade de venda, cobertura de estoque,
+Todos os cálculos numéricos (previsão de demanda, cobertura de estoque,
 ponto de pedido, quantidade sugerida, margem por fornecedor) são feitos em
-Python puro com pandas (`src/analysis.py`). O papel da IA (`src/ai_report.py`)
+Python puro com pandas/numpy (`src/forecast.py`, `src/analysis.py`). O papel da IA (`src/ai_report.py`)
 é apenas priorizar, justificar e redigir o relatório final — o prompt
 enviado ao modelo deixa isso explícito e proíbe recalcular qualquer número.
 
@@ -19,9 +19,24 @@ enviado ao modelo deixa isso explícito e proíbe recalcular qualquer número.
 ```
 /data           vendas.csv, estoque.csv, fornecedores.csv (dados fictícios)
 /scripts        generate_data.py — gera os dados fictícios de forma reprodutível
+                backtest_sintetico.py — roda o backtest comparativo e grava docs/backtest/
+/config         calendario_comercial.json — datas comerciais, editável pelo cliente
+/sql            migrations do Supabase (001_decisoes_compra.sql)
+/docs/backtest  relatórios do backtest em dados sintéticos (HTML/XLSX/CSV)
 /src
-  ingest.py     lê e valida as 3 planilhas (colunas obrigatórias e tipos)
-  analysis.py   calcula velocidade, cobertura, ponto de pedido, qtd sugerida, margem
+  ingest.py     lê e valida as 3 planilhas (colunas obrigatórias e tipos) e as
+                colunas/arquivo opcionais da previsão (promoção, ruptura,
+                categoria, promoções planejadas)
+  forecast.py   previsão de demanda diária por SKU (Fase 2)
+  calendario_comercial.py  lê/valida config/calendario_comercial.json
+  analysis.py   calcula cobertura, ponto de pedido, qtd sugerida, estoque de
+                segurança e margem a partir da previsão (média móvel 7/14/30
+                como baseline e fallback)
+  backtest.py   backtest da Fase 1 + comparação baseline × previsão (Fase 2)
+  relatorio_backtest.py  relatório do backtest comparativo (HTML/XLSX/CSV)
+  dados_sinteticos.py    histórico sintético com padrões conhecidos
+  decisoes.py   registro das decisões do comprador, fechamento do ciclo,
+                painel de aprendizado e exportação
   ai_report.py  monta o payload JSON, o prompt de chat e chama a API da
                 Anthropic (ou gera mock); também monta os 3 documentos
                 markdown separados usados pelo chat
@@ -33,7 +48,7 @@ enviado ao modelo deixa isso explícito e proíbe recalcular qualquer número.
 /api/index.py   API FastAPI: serve o chat web e os endpoints /api/chat e /api/report
 /public/index.html Interface de chat (estilo Claude) servida pela API
 /public/dashboard.html Dashboard agregado do histórico de pedidos e uso do chat (rota /dashboard)
-/tests          testes pytest para analysis.py
+/tests          testes pytest (pytest na raiz roda só esta pasta)
 /output         relatórios gerados pela CLI (relatorio_compras_<data>.md)
 ```
 
@@ -116,9 +131,16 @@ Use `python src/main.py --help` para ver todas as opções.
 pytest tests/ -v
 ```
 
-Os testes cobrem os principais casos de `analysis.py`: SKU sem vendas
-recentes, SKU com estoque zerado, SKU com múltiplos fornecedores e SKU com
-estoque suficiente para os próximos 60 dias.
+Os testes cobrem `analysis.py` (SKU sem vendas recentes, estoque zerado,
+múltiplos fornecedores, excesso), a previsão componente a componente
+(`test_forecast.py`, `test_calendario_comercial.py`), a recuperação de
+padrões conhecidos em dados sintéticos (`test_forecast_sintetico.py`), o
+backtest comparativo com o teste de ausência de vazamento temporal
+(`test_backtest_comparativo.py`), o registro de decisões com o banco
+indisponível (`test_decisoes*.py`, `test_api_decisoes.py`) e desempenho:
+3.000 SKUs e 45.000 linhas de venda em menos de 5 s, inclusive no pior caso
+da previsão (2 anos de histórico, categorias, promoções e estoque de
+segurança calculado — ~3 s; `test_performance.py`).
 
 ## Interface de chat (web), sem terminal
 
@@ -410,6 +432,133 @@ As cores dos gráficos foram escolhidas e validadas com a skill de
 visualização de dados (separação perceptível para daltonismo, contraste
 mínimo contra o fundo do Alfred em claro e escuro) — nunca reaproveita a cor
 de marca (`--accent`) para codificar dado, só para elementos de interface.
+
+## Fase 2 — Previsão de demanda (`src/forecast.py`)
+
+A velocidade de venda da Fase 1 (média móvel ponderada 7/14/30) foi
+substituída por uma **previsão diária por SKU**. Ela entra na cobertura, no
+ponto de pedido, no risco de ruptura, na quantidade sugerida e no estoque de
+segurança. A média móvel continua sendo calculada, como **baseline** de
+comparação (`velocidade_media_movel`) e como **fallback** automático, com
+aviso, se a previsão falhar (`analisar_skus(..., metodo="media_movel")` força
+o método antigo).
+
+**Sem dependência nova:** tudo em numpy/pandas. scipy + statsmodels somariam
+cerca de 154 MB descompactados ao bundle da Vercel; Prophet e statsforecast,
+ainda mais (Stan, numba). O cálculo é vetorizado sobre uma matriz SKU × dia,
+sem laço Python por SKU no histórico.
+
+Componentes (todos com teste; constantes documentadas no topo do módulo):
+
+| Componente | Como funciona |
+|---|---|
+| Demanda base | Média dos dias válidos de uma janela de 28/56/112 dias, depois de cortar picos acima de mediana + 3,5 × max(1,4826·MAD, √mediana). |
+| Ruptura (dado censurado) | Dia com `em_ruptura` fica **fora** da conta, não vira demanda zero. Sem a coluna: uma sequência final de zeros improvável para o giro (P < 1%) num SKU com estoque zerado é inferida como ruptura. Dias antes da 1ª venda não contam. |
+| Tendência | Últimas 4 semanas ÷ 4 anteriores, amortecida (0,98/dia) e limitada a 0,70–1,30× a base. |
+| Sazonalidade | Semanal (16 semanas) e anual (por mês, só com 12+ meses; com 2 anos remove a tendência ano contra ano). Herança por volume: SKU → categoria → loja. |
+| Datas comerciais | `config/calendario_comercial.json`, editável pelo cliente: regra fixa, n-ésimo dia da semana do mês ou datas avulsas, com janela antes/depois. O efeito é **medido** nas ocorrências passadas (categoria ou loja). Sem histórico, só vale o `fator_manual` informado pelo cliente; sem nenhum dos dois, nenhum efeito. Outro arquivo pode ser apontado por `ALFRED_CALENDARIO_COMERCIAL`. |
+| Promoções | Lift = dias com promoção ÷ média local (±14 dias) sem promoção; por SKU, categoria ou loja. Fonte: coluna `em_promocao`, ou preço do dia 15% ou mais abaixo da mediana (sinalizado como "inferida pelo preço"). O lift só é aplicado nos dias do arquivo opcional **`promocoes_planejadas.csv`** (`sku` ou `categoria`, `data_inicio`, `data_fim`, `descricao`). Sem histórico de promoção, nenhum efeito, e um aviso no SKU. |
+| Intermitente / histórico curto | Mais de 50% de dias sem venda: Croston/SBA. Menos de 28 dias: média robusta. Os dois saem com confiança **baixa**. |
+| Erro, intervalo e confiança | Erro medido em origens semanais do próprio histórico: σ da soma de 7 dias e expoente β de crescimento até 28 dias (σ_h = σ₇·(h/7)^β). Intervalo P10/P90 = previsão ± 1,2816·σ_h. Confiança alta/média/baixa pelo WAPE (até 30% / até 60% / acima). |
+| Estoque de segurança | z(ABC) × σ do erro **no lead time** (`calculado_erro_previsao`). Override manual e métodos da Fase 1 continuam valendo quando não há erro medido. |
+
+Cada SKU traz `justificativa_previsao` com os números usados, por exemplo:
+"demanda base 9,9/dia (média robusta de 28 dias), tendência −7%, dia da
+semana de 0,89 (quinta) a 1,13 (segunda) (SKU 72% + loja 28%), Black Friday
+×2,10 em 7 dia(s) (medido na loja), promoção planejada +40% em 3 dia(s),
+previsão 9,1/dia em 30 dias (total 274; pessimista 255, otimista 292)". Traz
+também `confianca_previsao`, `avisos_previsao` e `fatores_aplicados`. O
+plano de compras ganha a seção **Previsão de Demanda**, com a lista
+**Previsões Pouco Confiáveis** e as premissas. A IA recebe tudo pronto e é
+instruída a nunca ajustar nenhum número.
+
+Colunas e arquivo novos são opcionais: sem eles, tudo funciona como antes.
+No chat, um 4º arquivo com "promo" no nome é lido como promoções planejadas.
+
+## Backtest comparativo: baseline × previsão
+
+`backtest.comparar_metodos` faz um backtest em janela deslizante (rolling
+origin, 8 origens semanais por padrão):
+
+- Em cada origem, a média móvel e a previsão recalculam a política
+  (`analisar_skus`) usando **somente vendas anteriores à origem**. Isso tem
+  teste dedicado: um espião em toda chamada e uma origem com o futuro
+  alterado.
+- A mesma política (ponto de pedido, MOQ, lead time) é simulada dia a dia
+  sobre a mesma demanda real, a partir do mesmo estoque inicial.
+
+Métricas por SKU, categoria e total:
+
+- WAPE e viés;
+- dias de ruptura;
+- margem e faturamento perdidos;
+- capital imobilizado médio, excesso e custo do capital (2%/mês).
+
+A previsão só é **aprovada** se o custo total (margem perdida + custo do
+capital) for menor que o do baseline. Os SKUs em que piorou são listados.
+
+```bash
+python scripts/backtest_sintetico.py          # cenários sintéticos -> docs/backtest/
+python scripts/backtest_sintetico.py --vendas v.csv --estoque e.csv --fornecedores f.csv  # dados reais
+```
+
+Também por API: `POST /api/backtest/comparar` (`formato=json|html|xlsx|csv`).
+O tempo é de ~3 s por origem para 3.000 SKUs (8 origens ≈ 25 s): cabe em
+função serverless com limite de 60 s; para catálogos maiores, use o script.
+
+Resultado em dados sintéticos (`docs/backtest/`, 40 SKUs, 4 categorias):
+
+| Período avaliado | WAPE base → prev. | Dias de ruptura | Ganho no custo total | Piorou |
+|---|---|---|---|---|
+| nov–dez (BF + fim de ano) | 20,3% → 9,2% | 159 → 50 | R$ 200 mil | 6/40 SKUs |
+| ago–set (sem pico) | 11,9% → 9,7% | 34 → 21 | R$ 5,6 mil | 19/40 SKUs |
+
+Nos períodos sem pico, a vantagem é pequena: a previsão troca um pouco mais
+de capital por menos ruptura, e quase metade dos SKUs piora por valores
+pequenos. A previsão foi aprovada nos 12 cenários testados (3 períodos × 4
+sementes).
+
+## Registro de decisões do comprador (`src/decisoes.py`)
+
+Cada sugestão é guardada com o que o comprador decidiu de fato e, depois do
+período, com o resultado real. Isso serve de base de avaliação e para RAG,
+e no futuro pode justificar fine-tuning. **Nada é treinado nesta fase.**
+
+1. **Tabela**: aplique `sql/001_decisoes_compra.sql` no Supabase. Ela cria
+   `decisoes_compra` e `resultados_decisao`, com RLS e acesso só pela service
+   role. Cada registro guarda:
+   - tenant, análise e versões do código e do método;
+   - snapshot do contexto: estoque, previsão, cobertura, lead time,
+     fornecedor e quantidade sugeridos, urgência e fatores;
+   - decisão (aceitou/ajustou/recusou/adiou), quantidade e fornecedor finais;
+   - motivos padronizados, comentário e pseudônimo de quem decidiu.
+
+   Um único tenant hoje, configurado por `ALFRED_TENANT_ID` (padrão `padrao`).
+2. **Interface**: em cada card de SKU há os botões Aceitar, Ajustar, Recusar
+   e Adiar, além de "Aceitar todas as sugestões" (ajuste só as exceções). O
+   ajuste pede quantidade e/ou fornecedor e um motivo em chips. No chat basta
+   dizer, por exemplo, "aceito tudo, mas compra só 50 do SKU001 porque o preço
+   subiu": a ferramenta `registrar_decisoes` só transcreve, e a validação é
+   em Python.
+3. **Banco pausado ou fora do ar**: a análise nunca para. As decisões voltam
+   como `pendentes` e ficam guardadas no navegador, com o aviso "N decisões
+   aguardando envio" e as opções "Tentar agora" e "Baixar CSV". O reenvio é
+   automático ao abrir a página (`POST /api/decisoes/reenviar`, idempotente
+   por tenant + análise + SKU). O timeout do banco é de 5 s.
+4. **Fechamento do ciclo**: `POST /api/decisoes/fechar-ciclo` recebe as
+   planilhas de vendas e estoque do período seguinte e registra, por
+   decisão, o vendido, os dias de ruptura, o estoque final, o erro da
+   previsão e o resultado (vendeu/rompeu/sobrou).
+5. **Painel de aprendizado** (`/dashboard` e `GET /api/decisoes/painel`):
+   - aceitação e correção por categoria, motivo e confiança da previsão;
+   - compra final ÷ sugerida;
+   - erro da previsão quando o comprador corrigiu × quando aceitou;
+   - sugestões de onde melhorar o modelo, por regras fixas e com os números.
+6. **Exportação** (`GET /api/decisoes/exportar?formato=jsonl|csv`): contexto,
+   sugestão, decisão, resultado e um texto pronto para indexação em RAG.
+7. **Privacidade**: o snapshot usa uma lista branca de campos. O comentário
+   passa por filtro de CPF/CNPJ, e-mail, telefone e CEP. Quem decidiu é
+   gravado como hash; o pseudônimo do navegador nunca é enviado à IA.
 
 ## Base de conhecimento de domínio (estoque, compras e e-commerce)
 
