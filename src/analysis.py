@@ -20,7 +20,10 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+import numpy as np
 import pandas as pd
+
+from forecast import VERSAO_METODO_PREVISAO, ResultadoPrevisao, prever_demanda
 
 JANELAS_DIAS = (7, 14, 30)
 CANAIS = {"Mercado Livre": "ml", "Shopee": "shopee"}
@@ -46,6 +49,17 @@ LIMIAR_EXCESSO_DIAS = 60  # cobertura acima disso é considerada estoque parado
 Z_POR_CLASSE_ABC: dict[str, float] = {"A": 1.645, "B": 1.282, "C": 1.036}
 LIMIAR_DIAS_HISTORICO_PARA_METODO_ESTATISTICO = 30
 JANELA_DIAS_DEMANDA_DIARIA = 90  # histórico usado para desvio-padrão/pico de demanda diária
+
+
+# Métodos de demanda aceitos por `analisar_skus` (Fase 2): "previsao" (padrão,
+# src/forecast.py) ou "media_movel" (a velocidade ponderada 7/14/30 da Fase
+# 1 — mantida como baseline de comparação no backtest e como fallback se a
+# previsão falhar).
+METODOS_DEMANDA = ("previsao", "media_movel")
+# Estoque de segurança pela variabilidade MEDIDA do erro de previsão
+# (z × σ_erro_diário × √lead time) só quando o erro foi medido em pelo
+# menos este número de dias; senão, os métodos da Fase 1.
+MINIMO_DIAS_ERRO_PARA_ESTOQUE_SEGURANCA = 14
 
 
 def escolher_metodo_estoque_seguranca(dias_de_historico: int) -> str:
@@ -234,9 +248,15 @@ def calcular_cobertura(estoque_atual: int, velocidade_referencia: float) -> floa
     return estoque_atual / velocidade_referencia
 
 
+# Acima disso a "data de ruptura" não tem significado prático (e, com uma
+# previsão de demanda muito baixa, ex. 0,001/dia, estouraria o limite de
+# datas do pandas, ano 2262): o SKU sai sem data estimada de ruptura.
+LIMITE_DIAS_DATA_RUPTURA = 3650
+
+
 def calcular_data_ruptura(hoje: pd.Timestamp, cobertura_dias: float | None) -> pd.Timestamp | None:
     """Data estimada em que o estoque chega a zero, assumindo velocidade constante."""
-    if cobertura_dias is None:
+    if cobertura_dias is None or cobertura_dias > LIMITE_DIAS_DATA_RUPTURA:
         return None
     return hoje + pd.Timedelta(days=cobertura_dias)
 
@@ -490,6 +510,14 @@ class ResultadoAnalise:
     resumo: pd.DataFrame
     comparativo_fornecedores: dict[str, pd.DataFrame] = field(default_factory=dict)
     financeiro: dict = field(default_factory=dict)
+    # Fase 2: método de demanda efetivamente usado, a previsão completa
+    # (None no método "media_movel" ou quando a previsão falhou) e avisos
+    # sobre a previsão (ex.: fallback para média móvel).
+    metodo_demanda: str = "media_movel"
+    versao_metodo_previsao: str | None = None
+    previsao: ResultadoPrevisao | None = None
+    premissas_previsao: list[str] = field(default_factory=list)
+    avisos: list[str] = field(default_factory=list)
 
 
 # Colunas de `resumo`, na ordem em que são montadas em `analisar_skus` —
@@ -508,6 +536,23 @@ COLUNAS_RESUMO_SKU = [
     "velocidade_14d_total",
     "velocidade_30d_total",
     "velocidade_referencia",
+    # Fase 2: de onde veio `velocidade_referencia` ("previsao" ou
+    # "media_movel") e a média móvel ponderada sempre calculada, como
+    # baseline de comparação.
+    "fonte_velocidade",
+    "velocidade_media_movel",
+    "demanda_prevista_lead_time",
+    "previsao_periodo_dias",
+    "previsao_periodo",
+    "previsao_pessimista",
+    "previsao_otimista",
+    "confianca_previsao",
+    "metodo_previsao",
+    "sigma_erro_diario",
+    "justificativa_previsao",
+    "fatores_aplicados",
+    "avisos_previsao",
+    "categoria",
     "cobertura_dias",
     "data_estimada_ruptura",
     "fornecedor_recomendado",
@@ -535,9 +580,22 @@ def analisar_skus(
     estoque: pd.DataFrame,
     fornecedores: pd.DataFrame,
     hoje: pd.Timestamp | None = None,
+    metodo: str = "previsao",
+    promocoes_planejadas: pd.DataFrame | None = None,
+    calendario: list | None = None,
 ) -> ResultadoAnalise:
     """Executa a análise completa por SKU. Todas as contas são feitas aqui; nenhuma
-    chamada de rede ou de IA acontece neste módulo."""
+    chamada de rede ou de IA acontece neste módulo.
+
+    `metodo` (Fase 2): "previsao" (padrão) usa a demanda PREVISTA de
+    src/forecast.py — soma dia a dia no lead time (ponto de pedido), no
+    horizonte de reposição (quantidade sugerida) e acumulada até consumir o
+    estoque (cobertura) —, com estoque de segurança pelo erro medido da
+    previsão. "media_movel" reproduz a Fase 1 (velocidade ponderada
+    7/14/30). Se a previsão falhar, cai para a média móvel com aviso.
+    `promocoes_planejadas`/`calendario`: repassados a `prever_demanda`."""
+    if metodo not in METODOS_DEMANDA:
+        raise ValueError(f"metodo deve ser um de {METODOS_DEMANDA}, não {metodo!r}")
     if hoje is None:
         hoje = (vendas["data"].max() + pd.Timedelta(days=1)) if not vendas.empty else pd.Timestamp.today().normalize()
 
@@ -564,24 +622,81 @@ def analisar_skus(
     classes_abc_por_sku = calcular_classe_abc(vendas).to_dict()
     desvio_padrao_por_sku, pico_demanda_por_sku = _demanda_diaria_estatisticas_por_sku(vendas, hoje)
 
-    linhas = []
-    comparativos: dict[str, pd.DataFrame] = {}
-
-    for item_estoque in estoque.itertuples(index=False):
-        sku = item_estoque.sku
+    # Fornecedor recomendado (e portanto lead time) antes do laço principal:
+    # a previsão precisa saber, para cada SKU, quantos dias somar.
+    fornecedores_escolhidos = []
+    for sku in estoque["sku"]:
         fornecedores_sku = fornecedores_por_sku.get(sku)
         if fornecedores_sku is None or fornecedores_sku.empty:
             raise ValueError(f"SKU {sku} não possui fornecedor cadastrado.")
+        fornecedores_escolhidos.append(escolher_fornecedor_recomendado(fornecedores_sku))
+    lead_times = np.array([int(f["lead_time_dias"]) for f in fornecedores_escolhidos], dtype=float)
+    horizontes_reposicao = np.maximum(lead_times, HORIZONTE_COBERTURA_ALVO_DIAS)
+
+    avisos: list[str] = []
+    previsao: ResultadoPrevisao | None = None
+    if metodo == "previsao" and len(estoque):
+        try:
+            categorias = (
+                dict(zip(estoque["sku"], estoque["categoria"])) if "categoria" in estoque.columns else None
+            )
+            horizonte = int(min((lead_times + horizontes_reposicao).max(), 400)) + 1
+            previsao = prever_demanda(
+                vendas,
+                hoje,
+                skus=list(estoque["sku"]),
+                horizonte_dias=horizonte,
+                estoque_atual=dict(zip(estoque["sku"], estoque["estoque_atual"].astype(float))),
+                categorias=categorias,
+                calendario=calendario,
+                promocoes_planejadas=promocoes_planejadas,
+            )
+        except Exception as exc:  # noqa: BLE001 — qualquer falha da previsão cai no fallback, nunca derruba a análise
+            avisos.append(
+                "A previsão de demanda falhou e a análise usou a média móvel 7/14/30 como "
+                f"fallback para todos os SKUs (erro: {type(exc).__name__}: {exc})."
+            )
+            previsao = None
+
+    if previsao is not None:
+        demanda_lead_time = previsao.soma(lead_times)
+        demanda_reposicao = previsao.soma(horizontes_reposicao)
+        cobertura_prevista = previsao.dias_ate_consumir(estoque["estoque_atual"].to_numpy(dtype=float))
+        resumo_previsao = previsao.resumo(horizontes_reposicao).to_dict("records")
+        detalhes_previsao = previsao.detalhes.to_dict("records")
+
+    linhas = []
+    comparativos: dict[str, pd.DataFrame] = {}
+
+    for posicao, item_estoque in enumerate(estoque.itertuples(index=False)):
+        sku = item_estoque.sku
+        fornecedores_sku = fornecedores_por_sku[sku]
 
         vel_row = velocidades.loc[sku] if sku in velocidades.index else pd.Series(
             {f"velocidade_{j}d_total": 0.0 for j in JANELAS_DIAS} | {"velocidade_referencia": 0.0}
         )
-        velocidade_referencia = float(vel_row["velocidade_referencia"])
+        velocidade_media_movel = float(vel_row["velocidade_referencia"])
 
         estoque_atual = int(item_estoque.estoque_atual)
 
-        fornecedor_recomendado = escolher_fornecedor_recomendado(fornecedores_sku)
+        fornecedor_recomendado = fornecedores_escolhidos[posicao]
         lead_time_dias = int(fornecedor_recomendado["lead_time_dias"])
+        horizonte_reposicao = int(horizontes_reposicao[posicao])
+
+        if previsao is not None:
+            # Velocidades "equivalentes": a média diária prevista em cada
+            # janela, de forma que as fórmulas da Fase 1 (velocidade × dias)
+            # reproduzam exatamente a soma dia a dia da previsão.
+            fonte_velocidade = "previsao"
+            velocidade_lead_time = float(demanda_lead_time[posicao]) / lead_time_dias if lead_time_dias else 0.0
+            velocidade_referencia = float(demanda_reposicao[posicao]) / horizonte_reposicao
+            info_previsao = resumo_previsao[posicao]
+            detalhe = detalhes_previsao[posicao]
+        else:
+            fonte_velocidade = "media_movel"
+            velocidade_lead_time = velocidade_referencia = velocidade_media_movel
+            info_previsao = None
+            detalhe = None
 
         # Estoque de segurança: um valor manual informado pelo usuário em
         # estoque.csv (mesmo quando esse valor é 0 — uma decisão legítima de
@@ -594,6 +709,15 @@ def analisar_skus(
         if pd.notna(item_estoque.estoque_minimo):
             estoque_minimo = int(item_estoque.estoque_minimo)
             estoque_minimo_origem = "manual"
+        elif detalhe is not None and detalhe["dias_avaliados_erro"] >= MINIMO_DIAS_ERRO_PARA_ESTOQUE_SEGURANCA:
+            # Fase 2: variabilidade MEDIDA do erro de previsão, não da demanda
+            # bruta — a parte previsível da variação (dia da semana, datas
+            # comerciais, tendência) já está na previsão e não precisa de buffer.
+            classe_abc = classes_abc_por_sku.get(sku, "C")
+            estoque_minimo = math.ceil(
+                calcular_estoque_seguranca_estatistico(float(detalhe["sigma_erro_diario"]), lead_time_dias, classe_abc)
+            )
+            estoque_minimo_origem = "calculado_erro_previsao"
         else:
             dias_historico = dias_historico_por_sku.get(sku, 0)
             metodo = escolher_metodo_estoque_seguranca(dias_historico)
@@ -615,9 +739,13 @@ def analisar_skus(
                 estoque_minimo_origem = "calculado_fallback_pico_demanda"
             estoque_minimo = math.ceil(estoque_minimo_bruto)
 
-        cobertura_dias = calcular_cobertura(estoque_atual, velocidade_referencia)
+        if previsao is not None:
+            cobertura_bruta = float(cobertura_prevista[posicao])
+            cobertura_dias = None if math.isnan(cobertura_bruta) else cobertura_bruta
+        else:
+            cobertura_dias = calcular_cobertura(estoque_atual, velocidade_referencia)
         data_ruptura = calcular_data_ruptura(hoje, cobertura_dias)
-        ponto_pedido = calcular_ponto_pedido(velocidade_referencia, lead_time_dias, estoque_minimo)
+        ponto_pedido = calcular_ponto_pedido(velocidade_lead_time, lead_time_dias, estoque_minimo)
         quantidade_sugerida = calcular_quantidade_sugerida(
             estoque_atual=estoque_atual,
             velocidade_referencia=velocidade_referencia,
@@ -675,6 +803,22 @@ def analisar_skus(
                 "velocidade_14d_total": float(vel_row["velocidade_14d_total"]),
                 "velocidade_30d_total": float(vel_row["velocidade_30d_total"]),
                 "velocidade_referencia": velocidade_referencia,
+                "fonte_velocidade": fonte_velocidade,
+                "velocidade_media_movel": velocidade_media_movel,
+                "demanda_prevista_lead_time": velocidade_lead_time * lead_time_dias,
+                "previsao_periodo_dias": horizonte_reposicao,
+                "previsao_periodo": info_previsao["previsao_periodo"] if info_previsao else velocidade_referencia * horizonte_reposicao,
+                "previsao_pessimista": info_previsao["previsao_pessimista"] if info_previsao else None,
+                "previsao_otimista": info_previsao["previsao_otimista"] if info_previsao else None,
+                "confianca_previsao": info_previsao["confianca_previsao"] if info_previsao else None,
+                "metodo_previsao": info_previsao["metodo_previsao"] if info_previsao else "media_movel_7_14_30",
+                "sigma_erro_diario": info_previsao["sigma_erro_diario"] if info_previsao else None,
+                "justificativa_previsao": info_previsao["justificativa_previsao"] if info_previsao else (
+                    f"média móvel ponderada 7/14/30 dias: {velocidade_referencia:.1f}/dia".replace(".", ",")
+                ),
+                "fatores_aplicados": info_previsao["fatores_aplicados"] if info_previsao else [],
+                "avisos_previsao": info_previsao["avisos_previsao"] if info_previsao else [],
+                "categoria": (detalhe["categoria"] if detalhe else getattr(item_estoque, "categoria", None)),
                 "cobertura_dias": cobertura_dias,
                 "data_estimada_ruptura": data_ruptura,
                 "fornecedor_recomendado": fornecedor_recomendado["fornecedor"],
@@ -707,7 +851,16 @@ def analisar_skus(
 
     financeiro = calcular_indicadores_financeiros(vendas, resumo)
 
-    return ResultadoAnalise(resumo=resumo, comparativo_fornecedores=comparativos, financeiro=financeiro)
+    return ResultadoAnalise(
+        resumo=resumo,
+        comparativo_fornecedores=comparativos,
+        financeiro=financeiro,
+        metodo_demanda="previsao" if previsao is not None else "media_movel",
+        versao_metodo_previsao=VERSAO_METODO_PREVISAO if previsao is not None else None,
+        previsao=previsao,
+        premissas_previsao=list(previsao.premissas) if previsao is not None else [],
+        avisos=avisos,
+    )
 
 
 class ErroPrecificacao(ValueError):

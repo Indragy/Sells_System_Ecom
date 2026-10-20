@@ -240,6 +240,30 @@ class ResultadoPrevisao:
         )
         return resultado + extra
 
+    def dias_ate_consumir(self, estoque: np.ndarray) -> np.ndarray:
+        """Cobertura em dias: em quantos dias a demanda PREVISTA acumulada
+        (com sazonalidade, datas comerciais e promoções) consome `estoque`,
+        com interpolação dentro do dia. Além do horizonte calculado, cada dia
+        vale a média da última semana. NaN quando a previsão é zero (não há
+        como dizer quanto um estoque "dura" sem consumo previsto)."""
+        n, H = self.diaria.shape
+        estoque = np.asarray(estoque, dtype=float)
+        if n == 0:
+            return np.zeros(0)
+        acumulado = np.cumsum(self.diaria, axis=1)
+        dia = (acumulado < estoque[:, None]).sum(axis=1)  # 1º dia em que o acumulado alcança o estoque
+        linhas = np.arange(n)
+        dentro = dia < H
+        dia_c = np.minimum(dia, H - 1)
+        antes = np.where(dia_c > 0, acumulado[linhas, np.maximum(dia_c - 1, 0)], 0.0)
+        demanda_do_dia = self.diaria[linhas, dia_c]
+        fracao = np.divide(estoque - antes, demanda_do_dia, out=np.zeros(n), where=demanda_do_dia > 0)
+        media_cauda = self.diaria[:, -min(7, H):].mean(axis=1)
+        alem = H + np.divide(estoque - acumulado[:, -1], media_cauda, out=np.full(n, np.nan), where=media_cauda > 0)
+        cobertura = np.where(dentro, dia + fracao, alem)
+        cobertura = np.where(estoque <= 0, 0.0, cobertura)
+        return np.where(acumulado[:, -1] > 0, cobertura, np.nan)
+
     def intervalo(self, dias: np.ndarray | int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """(central, pessimista, otimista) da demanda acumulada em `dias`
         dias: central ± 1,2816 × σ_erro_diário × √dias (P10/P90), nunca

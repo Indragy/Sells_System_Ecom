@@ -74,3 +74,24 @@ def test_analisar_skus_3000_skus_45000_vendas_em_menos_de_5_segundos():
 
     assert len(resultado.resumo) == N_SKUS
     assert duracao < LIMITE_SEGUNDOS, f"analisar_skus levou {duracao:.2f}s (limite: {LIMITE_SEGUNDOS}s)"
+
+
+def test_previsao_pior_caso_2_anos_categorias_promocoes_e_estoque_de_seguranca_calculado():
+    """Fase 2: mesmo volume (3.000 SKUs, 45.000 linhas), mas no cenário
+    mais caro para a previsão — 2 anos de histórico (sazonalidade anual e
+    datas comerciais medidas), categorias, coluna de promoção e estoque de
+    segurança calculado (sem `estoque_minimo`) — continua abaixo de 5 s."""
+    vendas, estoque, fornecedores, hoje = _gerar_dados_sinteticos(seed=7)
+    rng = np.random.default_rng(7)
+    vendas["data"] = hoje - pd.to_timedelta(rng.integers(1, 730, size=N_VENDAS), unit="D")
+    vendas["em_promocao"] = pd.array(rng.random(N_VENDAS) < 0.1, dtype="boolean")
+    estoque["categoria"] = [f"Categoria {i % 12}" for i in range(N_SKUS)]
+    estoque["estoque_minimo"] = pd.array([pd.NA] * N_SKUS, dtype="Int64")
+
+    inicio = time.perf_counter()
+    resultado = analisar_skus(vendas, estoque, fornecedores, hoje=hoje)
+    duracao = time.perf_counter() - inicio
+
+    assert resultado.metodo_demanda == "previsao"
+    assert len(resultado.resumo) == N_SKUS
+    assert duracao < LIMITE_SEGUNDOS, f"analisar_skus (previsão, 2 anos) levou {duracao:.2f}s (limite: {LIMITE_SEGUNDOS}s)"

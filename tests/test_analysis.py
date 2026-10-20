@@ -706,7 +706,10 @@ def test_estoque_minimo_ausente_com_historico_longo_usa_metodo_estatistico():
         [{"sku": "SKU_X", "produto": "Produto X", "estoque_atual": 50, "estoque_minimo": pd.NA, "deposito": "Central"}]
     )
     estoque["estoque_minimo"] = estoque["estoque_minimo"].astype("Int64")
-    resultado = analisar_skus(vendas, estoque, _fornecedor_unico(), hoje=HOJE)
+    # Fase 2: no método padrão ("previsao") o estoque de segurança vem do
+    # erro medido da previsão (ver test_analysis_previsao.py); o método
+    # estatístico da Fase 1 continua valendo no método "media_movel".
+    resultado = analisar_skus(vendas, estoque, _fornecedor_unico(), hoje=HOJE, metodo="media_movel")
 
     linha = resultado.resumo.iloc[0]
     assert linha["estoque_minimo_origem"] == "calculado_estatistico"

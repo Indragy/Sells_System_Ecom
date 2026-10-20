@@ -584,3 +584,18 @@ def test_resumo_de_sku_sem_historico():
     assert linha["previsao_periodo"] == 0.0
     assert linha["confianca_previsao"] == "baixa"
     assert "sem histórico" in linha["justificativa_previsao"]
+
+
+def test_dias_ate_consumir_com_demanda_constante_variavel_e_alem_do_horizonte():
+    r = prever_demanda(_vendas("A", [10.0] * 60), HOJE, horizonte_dias=10)
+    assert r.dias_ate_consumir(np.array([25.0]))[0] == pytest.approx(2.5)
+    assert r.dias_ate_consumir(np.array([0.0]))[0] == 0.0
+    assert r.dias_ate_consumir(np.array([150.0]))[0] == pytest.approx(15.0)  # 5 dias além do horizonte
+    semana = prever_demanda(_serie("B", 112, 50.0), HOJE, horizonte_dias=14)
+    acumulado = np.cumsum(semana.diaria[0])
+    assert semana.dias_ate_consumir(np.array([acumulado[3]]))[0] == pytest.approx(4.0)
+
+
+def test_dias_ate_consumir_sem_demanda_prevista_e_nan():
+    r = prever_demanda(_vendas("A", [5.0] * 30), HOJE, skus=["NOVO"])
+    assert np.isnan(r.dias_ate_consumir(np.array([10.0]))[0])
