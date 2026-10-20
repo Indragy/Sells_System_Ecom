@@ -499,9 +499,12 @@ def test_demanda_estavel_e_volumosa_tem_confianca_alta_e_intervalo_estreito():
     assert d["confianca"] == "alta"
     assert d["dias_avaliados_erro"] == 56
     assert d["sigma_erro_diario"] == pytest.approx(np.sqrt(50), rel=0.35)
+    assert 0.5 <= d["expoente_erro_horizonte"] <= 1.0
     central, pess, otim = r.intervalo(30)
     assert pess[0] < central[0] < otim[0]
-    assert (otim[0] - central[0]) == pytest.approx(1.2816 * d["sigma_erro_diario"] * np.sqrt(30))
+    sigma_30 = d["sigma_erro_semanal"] * (30 / 7) ** d["expoente_erro_horizonte"]
+    assert r.sigma_horizonte(30)[0] == pytest.approx(sigma_30)
+    assert (otim[0] - central[0]) == pytest.approx(1.2816 * sigma_30)
 
 
 def test_serie_sem_ruido_tem_erro_zero():
@@ -539,6 +542,16 @@ def test_sem_erro_medido_usa_variacao_de_poisson():
     r = prever_demanda(_vendas("A", [9.0] * 20), HOJE)
     assert r.detalhes.loc[0, "dias_avaliados_erro"] < 14
     assert r.detalhes.loc[0, "sigma_erro_diario"] == pytest.approx(3.0)
+    assert r.sigma_horizonte(28)[0] == pytest.approx(np.sqrt(9 * 28))  # Poisson: σ cresce com √dias
+
+
+def test_erro_persistente_cresce_mais_rapido_com_o_horizonte():
+    """Demanda que muda de patamar a cada 4 semanas (erro de nível
+    persistente): o erro em 28 dias cresce mais que √(28/7)."""
+    rng = np.random.default_rng(9)
+    patamares = np.repeat(rng.uniform(10, 40, 8), 28)
+    r = prever_demanda(_vendas("A", list(rng.poisson(patamares).astype(float))), HOJE)
+    assert r.detalhes.loc[0, "expoente_erro_horizonte"] > 0.6
 
 
 def test_resumo_traz_justificativa_com_os_numeros_usados():

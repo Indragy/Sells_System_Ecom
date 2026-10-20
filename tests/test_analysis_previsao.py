@@ -110,7 +110,11 @@ def test_estoque_de_seguranca_pelo_erro_medido_da_previsao():
     detalhe = resultado.previsao.detalhes.iloc[0]
     assert linha["estoque_minimo_origem"] == "calculado_erro_previsao"
     z = Z_POR_CLASSE_ABC["A"]  # único SKU com faturamento = classe A
-    assert linha["estoque_minimo"] == math.ceil(z * detalhe["sigma_erro_diario"] * 4.0)
+    sigma_lead_time = resultado.previsao.sigma_horizonte(16)[0]
+    assert sigma_lead_time == pytest.approx(
+        detalhe["sigma_erro_semanal"] * (16 / 7) ** detalhe["expoente_erro_horizonte"]
+    )
+    assert linha["estoque_minimo"] == math.ceil(z * sigma_lead_time)
 
 
 def test_estoque_minimo_manual_continua_sendo_override():

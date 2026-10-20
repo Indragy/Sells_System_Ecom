@@ -169,12 +169,22 @@ ALFA_CROSTON = 0.1
 
 # Erro de previsão medido no próprio histórico: 8 origens semanais, cada
 # uma prevendo os 7 dias seguintes com nível = média dos 28 dias anteriores
-# à origem × sazonalidade. Mede a variabilidade do erro diário (σ), WAPE e
-# viés. Intervalo do período: soma ± 1,2816 × σ × √dias (P10/P90 de uma
-# normal — os erros diários são tratados como independentes, o que tende a
-# estreitar um pouco o intervalo quando há autocorrelação).
+# à origem × sazonalidade. Mede a variabilidade do erro (σ, ver
+# `_erro_interno`: o maior entre o erro diário e o erro semanal ÷ √7), WAPE
+# e viés. Intervalo do período: soma ± 1,2816 × σ × √dias (P10/P90 de uma
+# normal).
 N_ORIGENS_ERRO_INTERNO = 8
 MINIMO_DIAS_AVALIADOS_ERRO = 14
+# Crescimento do erro com o horizonte: σ_h = σ_7 × (h/7)^β, com β ajustado
+# por SKU comparando o erro da SOMA prevista em 7 e em 28 dias (origens
+# semanais até 12 semanas atrás). β = 0,5 seria erro independente de um dia
+# para o outro; β = 1, erro de nível totalmente persistente. Sem dado para
+# medir em 28 dias, usa `EXPOENTE_ERRO_PADRAO` (meio-termo conservador).
+HORIZONTES_ERRO_DIAS = (7, 28)
+N_ORIGENS_ERRO_HORIZONTE = 12
+EXPOENTE_ERRO_PADRAO = 0.75
+LIMITES_EXPOENTE_ERRO = (0.5, 1.0)
+MINIMO_ORIGENS_ERRO_HORIZONTE = 4
 Z_P10_P90 = 1.2816
 LIMITE_WAPE_CONFIANCA_ALTA = 0.30
 LIMITE_WAPE_CONFIANCA_MEDIA = 0.60
@@ -264,15 +274,24 @@ class ResultadoPrevisao:
         cobertura = np.where(estoque <= 0, 0.0, cobertura)
         return np.where(acumulado[:, -1] > 0, cobertura, np.nan)
 
+    def sigma_horizonte(self, dias: np.ndarray | int) -> np.ndarray:
+        """Desvio do erro da demanda ACUMULADA em `dias` dias, medido no
+        histórico: σ_7 × (dias/7)^β (ver `HORIZONTES_ERRO_DIAS`). É o que o
+        estoque de segurança usa no lead time."""
+        n = len(self.skus)
+        if n == 0:
+            return np.zeros(0)
+        dias_arr = np.clip(np.broadcast_to(np.asarray(dias, dtype=float), (n,)), 0, None)
+        sigma_7 = self.detalhes["sigma_erro_semanal"].to_numpy(dtype=float)
+        beta = self.detalhes["expoente_erro_horizonte"].to_numpy(dtype=float)
+        return sigma_7 * (dias_arr / 7.0) ** beta
+
     def intervalo(self, dias: np.ndarray | int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """(central, pessimista, otimista) da demanda acumulada em `dias`
-        dias: central ± 1,2816 × σ_erro_diário × √dias (P10/P90), nunca
+        dias: central ± 1,2816 × σ do erro no horizonte (P10/P90), nunca
         abaixo de zero."""
         central = self.soma(dias)
-        n = len(self.skus)
-        dias_arr = np.broadcast_to(np.asarray(dias, dtype=float), (n,))
-        sigma = self.detalhes["sigma_erro_diario"].to_numpy(dtype=float) if n else np.zeros(0)
-        margem = Z_P10_P90 * sigma * np.sqrt(np.clip(dias_arr, 0, None))
+        margem = Z_P10_P90 * self.sigma_horizonte(dias)
         return central, np.clip(central - margem, 0, None), central + margem
 
     def resumo(self, dias: np.ndarray | int) -> pd.DataFrame:
@@ -955,17 +974,25 @@ def _croston_sba(Z: np.ndarray, validos: np.ndarray) -> np.ndarray:
 
 def _erro_interno(
     Y: np.ndarray, Z: np.ndarray, validos_nivel: np.ndarray, fator_hist: np.ndarray
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Erro de previsão medido no histórico (ver `N_ORIGENS_ERRO_INTERNO`).
-    Devolve (σ do erro diário, WAPE, viés, dias avaliados) por SKU. Viés =
-    Σ(previsto − real) ÷ Σ real: positivo = superestima."""
+) -> dict[str, np.ndarray]:
+    """Erro de previsão medido no histórico, com o mesmo modelo simplificado
+    em todas as origens (nível = média dos 28 dias anteriores à origem ×
+    sazonalidade). Por SKU:
+    - WAPE e viés diários nas 8 origens semanais mais recentes (Σ(previsto −
+      real) ÷ Σ real: viés positivo = superestima) e dias avaliados;
+    - σ_7: erro quadrático médio da SOMA de 7 dias (inclui o viés e a
+      persistência do erro dentro da semana);
+    - β: expoente de crescimento do erro da soma entre 7 e 28 dias (ver
+      `HORIZONTES_ERRO_DIAS`)."""
     n, T = Y.shape
     soma_abs = np.zeros(n)
     soma_err = np.zeros(n)
-    soma_err2 = np.zeros(n)
     soma_real = np.zeros(n)
     avaliados = np.zeros(n)
-    for k in range(1, N_ORIGENS_ERRO_INTERNO + 1):
+    soma_quad = {h: np.zeros(n) for h in HORIZONTES_ERRO_DIAS}
+    contagem = {h: np.zeros(n) for h in HORIZONTES_ERRO_DIAS}
+
+    for k in range(1, N_ORIGENS_ERRO_HORIZONTE + 4):
         origem = T - 7 * k
         if origem - MINIMO_DIAS_VALIDOS_BASE < 0:
             break
@@ -973,23 +1000,49 @@ def _erro_interno(
         v = validos_nivel[:, janela]
         dias_v = v.sum(axis=1)
         nivel = np.divide(np.where(v, Z[:, janela], 0).sum(1), dias_v, out=np.zeros(n), where=dias_v > 0)
-        alvo = slice(origem, origem + 7)
-        previsto = nivel[:, None] * fator_hist[:, alvo]
-        avaliar = validos_nivel[:, alvo] & (dias_v >= MINIMO_DIAS_VALIDOS_BASE)[:, None]
-        erro = np.where(avaliar, previsto - Y[:, alvo], 0.0)
-        soma_abs += np.abs(erro).sum(1)
-        soma_err += erro.sum(1)
-        soma_err2 += (erro**2).sum(1)
-        soma_real += np.where(avaliar, Y[:, alvo], 0).sum(1)
-        avaliados += avaliar.sum(1)
-    media_err = np.divide(soma_err, avaliados, out=np.zeros(n), where=avaliados > 0)
-    variancia = np.divide(
-        soma_err2 - avaliados * media_err**2, avaliados - 1, out=np.zeros(n), where=avaliados > 1
+        nivel_ok = dias_v >= MINIMO_DIAS_VALIDOS_BASE
+
+        if k <= N_ORIGENS_ERRO_INTERNO:
+            alvo = slice(origem, origem + 7)
+            avaliar = validos_nivel[:, alvo] & nivel_ok[:, None]
+            erro = np.where(avaliar, nivel[:, None] * fator_hist[:, alvo] - Y[:, alvo], 0.0)
+            soma_abs += np.abs(erro).sum(1)
+            soma_err += erro.sum(1)
+            soma_real += np.where(avaliar, Y[:, alvo], 0).sum(1)
+            avaliados += avaliar.sum(1)
+
+        for h in HORIZONTES_ERRO_DIAS:
+            if origem + h > T or k > N_ORIGENS_ERRO_HORIZONTE:
+                continue
+            alvo = slice(origem, origem + h)
+            avaliar = validos_nivel[:, alvo] & nivel_ok[:, None]
+            dias_av = avaliar.sum(1)
+            ok = dias_av >= 0.7 * h
+            erro_soma = np.where(avaliar, nivel[:, None] * fator_hist[:, alvo] - Y[:, alvo], 0.0).sum(1)
+            erro_soma = np.divide(erro_soma * h, dias_av, out=np.zeros(n), where=ok)  # reescala a h dias
+            soma_quad[h] += np.where(ok, erro_soma**2, 0)
+            contagem[h] += ok
+
+    h_curto, h_longo = HORIZONTES_ERRO_DIAS
+    rmse = {
+        h: np.sqrt(np.divide(soma_quad[h], contagem[h], out=np.zeros(n), where=contagem[h] > 0))
+        for h in HORIZONTES_ERRO_DIAS
+    }
+    mede_longo = (contagem[h_longo] >= MINIMO_ORIGENS_ERRO_HORIZONTE) & (rmse[h_curto] > 0) & (rmse[h_longo] > 0)
+    beta = np.where(
+        mede_longo,
+        np.log(np.clip(rmse[h_longo], 1e-12, None) / np.clip(rmse[h_curto], 1e-12, None)) / np.log(h_longo / h_curto),
+        EXPOENTE_ERRO_PADRAO,
     )
-    sigma = np.sqrt(np.clip(variancia, 0, None))
-    wape = np.divide(soma_abs, soma_real, out=np.full(n, np.nan), where=soma_real > 0)
-    vies = np.divide(soma_err, soma_real, out=np.full(n, np.nan), where=soma_real > 0)
-    return sigma, wape, vies, avaliados.astype(int)
+    beta = np.clip(np.nan_to_num(beta, nan=EXPOENTE_ERRO_PADRAO), *LIMITES_EXPOENTE_ERRO)
+    return {
+        "sigma_semanal": rmse[h_curto],
+        "semanas_avaliadas": contagem[h_curto].astype(int),
+        "expoente": beta,
+        "wape": np.divide(soma_abs, soma_real, out=np.full(n, np.nan), where=soma_real > 0),
+        "vies": np.divide(soma_err, soma_real, out=np.full(n, np.nan), where=soma_real > 0),
+        "avaliados": avaliados.astype(int),
+    }
 
 
 def _confianca(metodo: np.ndarray, wape: np.ndarray, avaliados: np.ndarray) -> tuple[np.ndarray, list[list[str]]]:
@@ -1243,10 +1296,14 @@ def prever_demanda(
 
     diaria = nivel[:, None] * fator_tendencia * fator_sazonal_fut * fator_evento_fut * fator_promocao_fut
 
-    sigma, wape, vies, avaliados = _erro_interno(hist.Y, Z, validos_nivel, fator_hist)
-    # Sem erro medido, o σ cai para a variação de uma Poisson com a média
-    # prevista (o mínimo de incerteza de uma contagem) — e a confiança é baixa.
-    sigma = np.where(avaliados >= MINIMO_DIAS_AVALIADOS_ERRO, sigma, np.sqrt(np.clip(nivel, 0, None)))
+    erro = _erro_interno(hist.Y, Z, validos_nivel, fator_hist)
+    wape, vies, avaliados = erro["wape"], erro["vies"], erro["avaliados"]
+    # Sem erro medido, σ cai para a variação de uma Poisson com a média
+    # prevista em 7 dias (o mínimo de incerteza de uma contagem) — e a
+    # confiança é baixa.
+    erro_medido = (avaliados >= MINIMO_DIAS_AVALIADOS_ERRO) & (erro["semanas_avaliadas"] >= 2)
+    sigma_semanal = np.where(erro_medido, erro["sigma_semanal"], np.sqrt(np.clip(nivel, 0, None) * 7))
+    expoente = np.where(erro_medido, erro["expoente"], 0.5)
     confianca, motivos_confianca = _confianca(metodo, wape, avaliados)
 
     detalhes = pd.DataFrame(
@@ -1255,7 +1312,9 @@ def prever_demanda(
             "metodo": metodo,
             "confianca": confianca,
             "motivos_confianca": motivos_confianca,
-            "sigma_erro_diario": sigma,
+            "sigma_erro_semanal": sigma_semanal,
+            "expoente_erro_horizonte": expoente,
+            "sigma_erro_diario": sigma_semanal / np.sqrt(7),
             "wape_interno": wape,
             "vies_interno": vies,
             "dias_avaliados_erro": avaliados,
@@ -1309,9 +1368,10 @@ def prever_demanda(
         "nenhum efeito é aplicado.",
         "SKUs com mais da metade dos dias sem venda usam Croston/SBA; SKUs com menos de 28 "
         "dias de histórico usam a média robusta; os dois casos saem com confiança baixa.",
-        "O intervalo pessimista/otimista (P10/P90) vem do erro medido em 8 origens semanais "
-        "do próprio histórico (σ do erro diário × √dias); sem erro medido, usa a variação de "
-        "uma Poisson com a média prevista.",
+        "O intervalo pessimista/otimista (P10/P90) e o estoque de segurança vêm do erro medido "
+        "no próprio histórico: erro da soma prevista em 7 dias (σ₇), crescendo com o horizonte "
+        "como (dias/7)^β, β medido entre 7 e 28 dias (0,5 = erro independente; 1 = erro "
+        "persistente); sem erro medido, usa a variação de uma Poisson com a média prevista.",
     ]
     return ResultadoPrevisao(
         skus=skus_idx,

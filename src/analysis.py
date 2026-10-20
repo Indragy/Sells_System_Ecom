@@ -663,6 +663,7 @@ def analisar_skus(
         demanda_reposicao = previsao.soma(horizontes_reposicao)
         cobertura_prevista = previsao.dias_ate_consumir(estoque["estoque_atual"].to_numpy(dtype=float))
         resumo_previsao = previsao.resumo(horizontes_reposicao).to_dict("records")
+        sigma_lead_time_por_posicao = previsao.sigma_horizonte(lead_times)
         detalhes_previsao = previsao.detalhes.to_dict("records")
 
     linhas = []
@@ -710,13 +711,13 @@ def analisar_skus(
             estoque_minimo = int(item_estoque.estoque_minimo)
             estoque_minimo_origem = "manual"
         elif detalhe is not None and detalhe["dias_avaliados_erro"] >= MINIMO_DIAS_ERRO_PARA_ESTOQUE_SEGURANCA:
-            # Fase 2: variabilidade MEDIDA do erro de previsão, não da demanda
-            # bruta — a parte previsível da variação (dia da semana, datas
-            # comerciais, tendência) já está na previsão e não precisa de buffer.
+            # Fase 2: variabilidade MEDIDA do erro de previsão no horizonte do
+            # lead time (não da demanda bruta — a parte previsível da
+            # variação, como dia da semana, datas comerciais e tendência, já
+            # está na previsão): z(ABC) × σ do erro da soma em lead_time dias.
             classe_abc = classes_abc_por_sku.get(sku, "C")
-            estoque_minimo = math.ceil(
-                calcular_estoque_seguranca_estatistico(float(detalhe["sigma_erro_diario"]), lead_time_dias, classe_abc)
-            )
+            sigma_lead_time = float(sigma_lead_time_por_posicao[posicao])
+            estoque_minimo = math.ceil(max(Z_POR_CLASSE_ABC[classe_abc] * sigma_lead_time, 0.0))
             estoque_minimo_origem = "calculado_erro_previsao"
         else:
             dias_historico = dias_historico_por_sku.get(sku, 0)
