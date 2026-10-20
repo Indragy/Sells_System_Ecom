@@ -62,6 +62,7 @@ from ai_report import (  # noqa: E402
     montar_payload_backtest_comparativo,
 )
 from analysis import analisar_skus  # noqa: E402
+from forecast import carregar_calendario_comercial  # noqa: E402
 from chat_logs import obter_estatisticas, registrar_interacao  # noqa: E402
 from historico import (  # noqa: E402
     HistoricoIndisponivel,
@@ -94,6 +95,14 @@ from exportacao import (  # noqa: E402
     gerar_xlsx_backtest_comparativo,
     gerar_xlsx_plano_compras,
 )
+
+# Calendário comercial (Fase 2, item 1.5): lido uma única vez na importação
+# do módulo, igual a `ai_report._carregar_conhecimento_dominio` — arquivo
+# ausente/ilegível devolve lista vazia (ver `forecast.carregar_calendario_comercial`),
+# nunca quebra o cold start. Editável pelo cliente em data/calendario_comercial.json;
+# o fator de cada evento é sempre calculado do histórico de vendas, nunca
+# hardcoded aqui.
+EVENTOS_COMERCIAIS = carregar_calendario_comercial(ROOT_DIR / "data" / "calendario_comercial.json")
 
 
 def _validar_configuracao_producao() -> None:
@@ -337,7 +346,11 @@ async def chat(
         # abaixo, decidir que a mensagem realmente pediu uma análise.
         hoje = dados_carregados.vendas["data"].max() + pd.Timedelta(days=1)
         resultado = analisar_skus(
-            dados_carregados.vendas, dados_carregados.estoque, dados_carregados.fornecedores, hoje=hoje
+            dados_carregados.vendas,
+            dados_carregados.estoque,
+            dados_carregados.fornecedores,
+            hoje=hoje,
+            eventos_comerciais=EVENTOS_COMERCIAIS,
         )
         payload = montar_payload(resultado, hoje)
         payload["linhas_rejeitadas"] = dados_carregados.linhas_rejeitadas
@@ -612,6 +625,7 @@ async def backtest_comparativo(
         hoje=hoje,
         janela_dias=janela_dias,
         passo_dias=passo_dias,
+        eventos_comerciais=EVENTOS_COMERCIAIS,
     )
     payload_comparativo = montar_payload_backtest_comparativo(resultado, hoje)
     documento = _construir_doc_backtest_comparativo(payload_comparativo)
@@ -706,7 +720,9 @@ def report(x_access_code: Optional[str] = Header(default=None, alias="X-Access-C
         return JSONResponse({"erro": str(exc)}, status_code=400)
 
     hoje = dados.vendas["data"].max() + pd.Timedelta(days=1)
-    resultado = analisar_skus(dados.vendas, dados.estoque, dados.fornecedores, hoje=hoje)
+    resultado = analisar_skus(
+        dados.vendas, dados.estoque, dados.fornecedores, hoje=hoje, eventos_comerciais=EVENTOS_COMERCIAIS
+    )
 
     try:
         markdown = gerar_relatorio_markdown(resultado, hoje)
