@@ -410,3 +410,56 @@ SKU002,Fornecedor XPTO,20,100,10.00,true
 def test_sem_nenhuma_linha_invalida_relatorio_de_rejeicoes_fica_vazio():
     dados = carregar_dados(_bytes(VENDAS_BASE), _bytes(ESTOQUE_BASE), _bytes(FORNECEDORES_BASE))
     assert dados.linhas_rejeitadas == []
+
+
+# ---------------------------------------------------------------------------
+# Fase 2, item 1.10: categoria opcional em estoque.csv
+# ---------------------------------------------------------------------------
+def test_categoria_ausente_recebe_valor_padrao_com_aviso():
+    dados = carregar_dados(_bytes(VENDAS_BASE), _bytes(ESTOQUE_BASE), _bytes(FORNECEDORES_BASE))
+    assert dados.estoque.loc[0, "categoria"] == "Sem categoria"
+    assert any("categoria" in aviso for aviso in dados.avisos)
+
+
+def test_categoria_informada_e_preservada():
+    estoque = """sku,produto,estoque_atual,estoque_minimo,deposito,categoria
+SKU001,Fone Bluetooth,50,5,Central,Eletronicos
+"""
+    dados = carregar_dados(_bytes(VENDAS_BASE), _bytes(estoque), _bytes(FORNECEDORES_BASE))
+    assert dados.estoque.loc[0, "categoria"] == "Eletronicos"
+
+
+def test_categoria_por_sinonimo_departamento_e_reconhecida():
+    estoque = """sku,produto,estoque_atual,estoque_minimo,deposito,departamento
+SKU001,Fone Bluetooth,50,5,Central,Eletronicos
+"""
+    dados = carregar_dados(_bytes(VENDAS_BASE), _bytes(estoque), _bytes(FORNECEDORES_BASE))
+    assert dados.estoque.loc[0, "categoria"] == "Eletronicos"
+
+
+# ---------------------------------------------------------------------------
+# Fase 2, item 1.10: em_promocao opcional em vendas.csv
+# ---------------------------------------------------------------------------
+def test_em_promocao_ausente_nao_aparece_no_dataframe():
+    dados = carregar_dados(_bytes(VENDAS_BASE), _bytes(ESTOQUE_BASE), _bytes(FORNECEDORES_BASE))
+    assert "em_promocao" not in dados.vendas.columns
+
+
+def test_em_promocao_com_valores_sim_nao_e_convertida_para_booleano():
+    vendas = """data,sku,canal,quantidade,preco_unitario,em_promocao
+01/09/2026,SKU001,Mercado Livre,3,89.90,sim
+02/09/2026,SKU001,Shopee,2,92.50,nao
+"""
+    dados = carregar_dados(_bytes(vendas), _bytes(ESTOQUE_BASE), _bytes(FORNECEDORES_BASE))
+    assert dados.vendas["em_promocao"].tolist() == [True, False]
+    assert dados.vendas["em_promocao"].dtype == bool
+
+
+def test_em_promocao_valor_invalido_e_descartada_sem_derrubar_o_upload():
+    vendas = """data,sku,canal,quantidade,preco_unitario,em_promocao
+01/09/2026,SKU001,Mercado Livre,3,89.90,talvez
+"""
+    dados = carregar_dados(_bytes(vendas), _bytes(ESTOQUE_BASE), _bytes(FORNECEDORES_BASE))
+    assert "em_promocao" not in dados.vendas.columns
+    assert len(dados.vendas) == 1  # linha continua processada, só a coluna é descartada
+    assert any("em_promocao" in aviso for aviso in dados.avisos)

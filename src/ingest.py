@@ -117,6 +117,7 @@ ESTOQUE_COLUNAS = {
     # diferença (não existe NA nele).
     "estoque_minimo": "Int64",
     "deposito": "string",
+    "categoria": "string",
 }
 
 FORNECEDORES_COLUNAS = {
@@ -182,6 +183,11 @@ SINONIMOS_VENDAS: dict[str, set[str]] = {
     # histórico persistente gera um id sintético a partir do conteúdo da
     # linha (ver historico.py).
     "id_pedido": {"id_pedido", "numero_pedido", "order_id", "id_venda", "codigo_pedido", "num_pedido"},
+    # Opcional: usada pelo motor de previsão (Fase 2, src/forecast.py,
+    # estimar_lift_promocao) para estimar o efeito de promoção sobre a
+    # demanda. Sem essa coluna, nada relacionado a promoção é calculado —
+    # comportamento idêntico a antes dela existir.
+    "em_promocao": {"em_promocao", "promocao", "tem_promocao", "promocional", "e_promocao"},
 }
 
 # Só pedidos com um desses status contam para faturamento e velocidade de
@@ -212,6 +218,11 @@ SINONIMOS_ESTOQUE: dict[str, set[str]] = {
         "estoque_min",
     },
     "deposito": {"deposito", "armazem", "local_estoque", "warehouse", "centro_distribuicao"},
+    # Opcional (ver DEFAULTS_ESTOQUE): usada pelo motor de previsão (Fase 2,
+    # src/forecast.py) como fallback de sazonalidade/evento de calendário
+    # para um SKU com pouco histórico próprio — herda o fator da categoria
+    # em vez do agregado da loja inteira.
+    "categoria": {"categoria", "categoria_produto", "linha_de_produto", "departamento", "familia", "família"},
 }
 
 SINONIMOS_FORNECEDORES: dict[str, set[str]] = {
@@ -266,7 +277,7 @@ SINONIMOS_FORNECEDORES: dict[str, set[str]] = {
 # primeiro precisa ficar indistinguível de "ausente" (pd.NA) para
 # `analysis.analisar_skus` saber quando calcular um estoque de segurança; o
 # segundo copia o valor de `lead_time_dias` da própria linha.
-DEFAULTS_ESTOQUE = {"deposito": "Não informado"}
+DEFAULTS_ESTOQUE = {"deposito": "Não informado", "categoria": "Sem categoria"}
 DEFAULTS_FORNECEDORES = {"ativo": True}
 
 
@@ -569,6 +580,21 @@ def ler_vendas_completa(
 
     _validar_colunas(df, VENDAS_COLUNAS, "vendas.csv")
     df = _converter_tipos(df, VENDAS_COLUNAS, "vendas.csv")
+
+    if "em_promocao" in df.columns:
+        try:
+            df["em_promocao"] = _parse_booleano_pt(df["em_promocao"]).astype("bool")
+        except ValueError:
+            # Coluna opcional com valor que não dá para interpretar como
+            # booleano — descarta só ela (nunca o upload inteiro) e avisa;
+            # o motor de previsão simplesmente não estima efeito de
+            # promoção sem essa coluna, igual a se ela nunca existisse.
+            df = df.drop(columns=["em_promocao"])
+            if avisos is not None:
+                avisos.append(
+                    "vendas.csv: coluna 'em_promocao' tinha um valor não reconhecido como "
+                    "booleano — ignorada (nenhum efeito de promoção será estimado)"
+                )
 
     canais_validos = _canais_validos_configurados()
     mascara_canal_invalido = ~df["canal"].isin(canais_validos)
