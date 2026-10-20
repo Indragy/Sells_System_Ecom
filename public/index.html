@@ -533,6 +533,32 @@ summary {
   color:var(--accent-text); cursor:pointer; font-weight:500; min-height:24px;
 }
 .sku-card details[open] { padding-bottom:6px; }
+
+/* Decisão do comprador por SKU (Fase 2, Parte 3). */
+.section-title-actions { display:flex; align-items:center; gap:10px; }
+.decision-accept-all {
+  padding:7px 12px; min-height:36px; font-size:12px; white-space:nowrap;
+}
+.decision-area { margin-top:12px; border-top:1px solid var(--line); padding-top:11px; }
+.decision-row { display:flex; flex-wrap:wrap; gap:6px; }
+.decision-btn {
+  border:1px solid var(--line); background:var(--surface); color:var(--ink);
+  padding:6px 10px; font-size:12px; border-radius:7px; min-height:32px;
+}
+.decision-form { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.decision-form label { font-size:12px; color:var(--muted); display:flex; flex-direction:column; gap:4px; }
+.decision-form input,.decision-form select {
+  border:1px solid var(--control-line); border-radius:7px; background:var(--surface2);
+  color:var(--ink); padding:7px 8px; font-size:13px; min-height:34px;
+}
+.decision-form input[type="number"] { width:90px; }
+.decision-form input[type="text"] { flex:1; min-width:140px; }
+.decision-form-actions { display:flex; gap:6px; }
+.decision-form-actions .softbtn { padding:6px 12px; min-height:34px; font-size:12px; }
+.decision-status {
+  font:500 12px/1.6 var(--mono); color:var(--green);
+}
+.decision-none { font-size:12px; margin:0; }
 details table,.history table {
   border-collapse:collapse; width:100%; margin-top:12px;
   font:12px/1.8 var(--mono);
@@ -1325,6 +1351,7 @@ async function send() {
         mode==='anthropic'?'IA ativa':'Modo mock · limitado');
     } else setStatus(true,'Servidor conectado');
     persistConversation();
+    tentarReenviarDecisoesPendentes();
   } catch(e) {
     wait.remove();
     showError(e.message||'Falha de conexão. Tente novamente.');
@@ -1357,6 +1384,12 @@ function healthLabel(s) {
 /* Renderização: usa os valores calculados pelo backend, sem recalculá-los. */
 function renderAnalysis(c) {
   els.analysis.replaceChildren();
+  // Identificador estável desta análise, para agrupar as decisões do
+  // comprador sobre ela (ver decisoes.js mais abaixo) — gerado uma única
+  // vez e guardado no próprio objeto (persiste via persistConversation()).
+  if(!c._analise_id) {
+    c._analise_id=(crypto.randomUUID?crypto.randomUUID():'analise-'+Date.now()+'-'+Math.random().toString(36).slice(2));
+  }
   let f=c.financeiro||{},fin=el('div','finance');
   fin.append(el('div','eyebrow','Impacto financeiro'));
   fin.classList.add('spotlight');
@@ -1411,10 +1444,13 @@ function renderAnalysis(c) {
   els.analysis.append(metrics);
 
   let section=el('section','data-block'),title=el('div','section-title');
-  title.append(
-    el('h2','','Prioridades por SKU'),
-    el('span','',`${Array.isArray(c.skus)?c.skus.length:0} itens`)
-  );
+  let titleActions=el('div','section-title-actions');
+  titleActions.append(el('span','',`${Array.isArray(c.skus)?c.skus.length:0} itens`));
+  let acceptAllBtn=el('button','softbtn decision-accept-all','Aceitar tudo');
+  acceptAllBtn.type='button';
+  acceptAllBtn.onclick=()=>aceitarTudo();
+  titleActions.append(acceptAllBtn);
+  title.append(el('h2','','Prioridades por SKU'),titleActions);
   section.append(title);
   let controls=el('div','sku-controls'),search=el('input');
   search.placeholder='Buscar produto ou SKU';
@@ -1449,6 +1485,7 @@ function renderAnalysis(c) {
 }
 function skuCard(s) {
   let card=el('article','sku-card spotlight');
+  card.dataset.sku=s.sku;
   let top=el('div','sku-top'),name=el('div');
   name.append(
     el('div','sku-name',s.produto||s.sku),
@@ -1513,7 +1550,179 @@ function skuCard(s) {
     details.append(table);
   }
   card.append(details);
+  card.append(buildDecisionArea(s));
   return card;
+}
+
+/* Decisões do comprador sobre as sugestões do Alfred (Fase 2, Parte 3):
+   "Aceitar tudo" num clique + por SKU Ajustar/Recusar/Adiar, sem formulário
+   longo — só um motivo (lista fechada, mesma de src/decisoes.py) e um
+   comentário opcional. Fila de retry em localStorage: se /api/decisoes
+   falhar (rede ou Supabase indisponível), a decisão fica guardada e é
+   reenviada na próxima oportunidade, nunca perdida silenciosamente. */
+const MOTIVOS_DECISAO=[
+  ['preco','Preço'],['prazo','Prazo'],['fornecedor','Fornecedor'],
+  ['orcamento','Orçamento'],['promocao_planejada','Promoção planejada'],
+  ['demanda_diferente_da_prevista','Demanda diferente da prevista'],
+  ['outro','Outro']
+];
+const DECISOES_KEY=CONFIG.demo
+  ?'alfred-decisoes-pendentes-demo':'alfred-decisoes-pendentes';
+let decisoesPendentes=[];
+function carregarDecisoesPendentes() {
+  try{decisoesPendentes=JSON.parse(localStorage.getItem(DECISOES_KEY))||[]}
+  catch{decisoesPendentes=[]}
+}
+function salvarDecisoesPendentes() {
+  try{localStorage.setItem(DECISOES_KEY,JSON.stringify(decisoesPendentes))}catch{}
+}
+function montarDecisaoBase(s,decisao) {
+  return {
+    analise_id:context&&context._analise_id,
+    sku:s.sku, categoria:s.categoria??null,
+    estoque_atual:s.estoque_atual??null,
+    previsao_demanda_diaria:s.previsao_demanda_diaria??null,
+    cobertura_dias:s.cobertura_dias??null,
+    lead_time_dias:s.lead_time_dias??null,
+    fornecedor_sugerido:s.fornecedor_recomendado??null,
+    quantidade_sugerida:s.quantidade_sugerida??null,
+    urgencia:s.urgencia??null,
+    fatores_previsao:s.fatores_previsao??null,
+    decisao
+  };
+}
+async function enviarDecisoes(lista) {
+  if(!lista.length)return;
+  if(CONFIG.demo)return; // demonstração local: não há backend para gravar
+  decisoesPendentes.push(...lista);
+  salvarDecisoesPendentes();
+  await tentarReenviarDecisoesPendentes();
+}
+async function tentarReenviarDecisoesPendentes() {
+  if(CONFIG.demo||!decisoesPendentes.length)return;
+  const lote=decisoesPendentes;
+  try {
+    let r=await fetch('/api/decisoes',{
+      method:'POST',
+      headers:{...headers(),'Content-Type':'application/json'},
+      body:JSON.stringify({decisoes:lote})
+    });
+    if(r.ok) {
+      decisoesPendentes=[];salvarDecisoesPendentes();
+      return;
+    }
+    if(r.status===400) {
+      // lote com item inválido nunca vai passar — descarta em vez de
+      // tentar pra sempre, e avisa (nunca falha silenciosa).
+      decisoesPendentes=[];salvarDecisoesPendentes();
+      showError('Uma ou mais decisões não puderam ser registradas (dado inválido) e foram descartadas.');
+    }
+    // 501 (Supabase indisponível) ou outro erro de servidor: mantém a fila
+    // para a próxima tentativa (próximo envio de mensagem ou carregamento
+    // da página).
+  } catch {
+    // falha de rede: mantém a fila.
+  }
+}
+function marcarCardDecidido(sku,decisao) {
+  const card=$(`.sku-card[data-sku="${CSS.escape(sku)}"]`);
+  if(!card)return;
+  const area=card.querySelector('.decision-area');
+  if(!area)return;
+  const rotulos={aceitou:'Aceita',ajustou:'Ajustada',recusou:'Recusada',adiou:'Adiada'};
+  area.replaceChildren(el('span','decision-status',`Decisão registrada: ${rotulos[decisao]||decisao}`));
+}
+function buildDecisionArea(s) {
+  const area=el('div','decision-area');
+  if(!(s.quantidade_sugerida>0)) {
+    area.append(el('p','muted decision-none','Nenhuma compra sugerida para este SKU.'));
+    return area;
+  }
+  const row=el('div','decision-row');
+  const aceitarBtn=el('button','decision-btn','Aceitar');
+  aceitarBtn.type='button';
+  aceitarBtn.onclick=()=>{
+    enviarDecisoes([{
+      ...montarDecisaoBase(s,'aceitou'),
+      quantidade_final:s.quantidade_sugerida,
+      fornecedor_final:s.fornecedor_recomendado??null
+    }]);
+    marcarCardDecidido(s.sku,'aceitou');
+  };
+  const ajustarBtn=el('button','decision-btn','Ajustar');
+  ajustarBtn.type='button';
+  ajustarBtn.onclick=()=>mostrarFormularioDecisao(area,s,'ajustou');
+  const recusarBtn=el('button','decision-btn','Recusar');
+  recusarBtn.type='button';
+  recusarBtn.onclick=()=>mostrarFormularioDecisao(area,s,'recusou');
+  const adiarBtn=el('button','decision-btn','Adiar');
+  adiarBtn.type='button';
+  adiarBtn.onclick=()=>mostrarFormularioDecisao(area,s,'adiou');
+  row.append(aceitarBtn,ajustarBtn,recusarBtn,adiarBtn);
+  area.append(row);
+  return area;
+}
+function mostrarFormularioDecisao(area,s,decisao) {
+  area.replaceChildren();
+  const form=el('div','decision-form');
+  let qtdInput=null;
+  if(decisao==='ajustou') {
+    const qtdLabel=el('label','','Quantidade final');
+    qtdInput=el('input');
+    qtdInput.type='number';qtdInput.min='0';
+    qtdInput.value=String(s.quantidade_sugerida??0);
+    qtdLabel.append(qtdInput);form.append(qtdLabel);
+  }
+  const motivoSelect=el('select');
+  motivoSelect.setAttribute('aria-label','Motivo');
+  let optVazio=el('option','','Motivo (opcional)');optVazio.value='';
+  motivoSelect.append(optVazio);
+  MOTIVOS_DECISAO.forEach(([v,l])=>{
+    let o=el('option','',l);o.value=v;motivoSelect.append(o);
+  });
+  form.append(motivoSelect);
+  const comentarioInput=el('input');
+  comentarioInput.type='text';comentarioInput.placeholder='Comentário (opcional)';
+  comentarioInput.maxLength=280;
+  form.append(comentarioInput);
+  const actions=el('div','decision-form-actions');
+  const confirmBtn=el('button','softbtn','Confirmar');
+  confirmBtn.type='button';
+  confirmBtn.onclick=()=>{
+    const motivo=motivoSelect.value||null;
+    const comentario=comentarioInput.value.trim()||null;
+    const decisaoBase=montarDecisaoBase(s,decisao);
+    const dec=decisao==='ajustou'
+      ?{...decisaoBase,
+        quantidade_final:qtdInput&&Number.isFinite(Number(qtdInput.value))
+          ?Number(qtdInput.value):s.quantidade_sugerida,
+        fornecedor_final:s.fornecedor_recomendado??null,motivo,comentario}
+      :{...decisaoBase,quantidade_final:0,fornecedor_final:null,motivo,comentario};
+    enviarDecisoes([dec]);
+    marcarCardDecidido(s.sku,decisao);
+  };
+  const cancelBtn=el('button','decision-btn','Cancelar');
+  cancelBtn.type='button';
+  cancelBtn.onclick=()=>area.replaceChildren(buildDecisionArea(s));
+  actions.append(confirmBtn,cancelBtn);
+  form.append(actions);
+  area.append(form);
+}
+function aceitarTudo() {
+  if(!Array.isArray(skuList)||!skuList.length) {
+    showError('Nenhum SKU disponível para aceitar.');return;
+  }
+  const alvo=skuList.filter(s=>s.quantidade_sugerida>0);
+  if(!alvo.length) {
+    showError('Nenhuma compra sugerida para aceitar.');return;
+  }
+  const lista=alvo.map(s=>({
+    ...montarDecisaoBase(s,'aceitou'),
+    quantidade_final:s.quantidade_sugerida,
+    fornecedor_final:s.fornecedor_recomendado??null
+  }));
+  enviarDecisoes(lista);
+  alvo.forEach(s=>marcarCardDecidido(s.sku,'aceitou'));
 }
 
 /* Histórico de vendas: rotas e campos originais. */
@@ -2032,6 +2241,8 @@ restoreConversation();
 if(CONFIG.demo&&!context)renderAnalysis(DEMO_ANALYSIS);
 health();
 loadHistory();
+carregarDecisoesPendentes();
+tentarReenviarDecisoesPendentes();
 prepareMotion(document);
 startTypewriter();
 els.insights.inert=innerWidth<1000&&!els.insights.classList.contains('open');

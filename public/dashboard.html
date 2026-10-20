@@ -99,12 +99,13 @@
       </div>
     </div>
     <div id="content"><div class="state">Carregando dashboard…</div></div>
+    <div id="painelDecisoes"></div>
   </main>
   <div class="tooltip" id="tooltip" role="tooltip"></div>
 <script>
 (()=>{'use strict';
 const $=s=>document.querySelector(s);
-const content=$('#content'), tooltip=$('#tooltip');
+const content=$('#content'), tooltip=$('#tooltip'), painelDecisoesEl=$('#painelDecisoes');
 function headers(){let code=null;try{code=sessionStorage.getItem('alfred-access-code')}catch{}return code?{'X-Access-Code':code}:{}}
 $('#themeButton').onclick=()=>{let t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;try{localStorage.setItem('alfred-theme',t)}catch{}render()};
 const money=v=>v==null?'—':new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:2}).format(v);
@@ -402,6 +403,94 @@ function renderChat(chat){
   content.append(secao);
 }
 
+const ROTULOS_MOTIVO={
+  preco:'Preço',prazo:'Prazo',fornecedor:'Fornecedor',orcamento:'Orçamento',
+  promocao_planejada:'Promoção planejada',
+  demanda_diferente_da_prevista:'Demanda diferente da prevista',
+  outro:'Outro',sem_motivo_informado:'Sem motivo informado'
+};
+const ROTULOS_GRUPO_ERRO={aceitou:'Aceitou a sugestão',corrigiu:'Corrigiu o Alfred'};
+
+// Painel de aprendizado das decisões do comprador (Fase 2, Parte 3) — rota
+// própria (/api/decisoes/painel), independente de /api/dashboard, porque
+// reflete a tabela decisoes_compra, não o histórico de pedidos.
+async function renderPainelDecisoes(){
+  const secao=el('section');
+  secao.append(el('div','section-title','<h2>Decisões do comprador</h2><span>Painel de aprendizado</span>'));
+  const panel=el('div','panel');
+  panel.append(el('div','state','Carregando…'));
+  secao.append(panel);
+  painelDecisoesEl.replaceChildren(secao);
+
+  let r;
+  try{
+    r=await fetch('/api/decisoes/painel',{headers:headers()});
+  }catch{
+    panel.replaceChildren(el('div','state','Não foi possível carregar o painel de decisões agora.'));
+    return;
+  }
+  if(r.status===401){
+    panel.replaceChildren(el('div','state','<strong>Código de acesso necessário.</strong>Volte ao chat, abra as configurações (⚙) e informe o código de acesso.'));
+    return;
+  }
+  if(r.status===501){
+    panel.replaceChildren(el('div','state','<strong>Painel ainda não configurado.</strong>Este recurso depende do histórico persistente (Supabase). Configure SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY no servidor para ativá-lo.'));
+    return;
+  }
+  if(!r.ok){
+    panel.replaceChildren(el('div','state','Não foi possível carregar o painel de decisões agora.'));
+    return;
+  }
+  const data=await r.json();
+  panel.replaceChildren();
+
+  if(!data.total_decisoes){
+    panel.append(el('div','state','Ainda não há decisões registradas. Elas aparecem aqui conforme o comprador aceita, ajusta, recusa ou adia sugestões no chat.'));
+    return;
+  }
+
+  panel.append(kpiRow([
+    ['Decisões registradas',number(data.total_decisoes)],
+    ['Taxa de aceitação geral',pct((data.taxa_aceitacao_geral??0)*100)],
+  ]));
+
+  if(data.por_categoria&&data.por_categoria.length){
+    panel.append(el('p','foot-note','Taxa de aceitação por categoria'));
+    const table=el('table'),head=el('tr');
+    ['Categoria','Decisões','Taxa de aceitação'].forEach(x=>head.append(el('th','',x)));
+    const thead=el('thead');thead.append(head);table.append(thead);
+    const tbody=el('tbody');
+    data.por_categoria.forEach(c=>{
+      const row=el('tr');
+      row.append(
+        el('td','',c.categoria),
+        el('td','',number(c.total_decisoes)),
+        el('td','',c.taxa_aceitacao==null?'—':pct(c.taxa_aceitacao*100))
+      );
+      tbody.append(row);
+    });
+    table.append(tbody);panel.append(table);
+  }
+
+  if(data.por_motivo&&data.por_motivo.length){
+    panel.append(el('p','foot-note','Motivos mais citados quando o comprador se desvia da sugestão'));
+    panel.append(barChart(
+      data.por_motivo.map(m=>[ROTULOS_MOTIVO[m.motivo]||m.motivo,m.contagem]),number
+    ));
+  }
+
+  const comDados=(data.erro_previsao_realizado||[]).filter(e=>e.n_decisoes_fechadas>0);
+  if(comDados.length){
+    panel.append(el('p','foot-note','Erro de previsão realizado nas decisões já fechadas — sinaliza onde o Alfred mais erra segundo o comprador'));
+    panel.append(barChart(
+      comDados.map(e=>[ROTULOS_GRUPO_ERRO[e.grupo]||e.grupo,(e.erro_medio_percentual||0)*100]),
+      pct
+    ));
+  } else {
+    panel.append(el('p','foot-note','Nenhuma decisão fechada ainda (ver POST /api/decisoes/resultado) — sem fechamento não há erro de previsão realizado para comparar.'));
+  }
+}
+
 const filtroDesde=$('#filtroDesde'), filtroAte=$('#filtroAte'), filtroAtivoLabel=$('#filtroAtivoLabel');
 let filtroAtual={desde:null,ate:null};
 let limitesAplicados=false; // só usa intervalo_disponivel pra sugerir os limites dos seletores uma vez
@@ -475,6 +564,7 @@ async function render(){
   }
 }
 render();
+renderPainelDecisoes();
 })();
 </script>
 </body>
