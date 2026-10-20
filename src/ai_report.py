@@ -19,6 +19,7 @@ import json
 import math
 import os
 import re
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -407,6 +408,9 @@ def montar_payload(resultado: ResultadoAnalise, hoje: pd.Timestamp) -> dict:
     financeiro_serializado = {chave: _serializar(valor) for chave, valor in resultado.financeiro.items()}
 
     return {
+        # Identifica esta análise no registro de decisões do comprador
+        # (src/decisoes.py): cada decisão aponta para a sugestão exata vista.
+        "analise_id": uuid.uuid4().hex,
         "data_referencia": hoje.date().isoformat(),
         "total_skus_analisados": len(skus),
         "skus": skus,
