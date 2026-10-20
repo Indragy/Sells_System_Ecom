@@ -45,6 +45,7 @@ PUBLIC_DIR = ROOT_DIR / "public"
 sys.path.insert(0, str(ROOT_DIR / "src"))
 
 from ai_report import (  # noqa: E402
+    _serializar,
     _construir_doc_backtest,
     _formatar_percentual,
     aplicar_teto_orcamento,
@@ -74,7 +75,10 @@ from ingest import (  # noqa: E402
     identificar_planilha_por_conteudo,
     ler_vendas_completa,
 )
-from backtest import executar_backtest  # noqa: E402
+from backtest import comparar_metodos, executar_backtest  # noqa: E402
+from relatorio_backtest import gerar_csv as gerar_csv_backtest  # noqa: E402
+from relatorio_backtest import gerar_html as gerar_html_backtest  # noqa: E402
+from relatorio_backtest import gerar_xlsx as gerar_xlsx_backtest  # noqa: E402
 from exportacao import gerar_csv_plano_compras, gerar_pdf_documento, gerar_xlsx_plano_compras  # noqa: E402
 
 
@@ -448,24 +452,10 @@ async def chat(
     )
 
 
-@app.post("/api/backtest")
-async def backtest(
-    files: list[UploadFile] = File(default=[]),
-    janela_dias: int = Form(90),
-    x_access_code: Optional[str] = Header(default=None, alias="X-Access-Code"),
-) -> JSONResponse:
-    """Roda o backtest (src/backtest.py) sobre as 3 planilhas enviadas:
-    estima em R$ quanto o Alfred teria evitado em ruptura e em capital
-    parado em excesso nos últimos `janela_dias` dias. `vendas.csv` precisa
-    cobrir pelo menos essa janela para a simulação ter dado suficiente —
-    quanto mais histórico, melhor a estimativa.
-
-    Sempre devolve as premissas da estimativa junto do número (ver
-    backtest.PREMISSAS_BACKTEST) — nunca um R$ sem o contexto de como foi
-    calculado.
-    """
-    _checar_acesso(x_access_code)
-
+async def _carregar_planilhas_enviadas(files: list[UploadFile]):
+    """Lê os uploads (csv/xlsx/zip), identifica cada planilha e carrega
+    vendas/estoque/fornecedores (+ promoções planejadas, se enviadas).
+    Devolve `DadosCarregados` ou uma `JSONResponse` de erro (400)."""
     arquivos_validos = [f for f in files if f is not None and f.filename]
     if not arquivos_validos:
         raise HTTPException(status_code=400, detail="Envie vendas.csv, estoque.csv e fornecedores.csv.")
@@ -504,13 +494,37 @@ async def backtest(
         )
 
     try:
-        dados_carregados = carregar_dados(
+        return carregar_dados(
             _buffer_com_nome(mapeado["vendas"]),
             _buffer_com_nome(mapeado["estoque"]),
             _buffer_com_nome(mapeado["fornecedores"]),
+            _buffer_com_nome(mapeado["promocoes"]) if "promocoes" in mapeado else None,
         )
     except SchemaError as exc:
         return JSONResponse({"erro": f"As planilhas enviadas têm um problema de formato: {exc}"}, status_code=400)
+
+
+@app.post("/api/backtest")
+async def backtest(
+    files: list[UploadFile] = File(default=[]),
+    janela_dias: int = Form(90),
+    x_access_code: Optional[str] = Header(default=None, alias="X-Access-Code"),
+) -> JSONResponse:
+    """Roda o backtest (src/backtest.py) sobre as 3 planilhas enviadas:
+    estima em R$ quanto o Alfred teria evitado em ruptura e em capital
+    parado em excesso nos últimos `janela_dias` dias. `vendas.csv` precisa
+    cobrir pelo menos essa janela para a simulação ter dado suficiente —
+    quanto mais histórico, melhor a estimativa.
+
+    Sempre devolve as premissas da estimativa junto do número (ver
+    backtest.PREMISSAS_BACKTEST) — nunca um R$ sem o contexto de como foi
+    calculado.
+    """
+    _checar_acesso(x_access_code)
+
+    dados_carregados = await _carregar_planilhas_enviadas(files)
+    if isinstance(dados_carregados, JSONResponse):
+        return dados_carregados
 
     hoje = dados_carregados.vendas["data"].max() + pd.Timedelta(days=1)
     resultado = executar_backtest(
@@ -527,6 +541,75 @@ async def backtest(
         {
             "backtest": payload_backtest,
             "documents": [{"name": "backtest.md", "content": documento}],
+        }
+    )
+
+
+_FORMATOS_BACKTEST_COMPARATIVO = {
+    "html": ("text/html; charset=utf-8", "html"),
+    "xlsx": ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"),
+    "csv": ("text/csv", "csv"),
+}
+
+
+@app.post("/api/backtest/comparar")
+async def backtest_comparar(
+    files: list[UploadFile] = File(default=[]),
+    n_origens: int = Form(8),
+    formato: str = Form("json"),
+    x_access_code: Optional[str] = Header(default=None, alias="X-Access-Code"),
+) -> Response:
+    """Backtest comparativo (Fase 2): média móvel 7/14/30 (baseline) ×
+    previsão de demanda, em janela deslizante de `n_origens` semanas, sobre
+    as planilhas enviadas (src/backtest.py, `comparar_metodos`).
+
+    `formato`: "json" (resumo + premissas + SKUs em que a previsão piorou),
+    "html" (relatório completo), "xlsx" ou "csv". Custo de tempo: ~3 s por
+    origem para 3.000 SKUs (8 origens ≈ 25 s) — para catálogos maiores, use
+    `python scripts/backtest_sintetico.py --vendas ... --estoque ... --fornecedores ...`."""
+    _checar_acesso(x_access_code)
+    if formato not in ("json", *_FORMATOS_BACKTEST_COMPARATIVO):
+        raise HTTPException(status_code=400, detail="formato deve ser json, html, xlsx ou csv.")
+    if not 1 <= n_origens <= 26:
+        raise HTTPException(status_code=400, detail="n_origens deve estar entre 1 e 26.")
+
+    dados = await _carregar_planilhas_enviadas(files)
+    if isinstance(dados, JSONResponse):
+        return dados
+    hoje = dados.vendas["data"].max().normalize() + pd.Timedelta(days=1)
+    resultado = comparar_metodos(
+        dados.vendas,
+        dados.estoque,
+        dados.fornecedores,
+        hoje,
+        n_origens=n_origens,
+        promocoes_planejadas=dados.promocoes_planejadas,
+    )
+
+    if formato in _FORMATOS_BACKTEST_COMPARATIVO:
+        media_type, extensao = _FORMATOS_BACKTEST_COMPARATIVO[formato]
+        conteudo = {
+            "html": lambda: gerar_html_backtest(resultado).encode("utf-8"),
+            "xlsx": lambda: gerar_xlsx_backtest(resultado),
+            "csv": lambda: gerar_csv_backtest(resultado),
+        }[formato]()
+        return Response(
+            content=conteudo,
+            media_type=media_type,
+            headers={"Content-Disposition": f'attachment; filename="backtest_comparativo.{extensao}"'},
+        )
+
+    piorou = resultado.por_sku[resultado.por_sku["piorou"]].sort_values("ganho_total_reais")
+    return JSONResponse(
+        {
+            "aprovado": resultado.aprovado,
+            "periodo": {"inicio": resultado.inicio.date().isoformat(), "fim": resultado.fim.date().isoformat()},
+            "origens": [o.date().isoformat() for o in resultado.origens],
+            "total": _serializar(resultado.total),
+            "por_categoria": _serializar(resultado.por_categoria.to_dict(orient="records")),
+            "skus_em_que_piorou": _serializar(piorou.to_dict(orient="records")),
+            "premissas": resultado.premissas,
+            "avisos": dados.avisos,
         }
     )
 
