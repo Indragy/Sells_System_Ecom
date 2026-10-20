@@ -456,3 +456,131 @@ def test_dia_com_promocao_desconhecida_fica_fora_do_lift():
     vendas.loc[estranhos, "em_promocao"] = pd.NA
     r = prever_demanda(vendas, HOJE)
     assert r.detalhes.loc[0, "lift_promocao"] == pytest.approx(1.6, rel=0.03)
+
+
+# ---------------------------------------------------------------------------
+# Intermitente (Croston/SBA), erro interno, intervalo, confiança e justificativa
+# ---------------------------------------------------------------------------
+
+
+def test_demanda_intermitente_usa_croston_sba_com_confianca_baixa():
+    qtd = ([2.0] + [0.0] * 9) * 18  # 2 unidades a cada 10 dias = 0,2/dia
+    r = prever_demanda(_vendas("A", qtd), HOJE)
+    d = r.detalhes.loc[0]
+    assert d["metodo"] == "croston_sba"
+    assert d["confianca"] == "baixa"
+    assert not bool(d["tendencia_aplicada"])
+    # SBA: (1 − 0,1/2) × 2 ÷ 10 = 0,19/dia (corrige o viés para cima do Croston puro).
+    assert d["demanda_base"] == pytest.approx(0.19, rel=0.03)
+    assert "intermitente" in " ".join(d["motivos_confianca"])
+
+
+def test_croston_nao_conta_dia_de_ruptura_como_dia_sem_venda():
+    qtd = ([2.0] + [0.0] * 9) * 18
+    ruptura = [False] * 140 + [True] * 40
+    qtd_com_ruptura = qtd[:140] + [0.0] * 40
+    r1 = prever_demanda(_vendas("A", qtd[:140]), HOJE - pd.Timedelta(days=40))
+    r2 = prever_demanda(_vendas("A", qtd_com_ruptura, em_ruptura=ruptura), HOJE)
+    assert r2.detalhes.loc[0, "demanda_base"] == pytest.approx(r1.detalhes.loc[0, "demanda_base"])
+
+
+def test_historico_curto_tem_confianca_baixa_mas_nao_usa_sba():
+    r = prever_demanda(_vendas("A", [8.0] * 20), HOJE)
+    d = r.detalhes.loc[0]
+    assert d["metodo"] == "historico_curto"
+    assert d["confianca"] == "baixa"
+    assert d["demanda_base"] == pytest.approx(8.0)
+
+
+def test_demanda_estavel_e_volumosa_tem_confianca_alta_e_intervalo_estreito():
+    vendas = _vendas("A", list(np.random.default_rng(3).poisson(50, 120).astype(float)))
+    r = prever_demanda(vendas, HOJE)
+    d = r.detalhes.loc[0]
+    assert d["confianca"] == "alta"
+    assert d["dias_avaliados_erro"] == 56
+    assert d["sigma_erro_diario"] == pytest.approx(np.sqrt(50), rel=0.35)
+    central, pess, otim = r.intervalo(30)
+    assert pess[0] < central[0] < otim[0]
+    assert (otim[0] - central[0]) == pytest.approx(1.2816 * d["sigma_erro_diario"] * np.sqrt(30))
+
+
+def test_serie_sem_ruido_tem_erro_zero():
+    r = prever_demanda(_vendas("A", [10.0] * 120), HOJE)
+    d = r.detalhes.loc[0]
+    assert d["sigma_erro_diario"] == pytest.approx(0.0, abs=1e-9)
+    assert d["wape_interno"] == pytest.approx(0.0, abs=1e-9)
+    central, pess, otim = r.intervalo(10)
+    assert pess[0] == pytest.approx(central[0]) and otim[0] == pytest.approx(central[0])
+
+
+def test_demanda_muito_ruidosa_tem_confianca_baixa():
+    vendas = _vendas("A", list(np.random.default_rng(4).poisson(1.2, 120).astype(float)))
+    r = prever_demanda(vendas, HOJE)
+    d = r.detalhes.loc[0]
+    assert d["metodo"] == "media_robusta"
+    assert d["confianca"] == "baixa"
+    assert "WAPE" in " ".join(d["motivos_confianca"])
+
+
+def test_vies_positivo_quando_a_demanda_cai_de_repente():
+    qtd = [20.0] * 100 + [5.0] * 20  # queda forte nas últimas semanas
+    r = prever_demanda(_vendas("A", qtd), HOJE)
+    assert r.detalhes.loc[0, "vies_interno"] > 0.2  # o método simplificado superestimou
+
+
+def test_pessimista_nunca_negativo():
+    vendas = _vendas("A", list(np.random.default_rng(5).poisson(0.8, 120).astype(float)))
+    r = prever_demanda(vendas, HOJE)
+    _, pess, _ = r.intervalo(3)
+    assert pess[0] >= 0.0
+
+
+def test_sem_erro_medido_usa_variacao_de_poisson():
+    r = prever_demanda(_vendas("A", [9.0] * 20), HOJE)
+    assert r.detalhes.loc[0, "dias_avaliados_erro"] < 14
+    assert r.detalhes.loc[0, "sigma_erro_diario"] == pytest.approx(3.0)
+
+
+def test_resumo_traz_justificativa_com_os_numeros_usados():
+    r = prever_demanda(_vendas("A", [10.0] * 120), HOJE, horizonte_dias=40)
+    resumo = r.resumo(30)
+    linha = resumo.iloc[0]
+    assert linha["previsao_periodo"] == pytest.approx(300.0)
+    assert linha["previsao_diaria_media"] == pytest.approx(10.0)
+    texto = linha["justificativa_previsao"]
+    assert "demanda base 10,0/dia" in texto
+    assert "previsão 10,0/dia em 30 dias" in texto
+    assert "total 300" in texto
+    assert linha["confianca_previsao"] == "alta"
+    assert linha["fatores_aplicados"][0]["fator"] == "demanda_base"
+
+
+def test_justificativa_mostra_promocao_planejada_e_sazonalidade():
+    vendas = _com_promocoes("A", 200, 10.0, 1.6)
+    vendas["quantidade"] = vendas["quantidade"] * FATORES_SEMANA[vendas["data"].dt.dayofweek]
+    planejada = _planejada("2026-10-05", "2026-10-07", sku="A")
+    r = prever_demanda(vendas, HOJE, horizonte_dias=30, promocoes_planejadas=planejada)
+    texto = r.resumo(30).iloc[0]["justificativa_previsao"]
+    assert "promoção planejada 'campanha' +60% em 3 dia(s) (lift: histórico do próprio SKU)" in texto
+    assert "dia da semana de 0,70 (domingo) a 1,50 (sábado)" in texto
+
+
+def test_aviso_quando_promocao_planejada_nao_pode_ser_aplicada():
+    planejada = _planejada("2026-10-02", "2026-10-04", sku="A")
+    r = prever_demanda(_vendas("A", [10.0] * 120), HOJE, promocoes_planejadas=planejada)
+    avisos = r.resumo(10).iloc[0]["avisos_previsao"]
+    assert any("sem histórico de promoção" in a and "não aplicada" in a for a in avisos)
+
+
+def test_aviso_sem_sazonalidade_anual():
+    r = prever_demanda(_vendas("A", [10.0] * 120), HOJE)
+    avisos = r.resumo(10).iloc[0]["avisos_previsao"]
+    assert any("12 meses" in a for a in avisos)
+
+
+def test_resumo_de_sku_sem_historico():
+    r = prever_demanda(_vendas("A", [5.0] * 60), HOJE, skus=["NOVO"])
+    linha = r.resumo(15).iloc[0]
+    assert linha["previsao_periodo"] == 0.0
+    assert linha["confianca_previsao"] == "baixa"
+    assert "sem histórico" in linha["justificativa_previsao"]

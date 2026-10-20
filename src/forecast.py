@@ -32,7 +32,15 @@ Componentes (cada um documentado na sua função):
   `em_promocao`, ou promoção inferida por queda de preço quando a coluna
   não existe), por SKU, categoria ou loja; aplicado SÓ nos dias de
   promoção planejada informados pelo comprador. Sem histórico de
-  promoção, nenhum efeito é aplicado.
+  promoção, nenhum efeito é aplicado;
+- demanda intermitente (mais da metade dos dias sem venda): Croston/SBA
+  em vez de média; histórico curto (< 28 dias válidos) e regular: média
+  robusta (a correção do SBA subestimaria quem vende todo dia). Os dois
+  casos saem com confiança baixa;
+- erro medido em 8 origens semanais internas (só histórico) -> desvio do
+  erro diário (usado no estoque de segurança), WAPE, viés, intervalo
+  pessimista/otimista (P10/P90) e confiança alta/média/baixa;
+- justificativa por SKU com todos os números usados (`resumo`).
 
 Vazamento temporal: `prever_demanda` só enxerga linhas com
 `data < hoje` — qualquer dado de `hoje` em diante é descartado antes de
@@ -80,6 +88,13 @@ K_OUTLIER_MAD = 3.5
 LIMIAR_PROBABILIDADE_RUPTURA_INFERIDA = 0.01
 JANELA_GIRO_RUPTURA_INFERIDA_DIAS = 56
 
+# Primeira venda nos primeiros 28 dias dos dados = o SKU provavelmente já
+# existia antes do começo do arquivo: conta como existente desde o início.
+# Para SKU lançado depois disso, o próprio dia da primeira venda sai das
+# estimativas — ele é, por construção, um dia COM venda (viés de seleção
+# que inflava o agregado da loja nos primeiros dias dos dados).
+MARGEM_INICIO_HISTORICO_DIAS = 28
+
 # Tendência: razão r = média das últimas 4 semanas / média das 4 anteriores
 # (blocos de semanas inteiras, então o padrão semanal não distorce a razão).
 # Só é aplicada com dado suficiente nos dois blocos — senão é ruído.
@@ -94,11 +109,13 @@ LIMITES_FATOR_TENDENCIA = (0.70, 1.30)
 
 
 # Sazonalidade semanal: últimas 16 semanas. Peso do próprio SKU =
-# u / (u + K), u = unidades vendidas na janela — um SKU de 1 unidade/dia
-# (u ≈ 112) fica com ~half do fator próprio e ~half do herdado.
+# u / (u + K), u = unidades vendidas na janela — um SKU de ~2 unidades/dia
+# (u ≈ 200) fica com metade do fator próprio e metade do herdado. Abaixo
+# disso, o fator próprio de cada dia da semana (16 dias de amostra) é
+# dominado por ruído de contagem.
 JANELA_SAZONAL_SEMANAL_DIAS = 112
 MINIMO_DIAS_POR_DIA_DA_SEMANA = 2
-K_ENCOLHIMENTO_SEMANAL_SKU = 100.0
+K_ENCOLHIMENTO_SEMANAL_SKU = 200.0
 K_ENCOLHIMENTO_SEMANAL_CATEGORIA = 300.0
 
 # Sazonalidade anual (por mês): exige que o histórico do nível (SKU,
@@ -109,7 +126,9 @@ K_ENCOLHIMENTO_SEMANAL_CATEGORIA = 300.0
 # separáveis, então o fator mensal é calculado sem remover tendência).
 MINIMO_DIAS_SAZONAL_ANUAL = 365
 MINIMO_DIAS_POR_MES = 7
-K_ENCOLHIMENTO_ANUAL_SKU = 365.0
+# ~1.000 unidades/ano para metade do peso: com ~83 unidades/mês, o ruído de
+# contagem do fator mensal fica perto de 10%.
+K_ENCOLHIMENTO_ANUAL_SKU = 1000.0
 K_ENCOLHIMENTO_ANUAL_CATEGORIA = 1000.0
 LIMITES_FATOR_SAZONAL = (0.2, 5.0)
 
@@ -140,6 +159,26 @@ MINIMO_DIAS_PROMOCAO_SKU = 5
 MINIMO_DIAS_PROMOCAO_AGREGADO = 10
 LIMITES_LIFT_PROMOCAO = (0.5, 5.0)
 
+# Demanda intermitente -> Croston com correção SBA
+# (Syntetos-Boylan): previsão = (1 − α/2) × tamanho médio ÷ intervalo médio.
+LIMIAR_FRACAO_DIAS_ZERO_INTERMITENTE = 0.5
+JANELA_CLASSIFICACAO_INTERMITENTE_DIAS = 90
+MINIMO_DIAS_VALIDOS_HISTORICO = 28
+JANELA_CROSTON_DIAS = 365
+ALFA_CROSTON = 0.1
+
+# Erro de previsão medido no próprio histórico: 8 origens semanais, cada
+# uma prevendo os 7 dias seguintes com nível = média dos 28 dias anteriores
+# à origem × sazonalidade. Mede a variabilidade do erro diário (σ), WAPE e
+# viés. Intervalo do período: soma ± 1,2816 × σ × √dias (P10/P90 de uma
+# normal — os erros diários são tratados como independentes, o que tende a
+# estreitar um pouco o intervalo quando há autocorrelação).
+N_ORIGENS_ERRO_INTERNO = 8
+MINIMO_DIAS_AVALIADOS_ERRO = 14
+Z_P10_P90 = 1.2816
+LIMITE_WAPE_CONFIANCA_ALTA = 0.30
+LIMITE_WAPE_CONFIANCA_MEDIA = 0.60
+
 NOME_LOJA = "loja (todos os SKUs)"
 DIAS_DA_SEMANA_PT = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
 MESES_PT = (
@@ -164,6 +203,8 @@ class ResultadoPrevisao:
     # Fatores finais (já combinados com a herança) usados em cada SKU.
     fatores_semanais: np.ndarray | None = None  # n × 7 (segunda=0)
     fatores_anuais: np.ndarray | None = None  # n × 12 (janeiro=0)
+    # Componentes multiplicativos SKU × dia do horizonte (para a justificativa).
+    componentes: dict[str, np.ndarray] = field(default_factory=dict)
 
     @property
     def horizonte_dias(self) -> int:
@@ -199,6 +240,64 @@ class ResultadoPrevisao:
         )
         return resultado + extra
 
+    def intervalo(self, dias: np.ndarray | int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """(central, pessimista, otimista) da demanda acumulada em `dias`
+        dias: central ± 1,2816 × σ_erro_diário × √dias (P10/P90), nunca
+        abaixo de zero."""
+        central = self.soma(dias)
+        n = len(self.skus)
+        dias_arr = np.broadcast_to(np.asarray(dias, dtype=float), (n,))
+        sigma = self.detalhes["sigma_erro_diario"].to_numpy(dtype=float) if n else np.zeros(0)
+        margem = Z_P10_P90 * sigma * np.sqrt(np.clip(dias_arr, 0, None))
+        return central, np.clip(central - margem, 0, None), central + margem
+
+    def resumo(self, dias: np.ndarray | int) -> pd.DataFrame:
+        """Uma linha por SKU com a previsão do período de `dias` dias (um
+        valor por SKU ou um só para todos), o intervalo, a confiança, a
+        justificativa com os números usados, os fatores aplicados e os avisos."""
+        n = len(self.skus)
+        dias_arr = np.broadcast_to(np.asarray(dias, dtype=float), (n,)).copy()
+        central, pessimista, otimista = self.intervalo(dias_arr)
+        # Registros como dicts (acesso linha a linha no DataFrame custava
+        # ~2 s para 3.000 SKUs) e meses do período calculados uma vez por
+        # tamanho de período, não por SKU.
+        registros = self.detalhes.to_dict("records")
+        meses_por_periodo: dict[int, list[int]] = {}
+        linhas = []
+        for k in range(n):
+            D = int(min(max(np.ceil(dias_arr[k]), 1), max(self.horizonte_dias, 1)))
+            if D not in meses_por_periodo:
+                meses = pd.date_range(self.hoje, periods=D).month - 1
+                meses_por_periodo[D] = list(dict.fromkeys(int(m) for m in meses))
+            d = registros[k]
+            fatores, texto, avisos = _explicar(
+                self, k, d, dias_arr[k], D, meses_por_periodo[D], central[k], pessimista[k], otimista[k]
+            )
+            linhas.append(
+                {
+                    "sku": self.skus[k],
+                    "previsao_periodo_dias": float(dias_arr[k]),
+                    "previsao_periodo": float(central[k]),
+                    "previsao_pessimista": float(pessimista[k]),
+                    "previsao_otimista": float(otimista[k]),
+                    "previsao_diaria_media": float(central[k] / dias_arr[k]) if dias_arr[k] > 0 else 0.0,
+                    "confianca_previsao": d["confianca"],
+                    "metodo_previsao": d["metodo"],
+                    "sigma_erro_diario": float(d["sigma_erro_diario"]),
+                    "justificativa_previsao": texto,
+                    "fatores_aplicados": fatores,
+                    "avisos_previsao": avisos,
+                }
+            )
+        return pd.DataFrame(
+            linhas,
+            columns=[
+                "sku", "previsao_periodo_dias", "previsao_periodo", "previsao_pessimista", "previsao_otimista",
+                "previsao_diaria_media", "confianca_previsao", "metodo_previsao", "sigma_erro_diario",
+                "justificativa_previsao", "fatores_aplicados", "avisos_previsao",
+            ],
+        )
+
 
 @dataclass
 class _Historico:
@@ -207,6 +306,7 @@ class _Historico:
     inicio: pd.Timestamp
     Y: np.ndarray  # demanda (unidades vendidas) por dia
     existe: np.ndarray  # bool: o SKU já existia nesse dia (>= primeira linha de venda)
+    dia_lancamento: np.ndarray  # bool: dia da 1ª venda de SKU lançado no meio do histórico
     ruptura_informada: np.ndarray  # bool: em_ruptura=True em alguma linha do dia
     promocao: np.ndarray | None = None  # bool: dia de promoção
     promocao_conhecida: np.ndarray | None = None  # bool: sabe-se se o dia foi ou não de promoção
@@ -222,7 +322,9 @@ def _matriz_diaria(vendas: pd.DataFrame, skus: pd.Index, inicio: pd.Timestamp, n
     ruptura = np.zeros((n, n_dias), dtype=bool)
     sem_promocao = np.zeros((n, n_dias), dtype=bool)
     if n == 0 or n_dias == 0 or vendas.empty:
-        return _Historico(inicio, Y, np.zeros((n, n_dias), dtype=bool), ruptura, sem_promocao, sem_promocao, None)
+        return _Historico(
+            inicio, Y, np.zeros((n, n_dias), dtype=bool), sem_promocao, ruptura, sem_promocao, sem_promocao, None
+        )
 
     idx_sku = skus.get_indexer(vendas["sku"])
     idx_dia = (vendas["data"].dt.normalize() - inicio).dt.days.to_numpy()
@@ -241,8 +343,11 @@ def _matriz_diaria(vendas: pd.DataFrame, skus: pd.Index, inicio: pd.Timestamp, n
     # quantidade 0): dias ANTES do lançamento não são demanda zero, são
     # dias em que o produto não estava à venda.
     primeira = np.where(tem_linha.any(axis=1), tem_linha.argmax(axis=1), n_dias)
-    existe = np.arange(n_dias)[None, :] >= primeira[:, None]
-    return _Historico(inicio, Y, existe, ruptura, promocao, conhecida, fonte)
+    primeira = np.where(primeira < MARGEM_INICIO_HISTORICO_DIAS, 0, primeira)
+    colunas = np.arange(n_dias)[None, :]
+    existe = colunas >= primeira[:, None]
+    lancamento = (colunas == primeira[:, None]) & (primeira > 0)[:, None]
+    return _Historico(inicio, Y, existe, lancamento, ruptura, promocao, conhecida, fonte)
 
 
 def _promocao_por_dia(vendas, ok, i, d, Y, tem_linha):
@@ -793,6 +898,199 @@ def _promocoes_planejadas_por_sku(
     return mascara, lista
 
 
+def _croston_sba(Z: np.ndarray, validos: np.ndarray) -> np.ndarray:
+    """Croston/SBA vetorizado entre SKUs (o laço é no tempo, ≤ 365 passos):
+    atualiza tamanho médio da demanda (z) e intervalo médio entre demandas
+    (p) só nos dias válidos; dia censurado não conta como "dia sem venda".
+    Inicialização pelas médias da própria janela (tamanho médio das vendas
+    e dias válidos ÷ dias com venda) — inicializar com o primeiro intervalo
+    observado leva dezenas de vendas para convergir. SKU sem nenhuma
+    demanda na janela devolve 0."""
+    n, T = Z.shape
+    inicio = max(T - JANELA_CROSTON_DIAS, 0)
+    Zj, Vj = Z[:, inicio:], validos[:, inicio:]
+    com_demanda = Vj & (Zj > 0)
+    n_demandas = com_demanda.sum(axis=1)
+    tem = n_demandas > 0
+    tamanho = np.divide(np.where(com_demanda, Zj, 0).sum(1), n_demandas, out=np.zeros(n), where=tem)
+    intervalo = np.divide(Vj.sum(1).astype(float), n_demandas, out=np.ones(n), where=tem)
+    dias_desde = np.zeros(n)
+    vista = np.zeros(n, dtype=bool)  # já passou pela primeira demanda (intervalo completo)
+    a = ALFA_CROSTON
+    for t in range(Zj.shape[1]):
+        v = Vj[:, t]
+        dias_desde = np.where(v, dias_desde + 1, dias_desde)
+        demanda = com_demanda[:, t]
+        atualiza = demanda & vista
+        tamanho = np.where(demanda, tamanho + a * (Zj[:, t] - tamanho), tamanho)
+        intervalo = np.where(atualiza, intervalo + a * (dias_desde - intervalo), intervalo)
+        vista |= demanda
+        dias_desde = np.where(demanda, 0, dias_desde)
+    return np.where(tem, (1 - a / 2) * tamanho / np.maximum(intervalo, 1e-9), 0.0)
+
+
+def _erro_interno(
+    Y: np.ndarray, Z: np.ndarray, validos_nivel: np.ndarray, fator_hist: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Erro de previsão medido no histórico (ver `N_ORIGENS_ERRO_INTERNO`).
+    Devolve (σ do erro diário, WAPE, viés, dias avaliados) por SKU. Viés =
+    Σ(previsto − real) ÷ Σ real: positivo = superestima."""
+    n, T = Y.shape
+    soma_abs = np.zeros(n)
+    soma_err = np.zeros(n)
+    soma_err2 = np.zeros(n)
+    soma_real = np.zeros(n)
+    avaliados = np.zeros(n)
+    for k in range(1, N_ORIGENS_ERRO_INTERNO + 1):
+        origem = T - 7 * k
+        if origem - MINIMO_DIAS_VALIDOS_BASE < 0:
+            break
+        janela = slice(max(origem - JANELAS_BASE_DIAS[0], 0), origem)
+        v = validos_nivel[:, janela]
+        dias_v = v.sum(axis=1)
+        nivel = np.divide(np.where(v, Z[:, janela], 0).sum(1), dias_v, out=np.zeros(n), where=dias_v > 0)
+        alvo = slice(origem, origem + 7)
+        previsto = nivel[:, None] * fator_hist[:, alvo]
+        avaliar = validos_nivel[:, alvo] & (dias_v >= MINIMO_DIAS_VALIDOS_BASE)[:, None]
+        erro = np.where(avaliar, previsto - Y[:, alvo], 0.0)
+        soma_abs += np.abs(erro).sum(1)
+        soma_err += erro.sum(1)
+        soma_err2 += (erro**2).sum(1)
+        soma_real += np.where(avaliar, Y[:, alvo], 0).sum(1)
+        avaliados += avaliar.sum(1)
+    media_err = np.divide(soma_err, avaliados, out=np.zeros(n), where=avaliados > 0)
+    variancia = np.divide(
+        soma_err2 - avaliados * media_err**2, avaliados - 1, out=np.zeros(n), where=avaliados > 1
+    )
+    sigma = np.sqrt(np.clip(variancia, 0, None))
+    wape = np.divide(soma_abs, soma_real, out=np.full(n, np.nan), where=soma_real > 0)
+    vies = np.divide(soma_err, soma_real, out=np.full(n, np.nan), where=soma_real > 0)
+    return sigma, wape, vies, avaliados.astype(int)
+
+
+def _confianca(metodo: np.ndarray, wape: np.ndarray, avaliados: np.ndarray) -> tuple[np.ndarray, list[list[str]]]:
+    """Confiança alta/média/baixa e o motivo, por SKU."""
+    n = len(metodo)
+    confianca = np.full(n, "alta", dtype=object)
+    motivos: list[list[str]] = [[] for _ in range(n)]
+    for k in range(n):
+        if metodo[k] == "sem_historico":
+            confianca[k] = "baixa"
+            motivos[k].append("SKU sem histórico de venda utilizável: previsão zero")
+            continue
+        if metodo[k] == "croston_sba":
+            confianca[k] = "baixa"
+            motivos[k].append("demanda intermitente: mais da metade dos dias sem venda (método Croston/SBA)")
+        if metodo[k] == "historico_curto":
+            confianca[k] = "baixa"
+            motivos[k].append(f"histórico curto: menos de {MINIMO_DIAS_VALIDOS_HISTORICO} dias de venda válidos")
+        if avaliados[k] < MINIMO_DIAS_AVALIADOS_ERRO:
+            confianca[k] = "baixa"
+            motivos[k].append("histórico insuficiente para medir o erro da previsão")
+        elif wape[k] > LIMITE_WAPE_CONFIANCA_MEDIA or np.isnan(wape[k]):
+            confianca[k] = "baixa"
+            motivos[k].append(f"erro histórico alto (WAPE {_formatar_numero(100 * wape[k], 0)}%)")
+        elif wape[k] > LIMITE_WAPE_CONFIANCA_ALTA and confianca[k] == "alta":
+            confianca[k] = "media"
+            motivos[k].append(f"erro histórico moderado (WAPE {_formatar_numero(100 * wape[k], 0)}%)")
+    return confianca, motivos
+
+
+def _pct(fator: float) -> str:
+    variacao = 100 * (fator - 1)
+    return ("+" if variacao >= 0 else "−") + _formatar_numero(abs(variacao), 0) + "%"
+
+
+def _explicar(
+    r: ResultadoPrevisao,
+    k: int,
+    d: dict,
+    dias: float,
+    D: int,
+    meses: list[int],
+    central: float,
+    pess: float,
+    otim: float,
+):
+    """Justificativa do SKU k para um período de `dias` dias: lista de
+    fatores (nome, valor, origem) + texto com os números + avisos. Os
+    fatores mostrados são as MÉDIAS no período (o produto das médias pode
+    diferir levemente da previsão, que é a soma exata dia a dia).
+    `d`: registro do SKU em `r.detalhes`; `D`: dias do período limitados ao
+    horizonte calculado; `meses`: meses (0-11) do período, em ordem."""
+    c = r.componentes
+    fatores: list[dict] = []
+    partes: list[str] = []
+    avisos = list(d["motivos_confianca"]) if d["confianca"] != "alta" else []
+
+    if d["metodo"] == "sem_historico":
+        texto = "sem histórico de venda utilizável: previsão 0/dia"
+        return [], texto, avisos
+
+    if d["metodo"] == "croston_sba":
+        descricao_base = "Croston/SBA (demanda intermitente)"
+    else:
+        descricao_base = f"média robusta de {int(d['janela_base_dias'])} dias"
+    extras = []
+    rupturas = int(d["dias_ruptura_informados"] + d["dias_ruptura_inferidos"])
+    if rupturas:
+        extras.append(f"{rupturas} dia(s) de ruptura excluído(s)")
+    if int(d["outliers_removidos"]):
+        extras.append(f"{int(d['outliers_removidos'])} pico(s) removido(s)")
+    base_txt = f"demanda base {_formatar_numero(d['demanda_base'])}/dia ({descricao_base}"
+    base_txt += (", " + ", ".join(extras) if extras else "") + ")"
+    partes.append(base_txt)
+    fatores.append({"fator": "demanda_base", "valor": float(d["demanda_base"]), "origem": descricao_base})
+
+    if bool(d["tendencia_aplicada"]):
+        f = float(c["tendencia"][k, :D].mean())
+        partes.append(f"tendência {_pct(f)} (fator médio {_formatar_numero(f, 2)}; últimas 4 semanas ÷ 4 anteriores = {_formatar_numero(d['tendencia_razao_28d'], 2)})")
+        fatores.append({"fator": "tendencia", "valor": f, "origem": "últimas 4 semanas ÷ 4 anteriores, amortecida e limitada"})
+
+    origem_herdada = d["sazonal_nivel_herdado"]
+    p_sem = float(d["sazonal_semanal_peso_sku"])
+    origem_sem = f"SKU {_formatar_numero(100 * p_sem, 0)}% + {origem_herdada} {_formatar_numero(100 * (1 - p_sem), 0)}%"
+    semanal = r.fatores_semanais[k]
+    if np.abs(semanal - 1).max() >= 0.05:
+        maior, menor = int(np.argmax(semanal)), int(np.argmin(semanal))
+        partes.append(
+            f"dia da semana de {_formatar_numero(semanal[menor], 2)} ({DIAS_DA_SEMANA_PT[menor]}) a "
+            f"{_formatar_numero(semanal[maior], 2)} ({DIAS_DA_SEMANA_PT[maior]}) ({origem_sem})"
+        )
+        fatores.append({"fator": "dia_da_semana", "valor": [float(x) for x in semanal], "origem": origem_sem})
+
+    if bool(d["sazonal_anual_calculada"]):
+        p_an = float(d["sazonal_anual_peso_sku"])
+        origem_an = f"SKU {_formatar_numero(100 * p_an, 0)}% + {origem_herdada} {_formatar_numero(100 * (1 - p_an), 0)}%"
+        meses_txt = [f"{MESES_PT[m]} {_formatar_numero(r.fatores_anuais[k, m], 2)}" for m in meses]
+        partes.append("fator sazonal de " + " e ".join(meses_txt) + f" ({origem_an})")
+        fatores.append(
+            {"fator": "sazonal_mes", "valor": {MESES_PT[m]: float(r.fatores_anuais[k, m]) for m in meses}, "origem": origem_an}
+        )
+    else:
+        avisos.append("sem 12 meses de histórico: sazonalidade anual (mês) não aplicada")
+
+    for ev in d["datas_comerciais"]:
+        partes.append(f"{ev['nome']} ×{_formatar_numero(ev['fator'], 2)} em {ev['dias_no_horizonte']} dia(s) ({ev['origem']})")
+        fatores.append({"fator": "data_comercial", "nome": ev["nome"], "valor": ev["fator"], "origem": ev["origem"], "dias": ev["dias_no_horizonte"]})
+
+    for promo in d["promocoes_planejadas"]:
+        nome = f"'{promo['descricao']}'" if promo.get("descricao") else f"de {promo['inicio']} a {promo['fim']}"
+        if promo["lift_aplicado"] is None:
+            avisos.append(f"promoção planejada {nome} sem histórico de promoção para medir o efeito — não aplicada")
+        else:
+            partes.append(f"promoção planejada {nome} {_pct(promo['lift_aplicado'])} em {promo['dias_no_horizonte']} dia(s) (lift: {d['lift_promocao_origem']})")
+            fatores.append({"fator": "promocao_planejada", "valor": promo["lift_aplicado"], "origem": d["lift_promocao_origem"], "dias": promo["dias_no_horizonte"]})
+    if d["promocao_fonte_historico"] == "inferida pelo preço" and d["promocoes_planejadas"]:
+        avisos.append("promoções do histórico inferidas pela queda de preço (sem coluna em_promocao)")
+
+    partes.append(
+        f"previsão {_formatar_numero(central / dias if dias else 0.0)}/dia em {_formatar_numero(dias, 0)} dias "
+        f"(total {_formatar_numero(central, 0)}; pessimista {_formatar_numero(pess, 0)}, otimista {_formatar_numero(otim, 0)})"
+    )
+    return fatores, ", ".join(partes), avisos
+
+
 def _formatar_numero(valor: float, casas: int = 1) -> str:
     """Número no formato brasileiro (vírgula decimal), para a justificativa."""
     return f"{valor:.{casas}f}".replace(".", ",")
@@ -843,7 +1141,7 @@ def prever_demanda(
 
     ruptura_inferida = _inferir_ruptura_final(hist.Y, hist.existe & ~hist.ruptura_informada, estoque_arr)
     censurado = hist.ruptura_informada | ruptura_inferida
-    validos = hist.existe & ~censurado
+    validos = hist.existe & ~censurado & ~hist.dia_lancamento
 
     if calendario is None:
         calendario = carregar_calendario()
@@ -879,9 +1177,31 @@ def prever_demanda(
 
     base, janela, dias_usados, outliers = _media_robusta(Z, validos_nivel)
     sem_historico = np.isnan(base)
+
+    # Intermitente (muitos dias sem venda) ou histórico curto -> Croston/SBA.
+    colunas = np.arange(T)
+    recente = validos_nivel & (colunas >= T - JANELA_CLASSIFICACAO_INTERMITENTE_DIAS)[None, :]
+    dias_recentes = recente.sum(axis=1)
+    fracao_zero = np.divide(
+        (recente & (hist.Y <= 0)).sum(axis=1), dias_recentes, out=np.zeros(n), where=dias_recentes > 0
+    )
+    intermitente = ~sem_historico & (fracao_zero > LIMIAR_FRACAO_DIAS_ZERO_INTERMITENTE)
+    historico_curto = ~sem_historico & ~intermitente & (validos_nivel.sum(axis=1) < MINIMO_DIAS_VALIDOS_HISTORICO)
     nivel = np.where(sem_historico, 0.0, base)
+    if intermitente.any():
+        # Croston na série original (não dessazonalizada): com poucas vendas, o
+        # fator de dia da semana é quase todo herdado e dividir cada venda
+        # isolada por ele só adiciona ruído ao tamanho médio.
+        nivel = np.where(intermitente, _croston_sba(hist.Y, validos_nivel), nivel)
+    metodo = np.select(
+        [sem_historico, intermitente, historico_curto],
+        ["sem_historico", "croston_sba", "historico_curto"],
+        default="media_robusta",
+    )
 
     razao_tendencia, tendencia_aplicada = _razao_tendencia(Z, validos_nivel)
+    tendencia_aplicada &= ~intermitente
+    razao_tendencia = np.where(tendencia_aplicada, razao_tendencia, 1.0)
     fator_tendencia = _fator_tendencia(razao_tendencia, janela, horizonte_dias)
     fator_sazonal_fut = saz.semanal[:, datas_fut.dayofweek] * saz.anual[:, datas_fut.month - 1]
 
@@ -899,10 +1219,23 @@ def prever_demanda(
 
     diaria = nivel[:, None] * fator_tendencia * fator_sazonal_fut * fator_evento_fut * fator_promocao_fut
 
+    sigma, wape, vies, avaliados = _erro_interno(hist.Y, Z, validos_nivel, fator_hist)
+    # Sem erro medido, o σ cai para a variação de uma Poisson com a média
+    # prevista (o mínimo de incerteza de uma contagem) — e a confiança é baixa.
+    sigma = np.where(avaliados >= MINIMO_DIAS_AVALIADOS_ERRO, sigma, np.sqrt(np.clip(nivel, 0, None)))
+    confianca, motivos_confianca = _confianca(metodo, wape, avaliados)
+
     detalhes = pd.DataFrame(
         {
             "sku": skus_idx,
-            "metodo": np.where(sem_historico, "sem_historico", "media_robusta"),
+            "metodo": metodo,
+            "confianca": confianca,
+            "motivos_confianca": motivos_confianca,
+            "sigma_erro_diario": sigma,
+            "wape_interno": wape,
+            "vies_interno": vies,
+            "dias_avaliados_erro": avaliados,
+            "fracao_dias_zero": fracao_zero,
             "demanda_base": nivel,
             "janela_base_dias": janela,
             "dias_usados_base": dias_usados,
@@ -950,6 +1283,11 @@ def prever_demanda(
         "existe) com a média dos dias sem promoção nas 2 semanas antes e depois; e só é aplicado "
         "nos dias de promoção PLANEJADA informados pelo comprador. Sem histórico de promoção, "
         "nenhum efeito é aplicado.",
+        "SKUs com mais da metade dos dias sem venda usam Croston/SBA; SKUs com menos de 28 "
+        "dias de histórico usam a média robusta; os dois casos saem com confiança baixa.",
+        "O intervalo pessimista/otimista (P10/P90) vem do erro medido em 8 origens semanais "
+        "do próprio histórico (σ do erro diário × √dias); sem erro medido, usa a variação de "
+        "uma Poisson com a média prevista.",
     ]
     return ResultadoPrevisao(
         skus=skus_idx,
@@ -959,6 +1297,12 @@ def prever_demanda(
         premissas=premissas,
         fatores_semanais=saz.semanal,
         fatores_anuais=saz.anual,
+        componentes={
+            "tendencia": fator_tendencia,
+            "sazonal": fator_sazonal_fut,
+            "data_comercial": fator_evento_fut,
+            "promocao": fator_promocao_fut,
+        },
     )
 
 
