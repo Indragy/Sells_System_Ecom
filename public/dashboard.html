@@ -402,6 +402,97 @@ function renderChat(chat){
   content.append(secao);
 }
 
+
+// Aprendizado com as decisões do comprador (Fase 2): onde o comprador mais
+// corrige o Alfred, erro de previsão nesses casos e sugestões de melhoria —
+// todos os números vêm prontos de /api/decisoes/painel (src/decisoes.py).
+// Textos vindos dos dados (categoria, motivo) entram por textContent.
+const txt=(tag,cls,texto)=>{const n=document.createElement(tag);if(cls)n.className=cls;n.textContent=texto??'—';return n};
+const taxa=v=>v==null?'—':pct(v*100);
+const ROTULO_RESULTADO={vendeu:'Vendeu',rompeu:'Rompeu',sobrou:'Sobrou',sem_dado:'Sem dado'};
+function tabela(cabecalho,linhas){
+  const table=el('table'),thead=el('thead'),head=el('tr');
+  cabecalho.forEach(x=>head.append(txt('th','',x)));thead.append(head);table.append(thead);
+  const tbody=el('tbody');
+  linhas.forEach(cols=>{const tr=el('tr');cols.forEach(c=>tr.append(txt('td','',c)));tbody.append(tr)});
+  table.append(tbody);return table;
+}
+async function baixarExportacao(formato){
+  const r=await fetch('/api/decisoes/exportar?formato='+formato,{headers:headers()});
+  if(!r.ok){alert('Não foi possível exportar agora.');return}
+  const url=URL.createObjectURL(await r.blob());
+  const a=document.createElement('a');a.href=url;a.download='decisoes_alfred.'+formato;a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+async function renderAprendizado(){
+  const secao=el('section');
+  secao.append(el('div','section-title','<h2>Aprendizado com as decisões do comprador</h2>'));
+  content.append(secao);
+  let p;
+  try{
+    const r=await fetch('/api/decisoes/painel',{headers:headers()});
+    const corpo=await r.json().catch(()=>({}));
+    if(!r.ok){
+      const painel=el('div','panel');
+      painel.append(txt('div','state',r.status===503?('Painel indisponível: '+(corpo.erro||'banco fora do ar')+' As decisões continuam sendo guardadas no navegador e enviadas quando o banco voltar.'):'Não foi possível carregar o painel de aprendizado.'));
+      secao.append(painel);return;
+    }
+    p=corpo;
+  }catch{secao.append(txt('div','state','Não foi possível carregar o painel de aprendizado.'));return}
+  if(!p.total_decisoes){
+    const painel=el('div','panel');
+    painel.append(txt('div','state','Ainda não há decisões registradas. Marque Aceitar/Ajustar/Recusar/Adiar nas sugestões do chat para começar.'));
+    secao.append(painel);return;
+  }
+  const topo=el('div','panel');
+  topo.append(kpiRow([
+    ['Decisões registradas',number(p.total_decisoes)],
+    ['Aceitas sem mudança',taxa(p.taxa_aceitacao)],
+    ['Corrigidas (ajuste/recusa)',taxa(p.taxa_correcao),(p.taxa_correcao||0)>=0.4],
+  ]));
+  const acoes=el('div','foot-note');
+  const jsonl=txt('button','btn','Exportar JSONL');jsonl.type='button';jsonl.onclick=()=>baixarExportacao('jsonl');
+  const csv=txt('button','btn','Exportar CSV');csv.type='button';csv.onclick=()=>baixarExportacao('csv');
+  acoes.append(txt('span','','Dataset para avaliação e RAG (nada é usado para treinar modelo): '),jsonl,document.createTextNode(' '),csv);
+  topo.append(acoes);
+  secao.append(topo);
+
+  const sug=el('div','panel');
+  sug.append(el('div','section-title','<h2 style="font-size:13px">Onde melhorar o modelo</h2>'));
+  if(p.sugestoes&&p.sugestoes.length){
+    const ul=el('ul','periodos-lista');p.sugestoes.forEach(t=>ul.append(txt('li','',t)));sug.append(ul);
+  } else sug.append(txt('p','muted','Nenhum padrão forte de correção ainda (precisa de pelo menos 5 decisões por categoria).'));
+  secao.append(sug);
+
+  const cats=el('div','panel');
+  cats.append(el('div','section-title','<h2 style="font-size:13px">Por categoria (onde mais corrige primeiro)</h2>'));
+  cats.append(tabela(
+    ['Categoria','Decisões','Aceitação','Correção','Motivo mais comum','Compra final ÷ sugerida','WAPE quando corrigiu','Viés quando corrigiu'],
+    p.por_categoria.map(c=>[c.categoria,number(c.decisoes),taxa(c.taxa_aceitacao),taxa(c.taxa_correcao),
+      (p.por_motivo.find(m=>m.motivo===c.motivo_mais_comum)||{}).rotulo||c.motivo_mais_comum||'—',
+      taxa(c.quantidade_final_sobre_sugerida_media),taxa(c.wape_previsao_quando_corrigiu),taxa(c.vies_previsao_quando_corrigiu)])
+  ));
+  secao.append(cats);
+
+  const grid=el('div','grid-2');
+  const mot=el('div','panel');
+  mot.append(el('div','section-title','<h2 style="font-size:13px">Motivos</h2>'));
+  mot.append(p.por_motivo.length?tabela(['Motivo','Vezes','% das correções','Categoria mais citada'],
+    p.por_motivo.map(m=>[m.rotulo,number(m.vezes),taxa(m.participacao_nas_correcoes),m.categoria_mais_citada])):txt('p','muted','Nenhum motivo informado ainda.'));
+  grid.append(mot);
+  const res=el('div','panel');
+  res.append(el('div','section-title','<h2 style="font-size:13px">Resultado real (ciclos fechados)</h2>'));
+  const r=p.resultados||{};
+  if(Object.keys(r).length){
+    res.append(tabela(['Decisão','Vendeu','Rompeu','Sobrou'],
+      Object.entries(r.por_decisao||{}).map(([d,v])=>[d,number(v.vendeu),number(v.rompeu),number(v.sobrou)])));
+  } else res.append(txt('p','muted','Nenhum ciclo fechado ainda — envie as planilhas do período seguinte em /api/decisoes/fechar-ciclo.'));
+  res.append(tabela(['Confiança da previsão','Decisões','Correção'],
+    (p.por_confianca||[]).map(c=>[c.confianca,number(c.decisoes),taxa(c.taxa_correcao)])));
+  grid.append(res);
+  secao.append(grid);
+}
+
 const filtroDesde=$('#filtroDesde'), filtroAte=$('#filtroAte'), filtroAtivoLabel=$('#filtroAtivoLabel');
 let filtroAtual={desde:null,ate:null};
 let limitesAplicados=false; // só usa intervalo_disponivel pra sugerir os limites dos seletores uma vez
@@ -472,6 +563,10 @@ async function render(){
     renderChat(data.chat);
   }catch(e){
     content.replaceChildren(el('div','state','Não foi possível carregar o dashboard agora. Tente novamente em instantes.'));
+  }finally{
+    // Independente do histórico de pedidos: o painel de aprendizado tem
+    // fonte própria (decisões do comprador) e seu próprio aviso de erro.
+    await renderAprendizado();
   }
 }
 render();

@@ -73,10 +73,24 @@ from ingest import (  # noqa: E402
     carregar_dados,
     extrair_arquivos_zip,
     identificar_planilha_por_conteudo,
+    ler_estoque,
+    ler_vendas,
     ler_vendas_completa,
 )
 from backtest import comparar_metodos, executar_backtest  # noqa: E402
-from decisoes import DecisaoInvalida, montar_registros, validar_registros_pendentes  # noqa: E402
+from decisoes import (  # noqa: E402
+    DecisaoInvalida,
+    DecisoesIndisponivel,
+    buscar_decisoes_e_resultados,
+    calcular_resultados,
+    exportar_csv,
+    exportar_jsonl,
+    gravar_resultados,
+    montar_dataset,
+    montar_registros,
+    painel_aprendizado,
+    validar_registros_pendentes,
+)
 from decisoes import registrar as registrar_decisoes  # noqa: E402
 from relatorio_backtest import gerar_csv as gerar_csv_backtest  # noqa: E402
 from relatorio_backtest import gerar_html as gerar_html_backtest  # noqa: E402
@@ -674,6 +688,93 @@ def decisoes_reenviar(
     except (DecisaoInvalida, TypeError, ValueError) as exc:
         return JSONResponse({"erro": f"Registro pendente inválido: {exc}"}, status_code=400)
     return _resposta_registro(registrar_decisoes(validos))
+
+
+def _banco_indisponivel(exc: Exception) -> JSONResponse:
+    return JSONResponse({"erro": str(exc), "banco_indisponivel": True}, status_code=503)
+
+
+@app.post("/api/decisoes/fechar-ciclo")
+async def decisoes_fechar_ciclo(
+    files: list[UploadFile] = File(default=[]),
+    x_access_code: Optional[str] = Header(default=None, alias="X-Access-Code"),
+) -> JSONResponse:
+    """Fechamento do ciclo: com as planilhas NOVAS de vendas e estoque (do
+    período depois das decisões), registra o resultado real de cada decisão
+    ainda sem resultado — vendeu, rompeu ou sobrou — para comparar sugestão
+    × decisão × realidade. O fim do período é o dia seguinte à última venda
+    da planilha. Banco fora: 503 e nada alterado (pode refazer depois)."""
+    _checar_acesso(x_access_code)
+    arquivos_validos = [f for f in files if f is not None and f.filename]
+    if not arquivos_validos:
+        raise HTTPException(status_code=400, detail="Envie a planilha de vendas e a de estoque do período.")
+    _validar_uploads(arquivos_validos)
+    conteudos = {f.filename.lower(): await f.read() for f in arquivos_validos}
+    mapeado = _classificar_arquivos(conteudos)
+    if not {"vendas", "estoque"} <= mapeado.keys():
+        return JSONResponse({"erro": "Preciso da planilha de vendas e da de estoque do período."}, status_code=400)
+    try:
+        vendas = ler_vendas(_buffer_com_nome(mapeado["vendas"]))
+        estoque = ler_estoque(_buffer_com_nome(mapeado["estoque"]))
+    except SchemaError as exc:
+        return JSONResponse({"erro": f"As planilhas enviadas têm um problema de formato: {exc}"}, status_code=400)
+    if vendas.empty:
+        return JSONResponse({"erro": "A planilha de vendas está vazia."}, status_code=400)
+    periodo_fim = vendas["data"].max().normalize() + pd.Timedelta(days=1)
+
+    try:
+        decisoes_df, resultados_df = buscar_decisoes_e_resultados()
+        abertas = decisoes_df
+        if not decisoes_df.empty and not resultados_df.empty:
+            abertas = decisoes_df[~decisoes_df["id"].isin(resultados_df["decisao_id"])]
+        resultados = calcular_resultados(abertas, vendas, estoque, periodo_fim) if not abertas.empty else []
+        gravados = gravar_resultados(resultados)
+    except DecisoesIndisponivel as exc:
+        return _banco_indisponivel(exc)
+
+    contagem: dict[str, int] = {}
+    for r in resultados:
+        contagem[r["resultado"]] = contagem.get(r["resultado"], 0) + 1
+    return JSONResponse(
+        {"periodo_fim": periodo_fim.date().isoformat(), "resultados_registrados": gravados, "por_resultado": contagem}
+    )
+
+
+@app.get("/api/decisoes/painel")
+def decisoes_painel(x_access_code: Optional[str] = Header(default=None, alias="X-Access-Code")) -> JSONResponse:
+    """Painel de aprendizado: taxa de aceitação por motivo e categoria, onde
+    o comprador mais corrige o Alfred, o erro de previsão nesses casos e
+    sugestões de onde melhorar o modelo (regras fixas, src/decisoes.py)."""
+    _checar_acesso(x_access_code)
+    try:
+        decisoes_df, resultados_df = buscar_decisoes_e_resultados()
+    except DecisoesIndisponivel as exc:
+        return _banco_indisponivel(exc)
+    return JSONResponse(_serializar(painel_aprendizado(decisoes_df, resultados_df)))
+
+
+@app.get("/api/decisoes/exportar")
+def decisoes_exportar(
+    formato: str = "jsonl",
+    x_access_code: Optional[str] = Header(default=None, alias="X-Access-Code"),
+) -> Response:
+    """Dataset de decisões (contexto, sugestão, decisão, resultado e texto
+    para RAG) em JSONL ou CSV — preparação para avaliação e RAG; nada é
+    treinado com isso nesta fase."""
+    _checar_acesso(x_access_code)
+    if formato not in ("jsonl", "csv"):
+        raise HTTPException(status_code=400, detail="formato deve ser jsonl ou csv.")
+    try:
+        decisoes_df, resultados_df = buscar_decisoes_e_resultados()
+    except DecisoesIndisponivel as exc:
+        return _banco_indisponivel(exc)
+    dataset = montar_dataset(decisoes_df, resultados_df)
+    conteudo = exportar_jsonl(dataset) if formato == "jsonl" else exportar_csv(dataset)
+    return Response(
+        content=conteudo,
+        media_type="application/x-ndjson" if formato == "jsonl" else "text/csv",
+        headers={"Content-Disposition": f'attachment; filename="decisoes_alfred.{formato}"'},
+    )
 
 
 _MEDIA_TYPE_POR_FORMATO = {
