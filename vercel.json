@@ -3,7 +3,7 @@
     {
       "src": "api/index.py",
       "use": "@vercel/python",
-      "config": { "includeFiles": ["data/**", "src/**", "public/**"] }
+      "config": { "includeFiles": ["data/**", "src/**", "public/**", "config/**"] }
     }
   ],
   "routes": [

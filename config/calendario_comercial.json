@@ -1,0 +1,25 @@
+{
+  "_instrucoes": [
+    "Calendário de datas comerciais usado pela previsão de demanda (src/forecast.py).",
+    "Edite à vontade: adicione, remova ou desative (\"ativo\": false) datas.",
+    "Tipos de regra:",
+    "  fixa: {\"tipo\": \"fixa\", \"mes\": 12, \"dia\": 25} — mesma data todo ano.",
+    "  dia_da_semana_do_mes: {\"tipo\": \"dia_da_semana_do_mes\", \"mes\": 5, \"dia_semana\": \"domingo\", \"ordem\": 2} — 2º domingo de maio; ordem -1 = último. Opcional \"deslocamento_dias\" (ex.: 1 = dia seguinte).",
+    "  datas: {\"tipo\": \"datas\", \"datas\": [\"2027-02-08\"]} — datas avulsas (ex.: Carnaval, campanhas próprias).",
+    "dias_antes / dias_depois: quantos dias ao redor da data o efeito vale (a janela inteira recebe o mesmo fator).",
+    "fator_manual: opcional. Só é usado quando o histórico não tem nenhuma ocorrência dessa data para medir o efeito — aparece na justificativa como 'informado pelo cliente'. Deixe null para o Alfred não aplicar efeito nenhum sem histórico."
+  ],
+  "datas": [
+    {"nome": "Dia do Consumidor", "regra": {"tipo": "fixa", "mes": 3, "dia": 15}, "dias_antes": 2, "dias_depois": 1, "fator_manual": null},
+    {"nome": "Dia das Mães", "regra": {"tipo": "dia_da_semana_do_mes", "mes": 5, "dia_semana": "domingo", "ordem": 2}, "dias_antes": 10, "dias_depois": 0, "fator_manual": null},
+    {"nome": "Dia dos Namorados", "regra": {"tipo": "fixa", "mes": 6, "dia": 12}, "dias_antes": 7, "dias_depois": 0, "fator_manual": null},
+    {"nome": "Dia dos Pais", "regra": {"tipo": "dia_da_semana_do_mes", "mes": 8, "dia_semana": "domingo", "ordem": 2}, "dias_antes": 10, "dias_depois": 0, "fator_manual": null},
+    {"nome": "9.9", "regra": {"tipo": "fixa", "mes": 9, "dia": 9}, "dias_antes": 0, "dias_depois": 0, "fator_manual": null},
+    {"nome": "10.10", "regra": {"tipo": "fixa", "mes": 10, "dia": 10}, "dias_antes": 0, "dias_depois": 0, "fator_manual": null},
+    {"nome": "Dia das Crianças", "regra": {"tipo": "fixa", "mes": 10, "dia": 12}, "dias_antes": 10, "dias_depois": 0, "fator_manual": null},
+    {"nome": "11.11", "regra": {"tipo": "fixa", "mes": 11, "dia": 11}, "dias_antes": 0, "dias_depois": 0, "fator_manual": null},
+    {"nome": "Black Friday", "regra": {"tipo": "dia_da_semana_do_mes", "mes": 11, "dia_semana": "quinta", "ordem": 4, "deslocamento_dias": 1}, "dias_antes": 3, "dias_depois": 3, "fator_manual": null},
+    {"nome": "12.12", "regra": {"tipo": "fixa", "mes": 12, "dia": 12}, "dias_antes": 0, "dias_depois": 0, "fator_manual": null},
+    {"nome": "Natal", "regra": {"tipo": "fixa", "mes": 12, "dia": 25}, "dias_antes": 12, "dias_depois": 0, "fator_manual": null}
+  ]
+}

@@ -21,6 +21,16 @@ from forecast import prever_demanda  # noqa: E402
 HOJE = pd.Timestamp("2026-10-01")
 
 
+@pytest.fixture(autouse=True)
+def _sem_calendario_comercial(tmp_path, monkeypatch):
+    """Os testes de cada componente rodam SEM datas comerciais (senão o 9.9
+    e o Dia das Crianças, que caem nos históricos de teste, entram na
+    conta). O calendário é testado à parte, passando `calendario=` explícito."""
+    vazio = tmp_path / "calendario_vazio.json"
+    vazio.write_text('{"datas": []}', encoding="utf-8")
+    monkeypatch.setenv("ALFRED_CALENDARIO_COMERCIAL", str(vazio))
+
+
 def _vendas(sku: str, quantidades: list[float], fim: pd.Timestamp = HOJE, **colunas) -> pd.DataFrame:
     """Uma linha por dia, terminando no dia anterior a `fim`."""
     datas = pd.date_range(end=fim - pd.Timedelta(days=1), periods=len(quantidades), freq="D")
@@ -192,9 +202,10 @@ def test_tendencia_de_queda():
 def test_tendencia_explosiva_fica_limitada_ao_teto():
     qtd = [1.0] * 28 + [20.0] * 28  # razão 20×
     r = prever_demanda(_vendas("A", qtd), HOJE, horizonte_dias=120)
-    base = r.detalhes.loc[0, "demanda_base"]
-    assert r.diaria.max() <= base * 1.30 + 1e-9
-    assert r.diaria.min() >= base * 0.70 - 1e-9
+    d = r.detalhes.loc[0]
+    assert d["tendencia_razao_28d"] == pytest.approx(20.0, rel=0.01)
+    assert d["fator_tendencia_inicio"] <= 1.30 + 1e-9
+    assert d["fator_tendencia_fim"] == pytest.approx(1.30)
 
 
 def test_tendencia_amortecida_nao_cresce_para_sempre():
