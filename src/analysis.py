@@ -526,6 +526,7 @@ class ResultadoAnalise:
 COLUNAS_RESUMO_SKU = [
     "sku",
     "produto",
+    "categoria",
     "estoque_atual",
     "estoque_minimo",
     "estoque_minimo_origem",
@@ -541,6 +542,8 @@ COLUNAS_RESUMO_SKU = [
     "metodo_previsao",
     "fatores_previsao",
     "avisos_previsao",
+    "lift_promocao_disponivel",
+    "promocao_planejada_ativa",
     "cobertura_dias",
     "data_estimada_ruptura",
     "fornecedor_recomendado",
@@ -645,6 +648,15 @@ def analisar_skus(
 
         vendas_sku = vendas_por_sku.get(sku, vendas_vazio)
         categoria_sku = categoria_por_sku.get(sku)
+
+        # Efeito de promoção (1.6): estimado sempre que a coluna opcional
+        # 'em_promocao' existir (ver `forecast.estimar_lift_promocao` —
+        # None instantaneamente quando a coluna não existe), mas NUNCA
+        # aplicado aqui — só quando o comprador informa explicitamente uma
+        # promoção planejada, pelo chat (`ai_report.aplicar_promocao_planejada`,
+        # tool-use `informar_promocao_planejada`), que ajusta o payload já
+        # calculado em vez de reprocessar esta análise.
+        lift_promocao_disponivel = forecast.estimar_lift_promocao(vendas_sku)
 
         # Previsão de demanda (Fase 2) passa a ser a taxa diária usada em
         # todas as contas de reposição abaixo (cobertura, ponto de pedido,
@@ -757,6 +769,7 @@ def analisar_skus(
             {
                 "sku": sku,
                 "produto": item_estoque.produto,
+                "categoria": categoria_sku,
                 "estoque_atual": estoque_atual,
                 "estoque_minimo": estoque_minimo,
                 "estoque_minimo_origem": estoque_minimo_origem,
@@ -772,6 +785,8 @@ def analisar_skus(
                 "metodo_previsao": previsao.metodo,
                 "fatores_previsao": previsao.fatores,
                 "avisos_previsao": previsao.avisos,
+                "lift_promocao_disponivel": lift_promocao_disponivel,
+                "promocao_planejada_ativa": False,
                 "cobertura_dias": cobertura_dias,
                 "data_estimada_ruptura": data_ruptura,
                 "fornecedor_recomendado": fornecedor_recomendado["fornecedor"],

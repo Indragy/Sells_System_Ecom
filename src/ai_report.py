@@ -24,7 +24,18 @@ from typing import Any
 
 import pandas as pd
 
-from analysis import ErroPrecificacao, ResultadoAnalise, calcular_preco_venda, classificar_saude_compra
+from analysis import (
+    ErroPrecificacao,
+    ResultadoAnalise,
+    calcular_cobertura,
+    calcular_data_ruptura,
+    calcular_mensalizacao_compra,
+    calcular_ponto_pedido,
+    calcular_preco_venda,
+    calcular_quantidade_sugerida,
+    classificar_saude_compra,
+    classificar_urgencia,
+)
 from historico import PERIODOS_NOMEADOS
 
 MODELO_PADRAO = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5")
@@ -157,6 +168,23 @@ Conhecimento de domínio que você deve aplicar:
   chamar, explique o preço de venda, o preço mínimo (sem lucro) e o
   lucro por unidade que vieram da ferramenta — nunca escreva você mesmo
   uma conta diferente da que ela devolveu.
+- PREVISÃO DE DEMANDA: a velocidade de venda usada em cobertura, ponto de
+  pedido e quantidade sugerida agora é uma previsão (não só a média móvel)
+  que já considera tendência, sazonalidade semanal/anual e calendário
+  comercial (Black Friday, Natal etc.), calculados do histórico de cada
+  SKU — nunca por você. Cada SKU traz `previsao_demanda_diaria`,
+  `confianca_previsao` (alta/média/baixa) e `fatores_previsao` no
+  contexto; ao justificar uma sugestão de compra, cite os fatores
+  relevantes com os números exatos de `fatores_previsao` (ex.: "demanda
+  base 12/dia, fator sazonal de novembro 1,35, previsão 16,2/dia"), e
+  avise com destaque quando `confianca_previsao` for "baixa". PROMOÇÃO
+  PLANEJADA: se o usuário mencionar que vai colocar (ou cancelar) um
+  SKU/categoria em promoção, chame a ferramenta
+  `informar_promocao_planejada` com o SKU/categoria e `ativar`
+  true/false — você só sinaliza a intenção, nunca estima o efeito (lift)
+  sozinho; esse número já foi calculado em Python a partir do histórico
+  de vendas em dias com/sem promoção. Se a ferramenta avisar que não há
+  dado suficiente, diga isso ao usuário em vez de inventar um percentual.
 
 Regras inegociáveis:
 1. TODOS os números (velocidade de venda, cobertura, ponto de pedido,
@@ -348,6 +376,35 @@ FERRAMENTAS_CHAT = [
                 },
             },
             "required": ["custo_produto", "margem_desejada_percentual"],
+        },
+    },
+    {
+        "name": "informar_promocao_planejada",
+        "description": (
+            "Sinaliza que o comprador tem (ou não tem mais) uma promoção planejada para um SKU "
+            "ou categoria, para o período de cobertura da previsão de demanda. Você só INFORMA a "
+            "intenção — o efeito (lift) já foi estimado em Python a partir do histórico de vendas "
+            "em dias com/sem promoção; você NUNCA estima esse efeito sozinho, nem chuta um "
+            "percentual. Chame esta ferramenta sempre que o usuário mencionar uma promoção futura, "
+            "planejada ou cancelada para um SKU/categoria (ex.: \"vou colocar o SKU123 em promoção "
+            "semana que vem\", \"cancela a promoção da categoria Eletrônicos\"). Se não houver dado "
+            "histórico suficiente para estimar o efeito, a ferramenta avisa isso — nesse caso, "
+            "explique ao usuário que a previsão não foi ajustada por falta de dado, sem inventar "
+            "um número."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "sku_ou_categoria": {
+                    "type": "string",
+                    "description": "O SKU exato ou o nome da categoria afetada pela promoção.",
+                },
+                "ativar": {
+                    "type": "boolean",
+                    "description": "true para marcar a promoção como planejada (aplica o lift à previsão); false para cancelar/desativar.",
+                },
+            },
+            "required": ["sku_ou_categoria", "ativar"],
         },
     },
 ]
@@ -622,6 +679,162 @@ def aplicar_teto_orcamento(payload: dict, teto_percentual: float) -> dict:
     return payload
 
 
+def _recalcular_campos_dependentes_de_velocidade(sku: dict, hoje: pd.Timestamp) -> None:
+    """Após mudar `velocidade_referencia`/`previsao_demanda_diaria` de um SKU
+    (ver `aplicar_promocao_planejada`), recalcula em cascata tudo que
+    depende dela — mesmas fórmulas de `analysis.py` (nunca duplicadas aqui
+    como conta nova), só que operando direto no dict já serializado em vez
+    de reprocessar vendas/estoque/fornecedores do zero. Muta `sku` no lugar."""
+    velocidade = sku["velocidade_referencia"]
+    estoque_atual = sku["estoque_atual"]
+    lead_time_dias = sku["lead_time_dias"]
+    estoque_minimo = sku["estoque_minimo"]
+    custo_unitario = sku["custo_unitario"]
+
+    cobertura_dias = calcular_cobertura(estoque_atual, velocidade)
+    ponto_pedido = calcular_ponto_pedido(velocidade, lead_time_dias, estoque_minimo)
+    quantidade_sugerida = calcular_quantidade_sugerida(
+        estoque_atual=estoque_atual,
+        velocidade_referencia=velocidade,
+        ponto_pedido=ponto_pedido,
+        estoque_seguranca=estoque_minimo,
+        quantidade_minima_pedido=sku["quantidade_minima_pedido"],
+        lead_time_dias=lead_time_dias,
+    )
+    urgencia = classificar_urgencia(
+        estoque_atual=estoque_atual,
+        velocidade_referencia=velocidade,
+        cobertura_dias=cobertura_dias,
+        lead_time_dias=lead_time_dias,
+        ponto_pedido=ponto_pedido,
+    )
+    custo_estimado_compra = quantidade_sugerida * custo_unitario
+    dias_cobertura_compra, custo_mensalizado_compra = calcular_mensalizacao_compra(
+        quantidade_sugerida=quantidade_sugerida,
+        velocidade_referencia=velocidade,
+        custo_estimado_compra=custo_estimado_compra,
+    )
+
+    sku["cobertura_dias"] = cobertura_dias
+    sku["data_estimada_ruptura"] = _serializar(calcular_data_ruptura(hoje, cobertura_dias))
+    sku["ponto_pedido"] = ponto_pedido
+    sku["quantidade_sugerida"] = quantidade_sugerida
+    sku["urgencia"] = urgencia
+    sku["custo_estimado_compra"] = custo_estimado_compra
+    sku["dias_cobertura_compra_sugerida"] = dias_cobertura_compra
+    sku["custo_mensalizado_compra"] = custo_mensalizado_compra
+    sku["valor_em_excesso_reais"] = sku.get("valor_em_estoque_reais", 0.0) if urgencia == "Excesso" else 0.0
+
+
+def _recalcular_totais_financeiros_apos_ajuste(payload: dict) -> None:
+    """Depois de `aplicar_promocao_planejada` mudar a quantidade sugerida de
+    algum SKU, os totais em `financeiro` (que já vieram prontos de
+    `analysis.calcular_indicadores_financeiros`) ficam desatualizados —
+    recalcula só os campos que dependem de `quantidade_sugerida`/
+    `custo_estimado_compra` (faturamento e capital imobilizado não mudam,
+    ficam como estavam)."""
+    skus = payload.get("skus") or []
+    financeiro = dict(payload.get("financeiro") or {})
+    faturamento_projetado = financeiro.get("faturamento_projetado_horizonte") or 0.0
+
+    custo_total = 0.0
+    custo_mensalizado = 0.0
+    capital_em_excesso = 0.0
+    for sku in skus:
+        if (sku.get("quantidade_sugerida") or 0) > 0:
+            custo_total += sku.get("custo_estimado_compra") or 0.0
+            custo_mensalizado += sku.get("custo_mensalizado_compra") or sku.get("custo_estimado_compra") or 0.0
+        capital_em_excesso += sku.get("valor_em_excesso_reais") or 0.0
+
+    financeiro["custo_total_compras_sugeridas"] = custo_total
+    financeiro["custo_mensalizado_compras_sugeridas"] = custo_mensalizado
+    financeiro["saldo_projetado_apos_compras"] = faturamento_projetado - custo_mensalizado
+    percentual = (custo_mensalizado / faturamento_projetado * 100) if faturamento_projetado > 0 else None
+    financeiro["percentual_faturamento_comprometido"] = percentual
+    financeiro["classificacao_saude_compra"] = classificar_saude_compra(percentual)
+    financeiro["capital_em_excesso_reais"] = capital_em_excesso
+
+    payload["financeiro"] = financeiro
+
+
+def aplicar_promocao_planejada(payload: dict, sku_ou_categoria: str, ativar: bool) -> tuple[dict, str]:
+    """Liga/desliga o efeito de uma promoção planejada no plano de compras
+    já calculado (payload de `montar_payload`) — chamada pela ferramenta de
+    chat `informar_promocao_planejada` (ver `FERRAMENTAS_CHAT`).
+
+    O comprador só INFORMA a intenção (há ou não promoção planejada para
+    este SKU/categoria); o efeito em si (`lift_promocao_disponivel`) já foi
+    estimado em Python por `forecast.estimar_lift_promocao`, comparando
+    histórico de dias com/sem promoção (ver `analysis.py`) — a IA nunca
+    inventa nem ajusta esse número. Sem dado suficiente (`None`), a
+    previsão não é alterada e isso é explicado na mensagem devolvida.
+
+    Casa `sku_ou_categoria` contra o SKU exato ou a categoria do SKU
+    (sem diferenciar maiúsculas/minúsculas), e é idempotente: ativar duas
+    vezes (ou desativar sem nunca ter ativado) não aplica o lift duas
+    vezes."""
+    payload = copy.deepcopy(payload)
+    hoje = pd.Timestamp(payload["data_referencia"])
+    skus = payload.get("skus") or []
+    alvo = (sku_ou_categoria or "").strip().lower()
+    afetados = [
+        s
+        for s in skus
+        if s.get("sku", "").lower() == alvo or (s.get("categoria") or "").lower() == alvo
+    ]
+    if not afetados:
+        return payload, f'Não encontrei nenhum SKU ou categoria "{sku_ou_categoria}" no plano atual.'
+
+    ajustados: list[str] = []
+    sem_dado: list[str] = []
+    for sku in afetados:
+        promocao_ja_ativa = bool(sku.get("promocao_planejada_ativa"))
+        if ativar == promocao_ja_ativa:
+            continue  # idempotente: já está no estado pedido
+
+        if ativar:
+            lift = sku.get("lift_promocao_disponivel")
+            if lift is None:
+                sem_dado.append(sku["sku"])
+                continue
+            nova_previsao = sku["previsao_demanda_diaria"] * (1 + lift)
+            fatores = dict(sku.get("fatores_previsao") or {})
+            fatores["promocao_lift"] = lift
+            sku["fatores_previsao"] = fatores
+            sku["promocao_planejada_ativa"] = True
+        else:
+            lift_aplicado = (sku.get("fatores_previsao") or {}).get("promocao_lift")
+            if lift_aplicado is None:
+                continue
+            nova_previsao = sku["previsao_demanda_diaria"] / (1 + lift_aplicado)
+            fatores = dict(sku.get("fatores_previsao") or {})
+            fatores.pop("promocao_lift", None)
+            sku["fatores_previsao"] = fatores
+            sku["promocao_planejada_ativa"] = False
+
+        sku["previsao_demanda_diaria"] = nova_previsao
+        sku["velocidade_referencia"] = nova_previsao
+        _recalcular_campos_dependentes_de_velocidade(sku, hoje)
+        ajustados.append(sku["sku"])
+
+    if ajustados:
+        _recalcular_totais_financeiros_apos_ajuste(payload)
+
+    acao = "ativada" if ativar else "desativada"
+    mensagens = []
+    if ajustados:
+        mensagens.append(f"Promoção {acao} para: {', '.join(ajustados)}.")
+    if sem_dado:
+        mensagens.append(
+            "Sem dado histórico suficiente (coluna 'em_promocao' em vendas.csv) para estimar "
+            f"o efeito em: {', '.join(sem_dado)} — previsão não ajustada para esses SKUs."
+        )
+    if not ajustados and not sem_dado:
+        mensagens.append("Nenhuma mudança: já estava nesse estado.")
+
+    return payload, " ".join(mensagens)
+
+
 def _montar_prompt(payload: dict) -> str:
     payload_json = json.dumps(payload, ensure_ascii=False, indent=2)
 
@@ -703,29 +916,117 @@ def _formatar_percentual(valor: float) -> str:
     return texto.replace(".", ",")
 
 
-def _justificativa(sku: dict) -> str:
+NOMES_MES_PT = {
+    1: "janeiro", 2: "fevereiro", 3: "março", 4: "abril", 5: "maio", 6: "junho",
+    7: "julho", 8: "agosto", 9: "setembro", 10: "outubro", 11: "novembro", 12: "dezembro",
+}
+
+
+def _formatar_numero_pt(valor: float, casas: int = 1) -> str:
+    return f"{valor:.{casas}f}".replace(".", ",")
+
+
+def _frase_fatores_previsao(sku: dict, hoje: pd.Timestamp | None = None) -> str | None:
+    """Monta a frase que cita os fatores de previsão de fato aplicados a
+    este SKU, com os números usados — nunca um ajuste "invisível". Lê
+    apenas `fatores_previsao` (ver `forecast.PrevisaoDemanda.fatores`),
+    nunca recalcula nada. Devolve None quando não há nada relevante para
+    citar (ex.: SKU sem histórico suficiente para a previsão ter rodado)."""
+    fatores = sku.get("fatores_previsao") or {}
+    previsao = sku.get("previsao_demanda_diaria")
+    if not fatores or previsao is None:
+        return None
+
+    if sku.get("metodo_previsao") == "croston_sba":
+        return f"Demanda intermitente (poucos dias de venda) — previsão de {_formatar_numero_pt(previsao)}/dia pelo método Croston/SBA."
+
+    partes = []
+    demanda_base = fatores.get("demanda_base")
+    if demanda_base is not None:
+        partes.append(f"demanda base {_formatar_numero_pt(demanda_base)}/dia")
+
+    tendencia = fatores.get("tendencia")
+    if tendencia is not None and abs(tendencia - 1.0) > 0.01:
+        sinal = "alta" if tendencia > 1.0 else "queda"
+        partes.append(f"tendência de {sinal} ({_formatar_numero_pt(tendencia, 2)}x)")
+
+    sazonal_anual = fatores.get("sazonal_anual")
+    if sazonal_anual is not None and abs(sazonal_anual - 1.0) > 0.01:
+        mes = NOMES_MES_PT.get(hoje.month) if hoje is not None else None
+        rotulo = f"fator sazonal de {mes}" if mes else "fator sazonal do mês"
+        partes.append(f"{rotulo} {_formatar_numero_pt(sazonal_anual, 2)}")
+
+    sazonal_semanal = fatores.get("sazonal_semanal")
+    if sazonal_semanal is not None and abs(sazonal_semanal - 1.0) > 0.01:
+        partes.append(f"fator sazonal do dia da semana {_formatar_numero_pt(sazonal_semanal, 2)}")
+
+    evento = fatores.get("evento")
+    fator_evento = fatores.get("fator_evento")
+    if evento and fator_evento is not None:
+        partes.append(f"evento '{evento}' {_formatar_numero_pt(fator_evento, 2)}x")
+
+    promocao_lift = fatores.get("promocao_lift")
+    if promocao_lift is not None:
+        partes.append(f"promoção ativa {promocao_lift * 100:+.0f}%".replace(".", ","))
+
+    if not partes:
+        return None
+    return ", ".join(partes) + f", previsão {_formatar_numero_pt(previsao)}/dia."
+
+
+ROTULOS_CONFIANCA_PREVISAO = {"alta": "alta", "media": "média", "baixa": "baixa"}
+
+
+def _previsao_com_confianca(sku: dict) -> str:
+    previsao = sku.get("previsao_demanda_diaria")
+    confianca = sku.get("confianca_previsao")
+    if previsao is None or confianca is None:
+        return "N/D"
+    rotulo = ROTULOS_CONFIANCA_PREVISAO.get(confianca, confianca)
+    return f"{_formatar_numero_pt(previsao)}/dia ({rotulo})"
+
+
+def _motivo_confianca_baixa(sku: dict) -> str:
+    """Explica por que a previsão deste SKU tem confiança baixa (ver regra
+    explícita em `forecast.determinar_confianca`) — nunca um "parece
+    arriscado" vago da IA."""
+    avisos = sku.get("avisos_previsao") or []
+    if avisos:
+        return "; ".join(avisos)
+    if sku.get("metodo_previsao") == "croston_sba":
+        return "demanda intermitente (poucos dias de venda) — previsão pelo método Croston/SBA"
+    return "histórico curto ou previsão com erro histórico alto"
+
+
+def _justificativa(sku: dict, hoje: pd.Timestamp | None = None) -> str:
     urgencia = sku["urgencia"]
     cobertura = sku.get("cobertura_dias")
     lead_time = sku.get("lead_time_dias")
 
     if urgencia == "Crítico":
         if sku.get("estoque_atual", 0) <= 0:
-            return "Estoque zerado com demanda ativa; compra necessária imediatamente."
-        return (
-            f"Cobertura de {cobertura:.1f} dia(s), menor que o lead time do fornecedor "
-            f"({lead_time} dias) — risco de ruptura antes da chegada de um novo pedido."
-        )
-    if urgencia == "Atenção":
-        return (
+            base = "Estoque zerado com demanda ativa; compra necessária imediatamente."
+        else:
+            base = (
+                f"Cobertura de {cobertura:.1f} dia(s), menor que o lead time do fornecedor "
+                f"({lead_time} dias) — risco de ruptura antes da chegada de um novo pedido."
+            )
+    elif urgencia == "Atenção":
+        base = (
             f"Estoque já atingiu o ponto de pedido (cobertura de {cobertura:.1f} dias); "
             f"ainda há tempo dentro do lead time de {lead_time} dias, mas é hora de comprar."
         )
-    return "Sem urgência de compra no momento."
+    else:
+        base = "Sem urgência de compra no momento."
+
+    fatores = _frase_fatores_previsao(sku, hoje)
+    return f"{base} {fatores}" if fatores else base
 
 
 def _gerar_relatorio_mock(payload: dict) -> str:
     """Gera um markdown básico diretamente a partir dos dados, sem chamar
     nenhuma API. Usado quando ANTHROPIC_API_KEY não está definida."""
+    hoje = pd.Timestamp(payload["data_referencia"])
     skus = payload["skus"]
     criticos = [s for s in skus if s["urgencia"] == "Crítico"]
     atencao = [s for s in skus if s["urgencia"] == "Atenção"]
@@ -770,7 +1071,7 @@ def _gerar_relatorio_mock(payload: dict) -> str:
                     fornecedor=s["fornecedor_recomendado"],
                     custo=_formatar_moeda(s["custo_estimado_compra"]),
                     urgencia=s["urgencia"],
-                    justificativa=_justificativa(s),
+                    justificativa=_justificativa(s, hoje),
                 )
             )
     else:
@@ -784,7 +1085,7 @@ def _gerar_relatorio_mock(payload: dict) -> str:
             data_ruptura = s.get("data_estimada_ruptura") or "indeterminada (estoque já zerado)"
             linhas.append(
                 f"- **{s['sku']} — {s['produto']}**: ruptura estimada em {data_ruptura}. "
-                f"{_justificativa(s)}"
+                f"{_justificativa(s, hoje)}"
             )
             if s.get("tem_multiplos_fornecedores") and s.get("comparativo_fornecedores"):
                 comparativo = s["comparativo_fornecedores"]
@@ -1008,6 +1309,7 @@ def _secao_saude_financeira(financeiro: dict) -> list[str]:
 
 
 def _construir_doc_compras(payload: dict) -> str:
+    hoje = pd.Timestamp(payload["data_referencia"])
     skus = payload["skus"]
     criticos = [s for s in skus if s["urgencia"] == "Crítico"]
     a_comprar = [s for s in skus if s["quantidade_sugerida"] > 0]
@@ -1033,24 +1335,40 @@ def _construir_doc_compras(payload: dict) -> str:
     )
     if a_comprar:
         linhas.append(
-            "| SKU | Produto | Quantidade Sugerida | Fornecedor Recomendado | Custo Estimado | Urgência | Justificativa |"
+            "| SKU | Produto | Quantidade Sugerida | Fornecedor Recomendado | Custo Estimado | Urgência | Previsão (confiança) | Justificativa |"
         )
-        linhas.append("|---|---|---|---|---|---|---|")
+        linhas.append("|---|---|---|---|---|---|---|---|")
         for s in a_comprar:
             linhas.append(
-                "| {sku} | {produto} | {qtd} | {fornecedor} | {custo} | {urgencia} | {justificativa} |".format(
+                "| {sku} | {produto} | {qtd} | {fornecedor} | {custo} | {urgencia} | {previsao} | {justificativa} |".format(
                     sku=s["sku"],
                     produto=s["produto"],
                     qtd=s["quantidade_sugerida"],
                     fornecedor=s["fornecedor_recomendado"],
                     custo=_formatar_moeda(s["custo_estimado_compra"]),
                     urgencia=s["urgencia"],
-                    justificativa=_justificativa(s),
+                    previsao=_previsao_com_confianca(s),
+                    justificativa=_justificativa(s, hoje),
                 )
             )
     else:
         linhas.append("Nenhuma compra necessária no momento.")
     linhas.append("")
+
+    baixa_confianca = [s for s in skus if s.get("confianca_previsao") == "baixa"]
+    if baixa_confianca:
+        linhas.append("## Previsão de Demanda — Atenção")
+        linhas.append("")
+        linhas.append(
+            "_SKUs cuja previsão de demanda tem confiança baixa — a quantidade sugerida "
+            "para eles merece uma revisão manual antes de confirmar a compra._"
+        )
+        linhas.append("")
+        linhas.append("| SKU | Produto | Motivo |")
+        linhas.append("|---|---|---|")
+        for s in baixa_confianca:
+            linhas.append(f"| {s['sku']} | {s['produto']} | {_motivo_confianca_baixa(s)} |")
+        linhas.append("")
 
     adiados = [s for s in skus if s.get("dentro_do_orcamento") is False]
     if adiados:
@@ -1082,7 +1400,7 @@ def _construir_doc_compras(payload: dict) -> str:
     if criticos:
         for s in criticos:
             data_ruptura = s.get("data_estimada_ruptura") or "indeterminada (estoque já zerado)"
-            linhas.append(f"- **{s['sku']} — {s['produto']}**: ruptura estimada em {data_ruptura}. {_justificativa(s)}")
+            linhas.append(f"- **{s['sku']} — {s['produto']}**: ruptura estimada em {data_ruptura}. {_justificativa(s, hoje)}")
             if s.get("dentro_do_orcamento") is False:
                 linhas.append(
                     "  - **Atenção**: mesmo sendo crítico, esse SKU foi adiado por causa do teto de "
@@ -1424,6 +1742,20 @@ def _executar_ferramenta_chat(nome: str, entrada: dict, payload_atual: dict | No
         except ErroPrecificacao as exc:
             return str(exc), payload_atual
         return json.dumps(resultado, ensure_ascii=False), payload_atual
+
+    if nome == "informar_promocao_planejada":
+        if payload_atual is None:
+            return (
+                "Não há plano de compras no contexto ainda (nenhuma planilha foi analisada "
+                "nesta conversa) — não há o que ajustar.",
+                payload_atual,
+            )
+        payload_atualizado, mensagem = aplicar_promocao_planejada(
+            payload_atual,
+            sku_ou_categoria=str(entrada["sku_ou_categoria"]),
+            ativar=bool(entrada["ativar"]),
+        )
+        return mensagem, payload_atualizado
 
     return f"Ferramenta desconhecida: {nome}", payload_atual
 

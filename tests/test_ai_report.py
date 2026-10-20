@@ -18,10 +18,16 @@ from ai_report import (  # noqa: E402
     _construir_doc_backtest,
     _construir_doc_compras,
     _detectar_periodo_mock,
+    _executar_ferramenta_chat,
     _formatar_percentual,
+    _frase_fatores_previsao,
+    _justificativa,
+    _motivo_confianca_baixa,
     _parsear_decisao_chat,
+    _previsao_com_confianca,
     _resposta_mock,
     _secao_saude_financeira,
+    aplicar_promocao_planejada,
     aplicar_teto_orcamento,
     construir_resposta_historico,
     detectar_teto_orcamento_percentual,
@@ -498,3 +504,276 @@ def test_construir_doc_backtest_sem_nenhum_sku_nao_quebra():
     doc = _construir_doc_backtest(payload)
     assert "Nenhum SKU teria evitado ruptura" in doc
     assert "Nenhum SKU com capital em excesso evitável" in doc
+
+
+# ---------------------------------------------------------------------------
+# Previsão de demanda (Fase 2): justificativa cita os fatores, coluna de
+# confiança no documento, e a ferramenta de chat `informar_promocao_planejada`
+# ---------------------------------------------------------------------------
+def test_frase_fatores_previsao_cita_numeros_reais_dos_fatores_aplicados():
+    sku = {
+        "fatores_previsao": {"demanda_base": 12.0, "sazonal_anual": 1.35, "promocao_lift": 0.4},
+        "previsao_demanda_diaria": 22.7,
+        "metodo_previsao": "robusta",
+    }
+    frase = _frase_fatores_previsao(sku, pd.Timestamp("2026-11-05"))
+    assert "demanda base 12,0/dia" in frase
+    assert "fator sazonal de novembro 1,35" in frase
+    assert "promoção ativa +40%" in frase
+    assert "previsão 22,7/dia" in frase
+
+
+def test_frase_fatores_previsao_croston_tem_frase_propria():
+    sku = {"fatores_previsao": {"demanda_base": 1.0}, "previsao_demanda_diaria": 1.0, "metodo_previsao": "croston_sba"}
+    assert "Croston/SBA" in _frase_fatores_previsao(sku)
+
+
+@pytest.mark.parametrize(
+    "sku",
+    [
+        {"fatores_previsao": {}, "previsao_demanda_diaria": 10.0},
+        {"fatores_previsao": {"demanda_base": 10.0}, "previsao_demanda_diaria": None},
+    ],
+)
+def test_frase_fatores_previsao_sem_fatores_ou_previsao_devolve_none(sku):
+    assert _frase_fatores_previsao(sku) is None
+
+
+def test_frase_fatores_previsao_so_demanda_base_nao_cita_tendencia_neutra():
+    sku = {
+        "fatores_previsao": {"demanda_base": 10.0, "tendencia": 1.0, "sazonal_semanal": 1.0, "sazonal_anual": 1.0},
+        "previsao_demanda_diaria": 10.0,
+        "metodo_previsao": "robusta",
+    }
+    frase = _frase_fatores_previsao(sku)
+    assert frase == "demanda base 10,0/dia, previsão 10,0/dia."
+
+
+def test_justificativa_inclui_frase_de_fatores_quando_disponivel():
+    sku = {
+        "urgencia": "Crítico",
+        "estoque_atual": 5,
+        "cobertura_dias": 2.0,
+        "lead_time_dias": 10,
+        "fatores_previsao": {"demanda_base": 12.0},
+        "previsao_demanda_diaria": 12.0,
+        "metodo_previsao": "robusta",
+    }
+    texto = _justificativa(sku, pd.Timestamp("2026-10-20"))
+    assert "risco de ruptura" in texto
+    assert "demanda base 12,0/dia" in texto
+
+
+def test_justificativa_sem_fatores_mantem_apenas_a_frase_base():
+    sku = {"urgencia": "OK", "cobertura_dias": 40.0, "lead_time_dias": 10}
+    assert _justificativa(sku) == "Sem urgência de compra no momento."
+
+
+def test_previsao_com_confianca_formata_numero_e_rotulo():
+    assert _previsao_com_confianca({"previsao_demanda_diaria": 22.7, "confianca_previsao": "baixa"}) == "22,7/dia (baixa)"
+
+
+def test_previsao_com_confianca_sem_dado_e_nd():
+    assert _previsao_com_confianca({"previsao_demanda_diaria": None, "confianca_previsao": None}) == "N/D"
+
+
+def test_motivo_confianca_baixa_usa_avisos_quando_existem():
+    assert _motivo_confianca_baixa({"avisos_previsao": ["sem leitura de estoque nesta chamada"]}) == (
+        "sem leitura de estoque nesta chamada"
+    )
+
+
+def test_motivo_confianca_baixa_sem_avisos_usa_metodo():
+    assert "Croston" in _motivo_confianca_baixa({"metodo_previsao": "croston_sba", "avisos_previsao": []})
+
+
+def test_construir_doc_compras_mostra_previsao_e_secao_confianca_baixa():
+    payload = {
+        "data_referencia": "2026-10-20",
+        "financeiro": {},
+        "skus": [
+            {
+                "sku": "SKU_BAIXA", "produto": "Produto Baixa", "urgencia": "Crítico",
+                "quantidade_sugerida": 10, "fornecedor_recomendado": "F1",
+                "custo_estimado_compra": 100.0, "estoque_atual": 0,
+                "cobertura_dias": 0.0, "lead_time_dias": 5,
+                "previsao_demanda_diaria": 3.0, "confianca_previsao": "baixa",
+                "metodo_previsao": "croston_sba", "fatores_previsao": {"demanda_base": 3.0},
+                "avisos_previsao": ["histórico curto"],
+            },
+        ],
+    }
+    doc = _construir_doc_compras(payload)
+    assert "Previsão (confiança)" in doc
+    assert "3,0/dia (baixa)" in doc
+    assert "## Previsão de Demanda — Atenção" in doc
+    assert "histórico curto" in doc
+
+
+def test_construir_doc_compras_sem_sku_de_confianca_baixa_nao_mostra_secao():
+    payload = {
+        "data_referencia": "2026-10-20",
+        "financeiro": {},
+        "skus": [
+            {
+                "sku": "SKU_ALTA", "produto": "Produto Alta", "urgencia": "OK",
+                "quantidade_sugerida": 0, "fornecedor_recomendado": "F1",
+                "custo_estimado_compra": 0.0, "estoque_atual": 50,
+                "cobertura_dias": 50.0, "lead_time_dias": 5,
+                "previsao_demanda_diaria": 1.0, "confianca_previsao": "alta",
+                "metodo_previsao": "robusta", "fatores_previsao": {"demanda_base": 1.0},
+                "avisos_previsao": [],
+            },
+        ],
+    }
+    assert "## Previsão de Demanda — Atenção" not in _construir_doc_compras(payload)
+
+
+def _payload_promocao() -> dict:
+    return {
+        "data_referencia": "2026-10-20",
+        "financeiro": {
+            "faturamento_projetado_horizonte": 10000.0,
+            "custo_total_compras_sugeridas": 0.0,
+            "custo_mensalizado_compras_sugeridas": 0.0,
+            "percentual_faturamento_comprometido": 0.0,
+            "classificacao_saude_compra": "saudavel",
+            "capital_em_excesso_reais": 0.0,
+        },
+        "skus": [
+            {
+                "sku": "SKU_X", "produto": "Produto X", "categoria": "Eletrônicos",
+                "estoque_atual": 0, "estoque_minimo": 10,
+                "lead_time_dias": 5, "custo_unitario": 20.0,
+                "quantidade_minima_pedido": 1,
+                "velocidade_referencia": 10.0,
+                "previsao_demanda_diaria": 10.0,
+                "confianca_previsao": "alta", "metodo_previsao": "robusta",
+                "fatores_previsao": {"demanda_base": 10.0},
+                "avisos_previsao": [],
+                "lift_promocao_disponivel": 0.5,
+                "promocao_planejada_ativa": False,
+                "urgencia": "Crítico",
+                "valor_em_estoque_reais": 0.0,
+                "valor_em_excesso_reais": 0.0,
+            },
+            {
+                "sku": "SKU_Y", "produto": "Produto Y", "categoria": "Eletrônicos",
+                "estoque_atual": 50, "estoque_minimo": 2,
+                "lead_time_dias": 5, "custo_unitario": 10.0,
+                "quantidade_minima_pedido": 1,
+                "velocidade_referencia": 5.0,
+                "previsao_demanda_diaria": 5.0,
+                "confianca_previsao": "alta", "metodo_previsao": "robusta",
+                "fatores_previsao": {"demanda_base": 5.0},
+                "avisos_previsao": [],
+                "lift_promocao_disponivel": 0.2,
+                "promocao_planejada_ativa": False,
+                "urgencia": "OK",
+                "valor_em_estoque_reais": 500.0,
+                "valor_em_excesso_reais": 0.0,
+            },
+            {
+                "sku": "SKU_SEM_DADO", "produto": "Produto Z", "categoria": "Casa",
+                "estoque_atual": 20, "estoque_minimo": 1,
+                "lead_time_dias": 3, "custo_unitario": 5.0,
+                "quantidade_minima_pedido": 1,
+                "velocidade_referencia": 2.0,
+                "previsao_demanda_diaria": 2.0,
+                "confianca_previsao": "media", "metodo_previsao": "robusta",
+                "fatores_previsao": {"demanda_base": 2.0},
+                "avisos_previsao": [],
+                "lift_promocao_disponivel": None,
+                "promocao_planejada_ativa": False,
+                "urgencia": "OK",
+                "valor_em_estoque_reais": 100.0,
+                "valor_em_excesso_reais": 0.0,
+            },
+        ],
+    }
+
+
+def test_aplicar_promocao_planejada_ativa_recalcula_campos_dependentes():
+    payload = aplicar_promocao_planejada(_payload_promocao(), "SKU_X", ativar=True)[0]
+
+    sku = next(s for s in payload["skus"] if s["sku"] == "SKU_X")
+    assert sku["velocidade_referencia"] == pytest.approx(15.0)
+    assert sku["previsao_demanda_diaria"] == pytest.approx(15.0)
+    assert sku["fatores_previsao"]["promocao_lift"] == pytest.approx(0.5)
+    assert sku["promocao_planejada_ativa"] is True
+    # necessidade_bruta = 15*30 + 10 - 0 = 460
+    assert sku["quantidade_sugerida"] == 460
+    assert sku["custo_estimado_compra"] == pytest.approx(9200.0)
+
+    sku_y = next(s for s in payload["skus"] if s["sku"] == "SKU_Y")
+    assert sku_y["velocidade_referencia"] == pytest.approx(5.0)  # não afetado
+
+
+def test_aplicar_promocao_planejada_mensagem_cita_o_sku_ativado():
+    _, mensagem = aplicar_promocao_planejada(_payload_promocao(), "SKU_X", ativar=True)
+    assert "ativada" in mensagem
+    assert "SKU_X" in mensagem
+
+
+def test_aplicar_promocao_planejada_e_idempotente_ao_ativar_duas_vezes():
+    payload, _ = aplicar_promocao_planejada(_payload_promocao(), "SKU_X", ativar=True)
+    payload, mensagem = aplicar_promocao_planejada(payload, "SKU_X", ativar=True)
+    sku = next(s for s in payload["skus"] if s["sku"] == "SKU_X")
+    assert sku["previsao_demanda_diaria"] == pytest.approx(15.0)  # não dobrou
+    assert "Nenhuma mudança" in mensagem
+
+
+def test_aplicar_promocao_planejada_desativar_reverte_para_previsao_original():
+    payload, _ = aplicar_promocao_planejada(_payload_promocao(), "SKU_X", ativar=True)
+    payload, mensagem = aplicar_promocao_planejada(payload, "SKU_X", ativar=False)
+
+    sku = next(s for s in payload["skus"] if s["sku"] == "SKU_X")
+    assert sku["previsao_demanda_diaria"] == pytest.approx(10.0)
+    assert sku["promocao_planejada_ativa"] is False
+    assert "promocao_lift" not in sku["fatores_previsao"]
+    assert "desativada" in mensagem
+
+
+def test_aplicar_promocao_planejada_sem_dado_avisa_e_nao_altera():
+    payload, mensagem = aplicar_promocao_planejada(_payload_promocao(), "SKU_SEM_DADO", ativar=True)
+    sku = next(s for s in payload["skus"] if s["sku"] == "SKU_SEM_DADO")
+    assert sku["previsao_demanda_diaria"] == pytest.approx(2.0)
+    assert sku["promocao_planejada_ativa"] is False
+    assert "Sem dado histórico suficiente" in mensagem
+    assert "SKU_SEM_DADO" in mensagem
+
+
+def test_aplicar_promocao_planejada_sku_ou_categoria_nao_encontrado():
+    _, mensagem = aplicar_promocao_planejada(_payload_promocao(), "SKU_INEXISTENTE", ativar=True)
+    assert "Não encontrei" in mensagem
+
+
+def test_aplicar_promocao_planejada_por_categoria_afeta_todos_os_skus_da_categoria():
+    payload, mensagem = aplicar_promocao_planejada(_payload_promocao(), "Eletrônicos", ativar=True)
+    sku_x = next(s for s in payload["skus"] if s["sku"] == "SKU_X")
+    sku_y = next(s for s in payload["skus"] if s["sku"] == "SKU_Y")
+    assert sku_x["promocao_planejada_ativa"] is True
+    assert sku_y["promocao_planejada_ativa"] is True
+    assert "SKU_X" in mensagem and "SKU_Y" in mensagem
+
+
+def test_aplicar_promocao_planejada_atualiza_totais_financeiros():
+    payload, _ = aplicar_promocao_planejada(_payload_promocao(), "SKU_X", ativar=True)
+    assert payload["financeiro"]["custo_total_compras_sugeridas"] == pytest.approx(9200.0)
+
+
+def test_executar_ferramenta_chat_informar_promocao_planejada_sem_payload():
+    texto, payload = _executar_ferramenta_chat(
+        "informar_promocao_planejada", {"sku_ou_categoria": "SKU_X", "ativar": True}, None
+    )
+    assert payload is None
+    assert "Não há plano de compras" in texto
+
+
+def test_executar_ferramenta_chat_informar_promocao_planejada_aplica_e_retorna_payload():
+    texto, payload_atualizado = _executar_ferramenta_chat(
+        "informar_promocao_planejada", {"sku_ou_categoria": "SKU_X", "ativar": True}, _payload_promocao()
+    )
+    sku = next(s for s in payload_atualizado["skus"] if s["sku"] == "SKU_X")
+    assert sku["promocao_planejada_ativa"] is True
+    assert "ativada" in texto
