@@ -18,7 +18,11 @@ Componentes (cada um documentado na sua função):
 - demanda base robusta, com dias de ruptura tratados como dado CENSURADO
   (fora da conta, não como demanda zero) e corte de outliers altos;
 - tendência recente (últimas 4 semanas × 4 anteriores), amortecida e com
-  teto, para nunca extrapolar crescimento/queda indefinidamente.
+  teto, para nunca extrapolar crescimento/queda indefinidamente;
+- sazonalidade semanal (dia da semana) e anual (mês), calculadas do próprio
+  histórico; SKU com pouco volume herda (por encolhimento ponderado pelo
+  volume, não por troca brusca) o fator da categoria, e a categoria o da
+  loja. Sazonalidade anual só existe com >= 12 meses de histórico.
 
 Vazamento temporal: `prever_demanda` só enxerga linhas com
 `data < hoje` — qualquer dado de `hoje` em diante é descartado antes de
@@ -75,6 +79,34 @@ AMORTECIMENTO_TENDENCIA_DIARIO = 0.98
 LIMITES_FATOR_TENDENCIA = (0.70, 1.30)
 
 
+# Sazonalidade semanal: últimas 16 semanas. Peso do próprio SKU =
+# u / (u + K), u = unidades vendidas na janela — um SKU de 1 unidade/dia
+# (u ≈ 112) fica com ~half do fator próprio e ~half do herdado.
+JANELA_SAZONAL_SEMANAL_DIAS = 112
+MINIMO_DIAS_POR_DIA_DA_SEMANA = 2
+K_ENCOLHIMENTO_SEMANAL_SKU = 100.0
+K_ENCOLHIMENTO_SEMANAL_CATEGORIA = 300.0
+
+# Sazonalidade anual (por mês): exige que o histórico do nível (SKU,
+# categoria ou loja) cubra >= 365 dias e tenha >= 7 dias válidos em cada um
+# dos 12 meses. Com >= 730 dias, remove antes a tendência ano contra ano
+# (que não é afetada pela sazonalidade, ao contrário de uma reta ajustada
+# sobre um único ano — com só 12 meses, tendência e sazonalidade não são
+# separáveis, então o fator mensal é calculado sem remover tendência).
+MINIMO_DIAS_SAZONAL_ANUAL = 365
+MINIMO_DIAS_POR_MES = 7
+K_ENCOLHIMENTO_ANUAL_SKU = 365.0
+K_ENCOLHIMENTO_ANUAL_CATEGORIA = 1000.0
+LIMITES_FATOR_SAZONAL = (0.2, 5.0)
+
+NOME_LOJA = "loja (todos os SKUs)"
+DIAS_DA_SEMANA_PT = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
+MESES_PT = (
+    "janeiro", "fevereiro", "março", "abril", "maio", "junho",
+    "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
+)
+
+
 @dataclass
 class ResultadoPrevisao:
     """Previsão para um conjunto de SKUs a partir de `hoje` (exclusive no
@@ -88,6 +120,9 @@ class ResultadoPrevisao:
     diaria: np.ndarray  # n_skus × horizonte_dias
     detalhes: pd.DataFrame
     premissas: list[str] = field(default_factory=list)
+    # Fatores finais (já combinados com a herança) usados em cada SKU.
+    fatores_semanais: np.ndarray | None = None  # n × 7 (segunda=0)
+    fatores_anuais: np.ndarray | None = None  # n × 12 (janeiro=0)
 
     @property
     def horizonte_dias(self) -> int:
@@ -283,6 +318,157 @@ def _fator_tendencia(r: np.ndarray, janela_base: np.ndarray, horizonte_dias: int
     return np.clip(fator, *LIMITES_FATOR_TENDENCIA)
 
 
+def _por_categoria(valores_por_dia: np.ndarray, categoria_por_dia: np.ndarray, n_categorias: int):
+    """(X @ one-hot): soma por categoria de dia (dia da semana ou mês)."""
+    onehot = np.zeros((len(categoria_por_dia), n_categorias))
+    onehot[np.arange(len(categoria_por_dia)), categoria_por_dia] = 1.0
+    return valores_por_dia @ onehot
+
+
+def _fatores_semanais(X: np.ndarray, V: np.ndarray, dia_semana: np.ndarray):
+    """Fator por dia da semana de cada linha de X (SKU ou grupo) nas últimas
+    `JANELA_SAZONAL_SEMANAL_DIAS`: média do dia ÷ média das 7 médias, sem
+    os outliers altos (um pico isolado numa terça não pode virar "terça
+    vende mais"). Devolve (fatores n×7, calculavel, unidades_na_janela)."""
+    n, T = X.shape
+    w = min(JANELA_SAZONAL_SEMANAL_DIAS, T)
+    Xr, dr = X[:, T - w :], dia_semana[T - w :]
+    Vr = _sem_outliers_altos(Xr, V[:, T - w :])
+    soma = _por_categoria(np.where(Vr, Xr, 0.0), dr, 7)
+    contagem = _por_categoria(Vr.astype(float), dr, 7)
+    medias = np.divide(soma, contagem, out=np.zeros_like(soma), where=contagem > 0)
+    media_geral = medias.mean(axis=1)
+    calculavel = (contagem >= MINIMO_DIAS_POR_DIA_DA_SEMANA).all(axis=1) & (media_geral > 0)
+    fatores = np.divide(medias, media_geral[:, None], out=np.ones_like(medias), where=calculavel[:, None])
+    fatores = np.where(calculavel[:, None], np.clip(fatores, *LIMITES_FATOR_SAZONAL), 1.0)
+    return fatores, calculavel, soma.sum(axis=1)
+
+
+def _fatores_anuais(X: np.ndarray, V: np.ndarray, mes: np.ndarray):
+    """Fator por mês de cada linha de X (já sem o efeito do dia da semana).
+    Ver `MINIMO_DIAS_SAZONAL_ANUAL`. Devolve (fatores n×12, calculavel,
+    unidades nos últimos 365 dias)."""
+    n, T = X.shape
+    fatores = np.ones((n, 12))
+    if T < MINIMO_DIAS_SAZONAL_ANUAL or n == 0:
+        return fatores, np.zeros(n, dtype=bool), np.zeros(n)
+
+    colunas = np.arange(T)
+    primeiro_valido = np.where(V.any(axis=1), V.argmax(axis=1), T)
+    cobertura = T - primeiro_valido
+
+    # Tendência ano contra ano (só com 2 anos): g = ln(média último ano ÷
+    # média do ano anterior) / 365, removida antes de medir o mês.
+    Xd = X.copy()
+    if T >= 2 * MINIMO_DIAS_SAZONAL_ANUAL:
+        ultimo = V & (colunas >= T - 365)
+        anterior = V & (colunas >= T - 730) & (colunas < T - 365)
+        m1 = np.divide(np.where(ultimo, X, 0).sum(1), ultimo.sum(1), out=np.zeros(n), where=ultimo.sum(1) > 0)
+        m0 = np.divide(
+            np.where(anterior, X, 0).sum(1), anterior.sum(1), out=np.zeros(n), where=anterior.sum(1) > 0
+        )
+        tem_dois_anos = (cobertura >= 730) & (m0 > 0) & (m1 > 0)
+        g = np.where(tem_dois_anos, np.log(np.clip(m1, 1e-9, None) / np.clip(m0, 1e-9, None)) / 365, 0.0)
+        Xd = X * np.exp(-g[:, None] * (colunas[None, :] - (T - 1)))
+
+    soma = _por_categoria(np.where(V, Xd, 0.0), mes, 12)
+    contagem = _por_categoria(V.astype(float), mes, 12)
+    medias = np.divide(soma, contagem, out=np.zeros_like(soma), where=contagem > 0)
+    media_geral = medias.mean(axis=1)
+    calculavel = (
+        (cobertura >= MINIMO_DIAS_SAZONAL_ANUAL)
+        & (contagem >= MINIMO_DIAS_POR_MES).all(axis=1)
+        & (media_geral > 0)
+    )
+    fatores = np.divide(medias, media_geral[:, None], out=np.ones_like(medias), where=calculavel[:, None])
+    fatores = np.where(calculavel[:, None], np.clip(fatores, *LIMITES_FATOR_SAZONAL), 1.0)
+    unidades = np.where(V & (colunas >= T - 365), X, 0.0).sum(axis=1)
+    return fatores, calculavel, unidades
+
+
+def _herdar(proprio, calculavel, unidades, do_pai, k):
+    """Encolhimento: proprio·p + pai·(1−p), p = u/(u+K) quando o fator
+    próprio é calculável (senão p = 0, herda tudo). Devolve (fator, p)."""
+    p = np.where(calculavel, unidades / (unidades + k), 0.0)
+    return proprio * p[:, None] + do_pai * (1 - p[:, None]), p
+
+
+@dataclass
+class _Sazonalidade:
+    semanal: np.ndarray  # n × 7
+    anual: np.ndarray  # n × 12
+    peso_sku_semanal: np.ndarray
+    peso_sku_anual: np.ndarray
+    pai_semanal: list[str]  # nome do nível herdado por SKU (categoria ou loja)
+    pai_anual: list[str]
+    anual_calculada: np.ndarray  # bool: algum nível (SKU/categoria/loja) tinha >= 12 meses
+
+
+def _sazonalidade(
+    Y: np.ndarray, validos: np.ndarray, categoria_sku: list, dia_semana: np.ndarray, mes: np.ndarray
+) -> _Sazonalidade:
+    """Calcula os fatores semanal e anual em três níveis — SKU, categoria,
+    loja — e combina por encolhimento (ver `_herdar`).
+
+    Os níveis agregados somam a demanda NORMALIZADA de cada SKU (vendas do
+    dia ÷ média histórica do SKU), só nos dias válidos dele: assim um SKU em
+    ruptura ou ainda não lançado não "derruba" o agregado daquele dia, e o
+    fator do agregado é uma média de padrões, não só o padrão do maior SKU."""
+    n, T = Y.shape
+    nomes_categoria = sorted({c for c in categoria_sku if isinstance(c, str)})
+    grupos = nomes_categoria + [NOME_LOJA]
+    indice_loja = len(grupos) - 1
+    grupo_sku = np.array(
+        [nomes_categoria.index(c) if isinstance(c, str) else indice_loja for c in categoria_sku], dtype=int
+    )
+
+    dias_validos = validos.sum(axis=1)
+    nivel_hist = np.divide(np.where(validos, Y, 0).sum(1), dias_validos, out=np.zeros(n), where=dias_validos > 0)
+    contribui = validos & (nivel_hist[:, None] > 0)
+
+    pertence = np.zeros((len(grupos), n))
+    if n:
+        pertence[grupo_sku, np.arange(n)] = 1.0
+        pertence[indice_loja, :] = 1.0  # a loja agrega todos os SKUs
+    soma_y = pertence @ np.where(contribui, Y, 0.0)
+    soma_nivel = pertence @ np.where(contribui, nivel_hist[:, None], 0.0)
+    G = np.divide(soma_y, soma_nivel, out=np.zeros_like(soma_y), where=soma_nivel > 0)
+    VG = soma_nivel > 0
+    unidades_grupo_fator = pertence @ np.where(contribui, Y, 0.0)  # volume real, para o encolhimento
+
+    # --- Semanal ---
+    ws_g, ok_g, _ = _fatores_semanais(G, VG, dia_semana)
+    janela = min(JANELA_SAZONAL_SEMANAL_DIAS, T)
+    u_g = unidades_grupo_fator[:, T - janela :].sum(axis=1) if T else np.zeros(len(grupos))
+    ws_loja = ws_g[indice_loja] if ok_g[indice_loja] else np.ones(7)
+    ws_cat, _ = _herdar(ws_g, ok_g, u_g, ws_loja[None, :], K_ENCOLHIMENTO_SEMANAL_CATEGORIA)
+    ws_cat[indice_loja] = ws_loja
+    ws_sku, ok_sku, u_sku = _fatores_semanais(Y, validos, dia_semana)
+    semanal, p_sem = _herdar(ws_sku, ok_sku, u_sku, ws_cat[grupo_sku], K_ENCOLHIMENTO_SEMANAL_SKU)
+
+    # --- Anual (sobre a série já sem o efeito do dia da semana) ---
+    wg_por_dia = ws_cat[:, dia_semana] if T else np.ones((len(grupos), 0))
+    a_g, okA_g, uA_g = _fatores_anuais(G / np.where(wg_por_dia > 0, wg_por_dia, 1.0), VG, mes)
+    a_loja = a_g[indice_loja] if okA_g[indice_loja] else np.ones(12)
+    a_cat, _ = _herdar(a_g, okA_g, uA_g, a_loja[None, :], K_ENCOLHIMENTO_ANUAL_CATEGORIA)
+    a_cat[indice_loja] = a_loja
+    ws_por_dia = semanal[:, dia_semana] if T else np.ones((n, 0))
+    a_sku, okA_sku, uA_sku = _fatores_anuais(Y / np.where(ws_por_dia > 0, ws_por_dia, 1.0), validos, mes)
+    anual, p_anual = _herdar(a_sku, okA_sku, uA_sku, a_cat[grupo_sku], K_ENCOLHIMENTO_ANUAL_SKU)
+    anual_cat_ok = (okA_g | okA_g[indice_loja])[grupo_sku]
+
+    pai = [grupos[g] for g in grupo_sku]
+    return _Sazonalidade(
+        semanal=semanal,
+        anual=anual,
+        peso_sku_semanal=p_sem,
+        peso_sku_anual=p_anual,
+        pai_semanal=pai,
+        pai_anual=pai,
+        anual_calculada=okA_sku | anual_cat_ok,
+    )
+
+
 def _formatar_numero(valor: float, casas: int = 1) -> str:
     """Número no formato brasileiro (vírgula decimal), para a justificativa."""
     return f"{valor:.{casas}f}".replace(".", ",")
@@ -294,6 +480,7 @@ def prever_demanda(
     skus: list[str] | pd.Index | None = None,
     horizonte_dias: int = 90,
     estoque_atual: dict[str, float] | None = None,
+    categorias: dict[str, str] | None = None,
 ) -> ResultadoPrevisao:
     """Previsão diária de demanda por SKU para `horizonte_dias` dias a
     partir de `hoje`, usando SOMENTE vendas com `data < hoje`.
@@ -302,7 +489,10 @@ def prever_demanda(
     sai com previsão 0 e método "sem_historico".
     `estoque_atual`: opcional, usado só pela heurística de ruptura final
     (ver `_inferir_ruptura_final`). Em backtest (origem no passado) não se
-    passa: o estoque atual não é o estoque daquela data."""
+    passa: o estoque atual não é o estoque daquela data.
+    `categorias`: sku -> categoria (de estoque.csv). Sem ele, usa a coluna
+    `categoria` de vendas.csv quando existir (a mais frequente por SKU);
+    SKU sem categoria herda sazonalidade direto do agregado da loja."""
     hoje = pd.Timestamp(hoje).normalize()
     vendas = vendas.loc[vendas["data"] < hoje]  # nunca enxerga o futuro
     skus_idx = pd.Index(sorted(vendas["sku"].unique()) if skus is None else list(skus), dtype="object")
@@ -325,14 +515,27 @@ def prever_demanda(
     censurado = hist.ruptura_informada | ruptura_inferida
     validos = hist.existe & ~censurado
 
-    base, janela, dias_usados, outliers = _media_robusta(hist.Y, validos)
+    categoria_sku = _categorias_por_sku(vendas, skus_idx, categorias)
+    datas_hist = pd.date_range(inicio, periods=T, freq="D")
+    datas_fut = pd.date_range(hoje, periods=horizonte_dias, freq="D")
+    saz = _sazonalidade(
+        hist.Y, validos, categoria_sku, datas_hist.dayofweek.to_numpy(), datas_hist.month.to_numpy() - 1
+    )
+    # Série dessazonalizada: base e tendência medem o NÍVEL, sem o efeito
+    # do dia da semana nem do mês (que voltam na previsão, para as datas
+    # futuras).
+    fator_hist = saz.semanal[:, datas_hist.dayofweek] * saz.anual[:, datas_hist.month - 1]
+    Z = hist.Y / np.where(fator_hist > 0, fator_hist, 1.0)
+
+    base, janela, dias_usados, outliers = _media_robusta(Z, validos)
     sem_historico = np.isnan(base)
     nivel = np.where(sem_historico, 0.0, base)
 
-    razao_tendencia, tendencia_aplicada = _razao_tendencia(hist.Y, validos)
+    razao_tendencia, tendencia_aplicada = _razao_tendencia(Z, validos)
     fator_tendencia = _fator_tendencia(razao_tendencia, janela, horizonte_dias)
+    fator_sazonal_fut = saz.semanal[:, datas_fut.dayofweek] * saz.anual[:, datas_fut.month - 1]
 
-    diaria = nivel[:, None] * fator_tendencia
+    diaria = nivel[:, None] * fator_tendencia * fator_sazonal_fut
 
     detalhes = pd.DataFrame(
         {
@@ -349,6 +552,11 @@ def prever_demanda(
             "dias_ruptura_informados": (hist.ruptura_informada & hist.existe).sum(axis=1),
             "dias_ruptura_inferidos": ruptura_inferida.sum(axis=1),
             "dias_historico": hist.existe.sum(axis=1),
+            "categoria": categoria_sku,
+            "sazonal_nivel_herdado": saz.pai_semanal,
+            "sazonal_semanal_peso_sku": saz.peso_sku_semanal,
+            "sazonal_anual_peso_sku": saz.peso_sku_anual,
+            "sazonal_anual_calculada": saz.anual_calculada,
         }
     )
     premissas = [
@@ -362,5 +570,33 @@ def prever_demanda(
         f"dia e limitada a {_formatar_numero(LIMITES_FATOR_TENDENCIA[0], 2)}–"
         f"{_formatar_numero(LIMITES_FATOR_TENDENCIA[1], 2)}× a demanda base; só aplicada com "
         f"pelo menos {MINIMO_DIAS_VALIDOS_TENDENCIA} dias válidos em cada bloco.",
+        "Sazonalidade semanal (últimas 16 semanas) e anual (por mês, só com 12+ meses de "
+        "histórico) calculadas do próprio histórico; SKU com pouco volume herda o fator da "
+        "categoria, e a categoria o da loja, na proporção do volume vendido.",
     ]
-    return ResultadoPrevisao(skus=skus_idx, hoje=hoje, diaria=diaria, detalhes=detalhes, premissas=premissas)
+    return ResultadoPrevisao(
+        skus=skus_idx,
+        hoje=hoje,
+        diaria=diaria,
+        detalhes=detalhes,
+        premissas=premissas,
+        fatores_semanais=saz.semanal,
+        fatores_anuais=saz.anual,
+    )
+
+
+def _categorias_por_sku(vendas: pd.DataFrame, skus: pd.Index, categorias: dict[str, str] | None) -> list:
+    """Categoria de cada SKU: `categorias` (estoque.csv) tem prioridade; senão
+    a categoria mais frequente do SKU em vendas.csv; senão None."""
+    de_vendas: dict = {}
+    if "categoria" in vendas.columns and not vendas.empty:
+        com_categoria = vendas.dropna(subset=["categoria"])
+        if not com_categoria.empty:
+            de_vendas = com_categoria.groupby("sku")["categoria"].agg(lambda c: c.mode().iloc[0]).to_dict()
+    resultado = []
+    for sku in skus:
+        valor = (categorias or {}).get(sku)
+        if valor is None or (not isinstance(valor, str) and pd.isna(valor)):
+            valor = de_vendas.get(sku)
+        resultado.append(str(valor) if isinstance(valor, str) and valor.strip() else None)
+    return resultado

@@ -56,7 +56,9 @@ def test_pico_isolado_e_removido_da_base():
 def test_dia_de_venda_zero_nao_censurado_conta_como_demanda():
     qtd = [10.0, 0.0] * 30  # média real 5/dia
     r = prever_demanda(_vendas("A", qtd), HOJE)
-    assert r.detalhes.loc[0, "demanda_base"] == pytest.approx(5.0)
+    # Aproximado: o fator de dia da semana ajustado a 8 semanas de um padrão
+    # de período 2 tem ruído; o que importa é não virar 10 (zeros descartados).
+    assert r.detalhes.loc[0, "demanda_base"] == pytest.approx(5.0, rel=0.1)
 
 
 def test_ruptura_informada_fica_fora_da_base():
@@ -80,7 +82,8 @@ def test_ruptura_final_nao_inferida_com_estoque_disponivel():
     vendas = _vendas("A", [10.0] * 50, fim=HOJE - pd.Timedelta(days=10))
     r = prever_demanda(vendas, HOJE, estoque_atual={"A": 30})
     assert r.detalhes.loc[0, "dias_ruptura_inferidos"] == 0
-    assert r.detalhes.loc[0, "demanda_base"] == pytest.approx(180 / 28)  # 18 dias × 10 em 28
+    # 18 dias × 10 em 28 (aproximado: ver comentário do teste de zeros acima).
+    assert r.detalhes.loc[0, "demanda_base"] == pytest.approx(180 / 28, rel=0.1)
 
 
 def test_ruptura_final_nao_inferida_quando_zeros_sao_plausiveis_para_o_giro():
@@ -218,3 +221,110 @@ def test_pico_isolado_nao_vira_tendencia():
     qtd[-3] = 500.0
     r = prever_demanda(_vendas("A", qtd), HOJE)
     assert r.detalhes.loc[0, "tendencia_razao_28d"] == pytest.approx(1.0)
+
+
+# ---------------------------------------------------------------------------
+# Sazonalidade semanal e anual (com herança SKU -> categoria -> loja)
+# ---------------------------------------------------------------------------
+
+FATORES_SEMANA = np.array([0.8, 0.9, 1.0, 1.0, 1.1, 1.5, 0.7])  # seg..dom, média 1
+
+
+def _serie(sku: str, n_dias: int, nivel: float, fim: pd.Timestamp = HOJE, mes_fator=None, semana=True,
+           crescimento_anual: float = 0.0, ruido_seed: int | None = None) -> pd.DataFrame:
+    datas = pd.date_range(end=fim - pd.Timedelta(days=1), periods=n_dias, freq="D")
+    valores = np.full(n_dias, nivel, dtype=float)
+    if semana:
+        valores = valores * FATORES_SEMANA[datas.dayofweek]
+    if mes_fator is not None:
+        valores = valores * np.array([mes_fator.get(m, 1.0) for m in datas.month])
+    if crescimento_anual:
+        anos = (np.arange(n_dias) - (n_dias - 1)) / 365
+        valores = valores * (1 + crescimento_anual) ** anos
+    if ruido_seed is not None:
+        valores = np.random.default_rng(ruido_seed).poisson(valores).astype(float)
+    return pd.DataFrame(
+        {"data": datas, "sku": sku, "canal": "Shopee", "quantidade": valores, "preco_unitario": 10.0}
+    )
+
+
+def test_fator_semanal_recuperado_e_aplicado_nas_datas_futuras():
+    r = prever_demanda(_serie("A", 112, 50.0), HOJE, horizonte_dias=14)
+    assert np.allclose(r.fatores_semanais[0], FATORES_SEMANA, rtol=0.01)
+    futuro = pd.date_range(HOJE, periods=14)
+    sabado = int(np.where(futuro.dayofweek == 5)[0][0])
+    domingo = int(np.where(futuro.dayofweek == 6)[0][0])
+    assert r.diaria[0, sabado] == pytest.approx(75.0, rel=0.02)
+    assert r.diaria[0, domingo] == pytest.approx(35.0, rel=0.02)
+    assert r.detalhes.loc[0, "demanda_base"] == pytest.approx(50.0, rel=0.01)
+
+
+def test_sku_de_pouco_volume_herda_fator_semanal_da_categoria():
+    grande = _serie("GRANDE", 112, 200.0, ruido_seed=1)
+    pequeno = _serie("PEQ", 112, 0.3, semana=False, ruido_seed=2)  # sem padrão próprio confiável
+    r = prever_demanda(
+        pd.concat([grande, pequeno]), HOJE, categorias={"GRANDE": "Eletrônicos", "PEQ": "Eletrônicos"}
+    )
+    d = r.detalhes.set_index("sku")
+    assert d.loc["PEQ", "sazonal_nivel_herdado"] == "Eletrônicos"
+    assert d.loc["PEQ", "sazonal_semanal_peso_sku"] < 0.35
+    assert d.loc["GRANDE", "sazonal_semanal_peso_sku"] > 0.95
+    i = list(r.skus).index("PEQ")
+    assert r.fatores_semanais[i, 5] > 1.25  # sábado herdado (1,5 na categoria)
+
+
+def test_sku_sem_categoria_herda_da_loja():
+    r = prever_demanda(_serie("A", 112, 20.0), HOJE)
+    assert r.detalhes.loc[0, "sazonal_nivel_herdado"] == "loja (todos os SKUs)"
+    assert r.detalhes.loc[0, "categoria"] is None
+
+
+def test_categoria_lida_da_coluna_de_vendas_quando_nao_informada():
+    vendas = _serie("A", 30, 5.0)
+    vendas["categoria"] = "Casa"
+    r = prever_demanda(vendas, HOJE)
+    assert r.detalhes.loc[0, "categoria"] == "Casa"
+
+
+def test_categorias_do_estoque_tem_prioridade_sobre_vendas():
+    vendas = _serie("A", 30, 5.0)
+    vendas["categoria"] = "Casa"
+    r = prever_demanda(vendas, HOJE, categorias={"A": "Cozinha"})
+    assert r.detalhes.loc[0, "categoria"] == "Cozinha"
+
+
+NOVEMBRO_DEZEMBRO = {11: 1.5, 12: 1.3, 1: 0.8}
+
+
+def test_fator_anual_recuperado_com_dois_anos_e_tendencia():
+    vendas = _serie("A", 730, 40.0, mes_fator=NOVEMBRO_DEZEMBRO, crescimento_anual=0.20)
+    r = prever_demanda(vendas, HOJE, horizonte_dias=60)
+    fatores = r.fatores_anuais[0]
+    # Os fatores verdadeiros normalizados pela média dos 12 meses.
+    verdadeiros = np.array([NOVEMBRO_DEZEMBRO.get(m, 1.0) for m in range(1, 13)])
+    verdadeiros = verdadeiros / verdadeiros.mean()
+    assert np.allclose(fatores, verdadeiros, rtol=0.06)
+    assert bool(r.detalhes.loc[0, "sazonal_anual_calculada"])
+    # Outubro -> novembro: a previsão sobe junto com o fator do mês.
+    futuro = pd.date_range(HOJE, periods=60)
+    media_out = r.diaria[0, futuro.month == 10].mean()
+    media_nov = r.diaria[0, futuro.month == 11].mean()
+    assert media_nov / media_out == pytest.approx(1.5, rel=0.08)
+
+
+def test_sem_doze_meses_nao_ha_fator_anual():
+    r = prever_demanda(_serie("A", 300, 10.0, mes_fator=NOVEMBRO_DEZEMBRO), HOJE)
+    assert np.allclose(r.fatores_anuais, 1.0)
+    assert not bool(r.detalhes.loc[0, "sazonal_anual_calculada"])
+
+
+def test_sku_novo_herda_fator_anual_da_categoria():
+    antigo = _serie("ANTIGO", 730, 30.0, mes_fator=NOVEMBRO_DEZEMBRO)
+    novo = _serie("NOVO", 60, 5.0)
+    r = prever_demanda(
+        pd.concat([antigo, novo]), HOJE, horizonte_dias=60, categorias={"ANTIGO": "Brinquedos", "NOVO": "Brinquedos"}
+    )
+    i = list(r.skus).index("NOVO")
+    assert r.detalhes.loc[i, "sazonal_anual_peso_sku"] == 0.0
+    assert bool(r.detalhes.loc[i, "sazonal_anual_calculada"])
+    assert r.fatores_anuais[i, 10] / r.fatores_anuais[i, 9] == pytest.approx(1.5, rel=0.05)
