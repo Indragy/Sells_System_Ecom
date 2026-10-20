@@ -241,6 +241,29 @@ def calcular_data_ruptura(hoje: pd.Timestamp, cobertura_dias: float | None) -> p
     return hoje + pd.Timedelta(days=cobertura_dias)
 
 
+def reconstruir_estoque_retroativo(vendas_diarias: pd.Series, estoque_atual: float) -> pd.Series:
+    """Reconstrói retroativamente o estoque de um SKU ao longo de
+    `vendas_diarias` (uma série com um valor por dia, ordenada do dia mais
+    antigo para o mais recente, dias sem venda já em 0 — nunca ausentes),
+    usando o estoque ATUAL como âncora no último dia da série:
+    `estoque(dia) = estoque_atual + soma(vendas de "dia+1" até o fim)`.
+
+    Única fonte real disponível neste sistema para "o que o estoque era no
+    passado": não há snapshot diário de estoque nem histórico de compras já
+    feitas, então esta reconstrução assume que nenhuma compra aconteceu
+    dentro da janela — por isso só é confiável para detectar uma ruptura
+    ainda em curso ou muito recente (estoque_atual baixo/zerado), nunca um
+    episódio no meio do período já resolvido por uma reposição real não
+    registrada aqui. Usada por `backtest.py` (detectar dias de ruptura) e
+    por `forecast.py` (marcar dias censurados por falta de estoque, para não
+    tratar "sem venda por ruptura" como "demanda zero")."""
+    if vendas_diarias.empty:
+        return vendas_diarias.astype("float64")
+    soma_sufixo_inclusive = vendas_diarias.iloc[::-1].cumsum().iloc[::-1]
+    soma_sufixo_apos = soma_sufixo_inclusive.shift(-1, fill_value=0.0)
+    return estoque_atual + soma_sufixo_apos
+
+
 def escolher_fornecedor_recomendado(fornecedores_sku: pd.DataFrame) -> pd.Series:
     """Escolhe o fornecedor recomendado para um SKU entre os ativos: menor custo
     unitário primeiro, com o menor lead time como critério de desempate."""

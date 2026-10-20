@@ -56,6 +56,7 @@ from analysis import (
     analisar_skus,
     calcular_ponto_pedido,
     calcular_quantidade_sugerida,
+    reconstruir_estoque_retroativo,
 )
 
 JANELA_DIAS_BACKTEST_PADRAO = 90
@@ -120,12 +121,10 @@ def _simular_ruptura_sku(
     if n_dias == 0:
         return {"dias_ruptura_real": 0, "dias_ruptura_simulado": 0, "dias_ruptura_evitados": 0, "r_evitado_ruptura_reais": 0.0}
 
-    # Reconstrução retroativa da trajetória REAL (sem Alfred): estoque(dia) =
-    # estoque_atual + soma(vendas de "dia+1" até o fim da janela) —
-    # equivalente a uma soma de sufixo deslocada em um dia.
-    soma_sufixo_inclusive = vendas_diarias.iloc[::-1].cumsum().iloc[::-1]
-    soma_sufixo_apos = soma_sufixo_inclusive.shift(-1, fill_value=0.0)
-    estoque_real = estoque_atual + soma_sufixo_apos
+    # Reconstrução retroativa da trajetória REAL (sem Alfred) — ver
+    # analysis.reconstruir_estoque_retroativo (mesma lógica usada por
+    # forecast.py para marcar dias censurados por ruptura).
+    estoque_real = reconstruir_estoque_retroativo(vendas_diarias, estoque_atual)
 
     dias_ruptura_real = int((estoque_real <= 0).sum())
 

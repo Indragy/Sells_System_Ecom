@@ -39,6 +39,7 @@ from analysis import (  # noqa: E402
     classificar_urgencia,
     comparar_fornecedores,
     escolher_metodo_estoque_seguranca,
+    reconstruir_estoque_retroativo,
 )
 
 HOJE = pd.Timestamp("2026-09-17")
@@ -795,3 +796,32 @@ def test_capital_imobilizado_agregado_bate_com_a_soma_manual_dos_skus():
     assert resultado.financeiro["capital_em_excesso_reais"] == pytest.approx(soma_manual_excesso)
     # ambos SKUs sem venda recente e com estoque -> ambos em excesso -> os dois totais coincidem
     assert resultado.financeiro["capital_em_excesso_reais"] == pytest.approx(1200.0)  # 100*10 + 50*4
+
+
+# ---------------------------------------------------------------------------
+# Fase 2, item 1.1: reconstruir_estoque_retroativo (extraída de backtest.py,
+# agora também usada por forecast.py para censura de ruptura)
+# ---------------------------------------------------------------------------
+def test_reconstruir_estoque_retroativo_ancora_no_ultimo_dia():
+    dias = pd.date_range("2026-10-01", periods=5, freq="D")
+    vendas_diarias = pd.Series([10.0, 10.0, 10.0, 10.0, 10.0], index=dias)
+
+    estoque = reconstruir_estoque_retroativo(vendas_diarias, estoque_atual=0.0)
+
+    # último dia (âncora) = estoque_atual exatamente
+    assert estoque.iloc[-1] == 0.0
+    # dias anteriores somam de volta as vendas futuras: 10, 20, 30, 40
+    assert list(estoque.iloc[:-1]) == [40.0, 30.0, 20.0, 10.0]
+
+
+def test_reconstruir_estoque_retroativo_nunca_fica_abaixo_do_estoque_atual_quando_positivo():
+    dias = pd.date_range("2026-10-01", periods=10, freq="D")
+    vendas_diarias = pd.Series([5.0] * 10, index=dias)
+    estoque = reconstruir_estoque_retroativo(vendas_diarias, estoque_atual=50.0)
+    assert (estoque >= 50.0).all()
+
+
+def test_reconstruir_estoque_retroativo_serie_vazia_nao_quebra():
+    vazio = pd.Series([], dtype="float64")
+    resultado = reconstruir_estoque_retroativo(vazio, estoque_atual=10.0)
+    assert resultado.empty
