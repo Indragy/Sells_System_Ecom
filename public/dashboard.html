@@ -11,10 +11,10 @@
   <script>try{document.documentElement.dataset.theme=localStorage.getItem('alfred-theme')||'light'}catch(e){document.documentElement.dataset.theme='light'}</script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap');
-    :root{font-family:Manrope,system-ui,sans-serif;color-scheme:light;--bg:#f5f4f0;--surface:#fff;--surface2:#faf9f6;--ink:#232b31;--muted:#738087;--line:#e5e7e4;--accent:#145f59;--accent2:#dbf1e9;--shadow:0 16px 45px rgba(31,49,48,.07);--red:#b94040;--yellow:#946211;--green:#277360;
+    :root{font-family:Manrope,system-ui,sans-serif;color-scheme:light;--accent-ink:#fff;--bg:#f5f4f0;--surface:#fff;--surface2:#faf9f6;--ink:#232b31;--muted:#738087;--line:#e5e7e4;--accent:#145f59;--accent2:#dbf1e9;--shadow:0 16px 45px rgba(31,49,48,.07);--red:#b94040;--yellow:#946211;--green:#277360;
       /* Cores de série validadas (contraste + separação para daltonismo) contra as superfícies do Alfred — ver dataviz skill. Nunca reaproveitar --accent para dados: ele é identidade de marca, não codificação de dado. Slots 1-3 da paleta categórica de referência (azul/laranja/aqua) validam todos os pares em ambos os temas. */
       --serie1:#2a78d6;--serie2:#eb6834;--serie3:#1baf7a}
-    :root[data-theme=dark]{color-scheme:dark;--bg:#121b1d;--surface:#1c292b;--surface2:#233234;--ink:#edf3ef;--muted:#a5b5b3;--line:#354446;--accent:#91dfc3;--accent2:#29483f;--shadow:0 16px 45px rgba(0,0,0,.14);--red:#fa9292;--yellow:#edcb83;--green:#92dbb5;--serie1:#3987e5;--serie2:#d95926;--serie3:#199e70}
+    :root[data-theme=dark]{color-scheme:dark;--accent-ink:#0f1a1b;--bg:#121b1d;--surface:#1c292b;--surface2:#233234;--ink:#edf3ef;--muted:#a5b5b3;--line:#354446;--accent:#91dfc3;--accent2:#29483f;--shadow:0 16px 45px rgba(0,0,0,.14);--red:#fa9292;--yellow:#edcb83;--green:#92dbb5;--serie1:#3987e5;--serie2:#d95926;--serie3:#199e70}
     *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-size:14px}button,select{font:inherit;cursor:pointer}a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}:focus-visible{outline:3px solid #e3af64;outline-offset:2px}
     .top{display:flex;align-items:center;gap:18px;border-bottom:1px solid var(--line);padding:0 32px;height:72px;background:var(--surface);position:sticky;top:0;z-index:2}
     .brand{display:flex;align-items:center;gap:12px;min-width:0}
@@ -102,11 +102,13 @@
     <div id="painelDecisoes"></div>
   </main>
   <div class="tooltip" id="tooltip" role="tooltip"></div>
+<script src="/auth.js"></script>
 <script>
 (()=>{'use strict';
 const $=s=>document.querySelector(s);
 const content=$('#content'), tooltip=$('#tooltip'), painelDecisoesEl=$('#painelDecisoes');
-function headers(){let code=null;try{code=sessionStorage.getItem('alfred-access-code')}catch{}return code?{'X-Access-Code':code}:{}}
+/* O token do login é anexado pelo /auth.js a toda chamada /api/. */
+function headers(){return {}}
 $('#themeButton').onclick=()=>{let t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;try{localStorage.setItem('alfred-theme',t)}catch{}render()};
 const money=v=>v==null?'—':new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:2}).format(v);
 const moneyShort=v=>v==null?'—':new Intl.NumberFormat('pt-BR',{notation:'compact',maximumFractionDigits:1,style:'currency',currency:'BRL'}).format(v);
@@ -563,8 +565,13 @@ async function render(){
     content.replaceChildren(el('div','state','Não foi possível carregar o dashboard agora. Tente novamente em instantes.'));
   }
 }
-render();
-renderPainelDecisoes();
+let iniciado=false;
+function iniciar(){
+  if(iniciado)return;
+  iniciado=true;render();renderPainelDecisoes();
+}
+if(window.AlfredAuth)AlfredAuth.iniciar({aoEntrar:iniciar,aoSair:()=>location.replace('/')});
+else iniciar();
 })();
 </script>
 </body>

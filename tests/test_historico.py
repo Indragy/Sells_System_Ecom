@@ -448,3 +448,87 @@ def test_filtrar_por_data_usado_com_calcular_metricas_periodo():
     # mesmo resultado já verificado em test_metricas_mes_atual_batem_com_recalculo_manual
     assert metricas["faturamento_total"] == pytest.approx(310.0)
     assert metricas["n_pedidos_total"] == 4
+
+
+# ---------------------------------------------------------------------------
+# Isolamento entre empresas no histórico persistente
+# ---------------------------------------------------------------------------
+
+
+class _ConsultaFalsa:
+    def __init__(self, banco: dict, nome: str):
+        self._banco, self._nome, self._filtros, self._modo = banco, nome, [], "select"
+
+    def select(self, *_a, **_k):
+        return self
+
+    def eq(self, campo, valor):
+        self._filtros.append(lambda l, c=campo, v=valor: l.get(c) == v)
+        return self
+
+    def in_(self, campo, valores):
+        self._filtros.append(lambda l, c=campo, v=set(valores): l.get(c) in v)
+        return self
+
+    def range(self, inicio, fim):
+        self._range = (inicio, fim)
+        return self
+
+    def upsert(self, registros, on_conflict):
+        self._modo, self._registros, self._chave = "upsert", registros, on_conflict.split(",")
+        return self
+
+    def insert(self, registro):
+        self._modo, self._registros = "insert", [registro]
+        return self
+
+    def execute(self):
+        linhas = self._banco.setdefault(self._nome, [])
+        if self._modo == "upsert":
+            for registro in self._registros:
+                chave = tuple(registro[c] for c in self._chave)
+                linhas[:] = [l for l in linhas if tuple(l.get(c) for c in self._chave) != chave] + [registro]
+            return type("R", (), {"data": []})()
+        if self._modo == "insert":
+            linhas.extend(self._registros)
+            return type("R", (), {"data": []})()
+        dados = [l for l in linhas if all(f(l) for f in self._filtros)]
+        if hasattr(self, "_range"):
+            dados = dados[self._range[0] : self._range[1] + 1]
+        return type("R", (), {"data": dados})()
+
+
+class _BancoFalso:
+    def __init__(self):
+        self.tabelas: dict = {}
+
+    def table(self, nome):
+        return _ConsultaFalsa(self.tabelas, nome)
+
+
+def test_mesmo_id_de_pedido_em_duas_empresas_sao_pedidos_diferentes_e_nunca_se_misturam(monkeypatch):
+    import historico
+
+    banco = _BancoFalso()
+    monkeypatch.setattr(historico, "_obter_client", lambda: banco)
+    pedidos = pd.DataFrame(
+        {
+            "id_pedido": ["P1"],
+            "data": pd.to_datetime(["2026-09-01"]),
+            "sku": ["SKU001"],
+            "canal": ["Shopee"],
+            "quantidade": [2],
+            "preco_unitario": [10.0],
+            "status_normalizado": ["entregue"],
+        }
+    )
+
+    historico.upsert_pedidos(pedidos, tenant_id="empresa-a")
+    historico.upsert_pedidos(pedidos.assign(quantidade=[7]), tenant_id="empresa-b")
+
+    assert len(banco.tabelas["pedidos_historico"]) == 2  # nenhum sobrescreveu o outro
+    da_a = historico.buscar_historico_completo("empresa-a")
+    da_b = historico.buscar_historico_completo("empresa-b")
+    assert da_a["quantidade"].tolist() == [2.0]
+    assert da_b["quantidade"].tolist() == [7.0]
+    assert {s["tenant_id"] for s in banco.tabelas["snapshots_importacao"]} == {"empresa-a", "empresa-b"}

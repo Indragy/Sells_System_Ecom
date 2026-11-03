@@ -25,6 +25,8 @@ def registrar_interacao(
     gerou_documentos: bool,
     periodo_historico_solicitado: str | None,
     teve_analise_contexto: bool,
+    *,
+    tenant_id: str,
 ) -> None:
     """Grava só os metadados de uma interação de chat na tabela `chat_logs`
     (nunca a mensagem nem a resposta em si). Levanta `HistoricoIndisponivel`
@@ -41,6 +43,7 @@ def registrar_interacao(
 
     client.table("chat_logs").insert(
         {
+            "tenant_id": tenant_id,
             "modo": modo,
             "gerou_documentos": gerou_documentos,
             "periodo_historico_solicitado": periodo_historico_solicitado,
@@ -49,7 +52,9 @@ def registrar_interacao(
     ).execute()
 
 
-def obter_estatisticas(limite_periodos: int = 5, desde: str | None = None, ate: str | None = None) -> dict:
+def obter_estatisticas(
+    limite_periodos: int = 5, desde: str | None = None, ate: str | None = None, *, tenant_id: str
+) -> dict:
     """Estatísticas agregadas de uso do chat, para o dashboard: total de
     interações, quebra por modo (anthropic/mock), quantas geraram documentos,
     quantas consultaram o histórico por período, e os períodos mais
@@ -70,6 +75,7 @@ def obter_estatisticas(limite_periodos: int = 5, desde: str | None = None, ate: 
     resposta = (
         client.table("chat_logs")
         .select("modo, gerou_documentos, periodo_historico_solicitado, criado_em")
+        .eq("tenant_id", tenant_id)
         .execute()
     )
     linhas = resposta.data or []

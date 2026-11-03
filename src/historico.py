@@ -438,7 +438,7 @@ def _obter_client():
 
 
 def upsert_pedidos(
-    pedidos_completos: pd.DataFrame, custos_por_sku: dict[str, float] | None = None
+    pedidos_completos: pd.DataFrame, custos_por_sku: dict[str, float] | None = None, *, tenant_id: str
 ) -> ResultadoUpsert:
     """Insere pedidos novos e atualiza os já existentes (por id_pedido) na
     tabela `pedidos_historico`, e registra um snapshot da execução em
@@ -446,7 +446,11 @@ def upsert_pedidos(
     anteriores que não estejam na planilha atual.
 
     `custos_por_sku`: ver `preparar_pedidos_para_upsert` — repassado como
-    está, opcional."""
+    está, opcional.
+
+    `tenant_id`: empresa dona dos pedidos (ver src/auth.py). O mesmo
+    `id_pedido` em duas empresas são dois pedidos diferentes — a chave de
+    dedup é (tenant_id, id_pedido)."""
     client = _obter_client()
     if client is None:
         raise HistoricoIndisponivel(
@@ -457,6 +461,8 @@ def upsert_pedidos(
         )
 
     registros = preparar_pedidos_para_upsert(pedidos_completos, custos_por_sku)
+    for registro in registros:
+        registro["tenant_id"] = tenant_id
     if not registros:
         return ResultadoUpsert(linhas_recebidas=0, linhas_novas=0, linhas_atualizadas=0)
 
@@ -465,16 +471,23 @@ def upsert_pedidos(
     tamanho_lote = 500
     for inicio in range(0, len(ids), tamanho_lote):
         lote = ids[inicio : inicio + tamanho_lote]
-        resposta = client.table("pedidos_historico").select("id_pedido").in_("id_pedido", lote).execute()
+        resposta = (
+            client.table("pedidos_historico")
+            .select("id_pedido")
+            .eq("tenant_id", tenant_id)
+            .in_("id_pedido", lote)
+            .execute()
+        )
         existentes.update(linha["id_pedido"] for linha in resposta.data)
 
-    client.table("pedidos_historico").upsert(registros, on_conflict="id_pedido").execute()
+    client.table("pedidos_historico").upsert(registros, on_conflict="tenant_id,id_pedido").execute()
 
     linhas_novas = len(set(ids) - existentes)
     linhas_atualizadas = len(set(ids) & existentes)
 
     client.table("snapshots_importacao").insert(
         {
+            "tenant_id": tenant_id,
             "linhas_recebidas": len(registros),
             "linhas_novas": linhas_novas,
             "linhas_atualizadas": linhas_atualizadas,
@@ -487,9 +500,10 @@ def upsert_pedidos(
     )
 
 
-def buscar_historico_completo() -> pd.DataFrame:
-    """Todos os pedidos já importados (de qualquer upload anterior), prontos
-    para `consultar_periodo`. Levanta `HistoricoIndisponivel` se o Supabase
+def buscar_historico_completo(tenant_id: str) -> pd.DataFrame:
+    """Todos os pedidos já importados pela empresa `tenant_id` (de qualquer
+    upload anterior dela, nunca de outra empresa), prontos para
+    `consultar_periodo`. Levanta `HistoricoIndisponivel` se o Supabase
     não estiver configurado."""
     client = _obter_client()
     if client is None:
@@ -505,6 +519,7 @@ def buscar_historico_completo() -> pd.DataFrame:
         resposta = (
             client.table("pedidos_historico")
             .select("*")
+            .eq("tenant_id", tenant_id)
             .range(inicio, inicio + tamanho_pagina - 1)
             .execute()
         )

@@ -85,17 +85,19 @@ class _TabelaFalsa:
                 linhas.append(registro_com_id)
             return _Resposta(self._payload)
         if self._modo == "update":
-            for filtro in self._filtros:
-                if filtro[0] == "eq":
-                    campo, valor = filtro[1], filtro[2]
-                    for linha in linhas:
-                        if linha.get(campo) == valor:
-                            linha.update(self._payload)
+            # Todas as condições .eq() precisam valer (AND), como no Postgres.
+            condicoes = [(f[1], f[2]) for f in self._filtros if f[0] == "eq"]
+            for linha in linhas:
+                if all(linha.get(campo) == valor for campo, valor in condicoes):
+                    linha.update(self._payload)
             return _Resposta([])
 
         resultado = list(linhas)
         for filtro in self._filtros:
-            if filtro[0] == "is" and filtro[2] == "null":
+            if filtro[0] == "eq":
+                campo, valor = filtro[1], filtro[2]
+                resultado = [l for l in resultado if l.get(campo) == valor]
+            elif filtro[0] == "is" and filtro[2] == "null":
                 campo = filtro[1]
                 resultado = [l for l in resultado if l.get(campo) is None]
             elif filtro[0] == "lte":
@@ -110,6 +112,10 @@ class _TabelaFalsa:
 class _ClientFalso:
     def __init__(self, armazenamento: dict | None = None):
         self._armazenamento = armazenamento if armazenamento is not None else {}
+        # Linhas de fixture sem tenant explícito pertencem à empresa dos testes.
+        for linhas in self._armazenamento.values():
+            for linha in linhas:
+                linha.setdefault("tenant_id", "empresa-a")
 
     def table(self, nome):
         return _TabelaFalsa(self._armazenamento, nome)
@@ -136,28 +142,28 @@ def test_registrar_decisoes_sem_supabase_configurado_levanta_erro_especifico(mon
     monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
 
     with pytest.raises(HistoricoIndisponivel):
-        registrar_decisoes([_decisao_valida()])
+        registrar_decisoes([_decisao_valida()], tenant_id="empresa-a")
 
 
 def test_registrar_decisoes_falta_campo_obrigatorio_levanta_decisao_invalida(monkeypatch):
     monkeypatch.setattr(decisoes, "_obter_client", lambda: _ClientFalso())
 
     with pytest.raises(DecisaoInvalida):
-        registrar_decisoes([{"sku": "SKU_X", "decisao": "aceitou"}])  # falta analise_id
+        registrar_decisoes([{"sku": "SKU_X", "decisao": "aceitou"}], tenant_id="empresa-a")  # falta analise_id
 
 
 def test_registrar_decisoes_valor_invalido_em_decisao_levanta_erro(monkeypatch):
     monkeypatch.setattr(decisoes, "_obter_client", lambda: _ClientFalso())
 
     with pytest.raises(DecisaoInvalida):
-        registrar_decisoes([_decisao_valida(decisao="comprou_tudo")])
+        registrar_decisoes([_decisao_valida(decisao="comprou_tudo")], tenant_id="empresa-a")
 
 
 def test_registrar_decisoes_motivo_fora_da_lista_levanta_erro(monkeypatch):
     monkeypatch.setattr(decisoes, "_obter_client", lambda: _ClientFalso())
 
     with pytest.raises(DecisaoInvalida):
-        registrar_decisoes([_decisao_valida(decisao="recusou", motivo="porque_sim")])
+        registrar_decisoes([_decisao_valida(decisao="recusou", motivo="porque_sim")], tenant_id="empresa-a")
 
 
 def test_registrar_decisoes_lote_invalido_nao_grava_nada(monkeypatch):
@@ -165,29 +171,29 @@ def test_registrar_decisoes_lote_invalido_nao_grava_nada(monkeypatch):
     monkeypatch.setattr(decisoes, "_obter_client", lambda: _ClientFalso(armazenamento))
 
     with pytest.raises(DecisaoInvalida):
-        registrar_decisoes([_decisao_valida(sku="SKU_OK"), {"sku": "SKU_RUIM", "decisao": "aceitou"}])
+        registrar_decisoes([_decisao_valida(sku="SKU_OK"), {"sku": "SKU_RUIM", "decisao": "aceitou"}], tenant_id="empresa-a")
 
     assert armazenamento.get("decisoes_compra", []) == []  # tudo ou nada
 
 
-def test_registrar_decisoes_grava_e_preenche_tenant_id_default(monkeypatch):
+def test_registrar_decisoes_grava_sempre_o_tenant_do_usuario(monkeypatch):
     armazenamento: dict = {}
     monkeypatch.setattr(decisoes, "_obter_client", lambda: _ClientFalso(armazenamento))
 
-    resultado = registrar_decisoes([_decisao_valida(), _decisao_valida(sku="SKU_Y", decisao="recusou", motivo="preco")])
+    resultado = registrar_decisoes([_decisao_valida(), _decisao_valida(sku="SKU_Y", decisao="recusou", motivo="preco")], tenant_id="empresa-a")
 
     assert resultado.linhas_recebidas == 2
     assert resultado.linhas_gravadas == 2
     gravados = armazenamento["decisoes_compra"]
     assert len(gravados) == 2
-    assert all(g["tenant_id"] == "default" for g in gravados)
+    assert all(g["tenant_id"] == "empresa-a" for g in gravados)
     assert gravados[1]["motivo"] == "preco"
 
 
 def test_registrar_decisoes_lista_vazia_devolve_zero(monkeypatch):
     monkeypatch.setattr(decisoes, "_obter_client", lambda: _ClientFalso())
 
-    resultado = registrar_decisoes([])
+    resultado = registrar_decisoes([], tenant_id="empresa-a")
     assert resultado.linhas_recebidas == 0
     assert resultado.linhas_gravadas == 0
 
@@ -253,7 +259,7 @@ def test_fechar_resultado_decisoes_sem_supabase_levanta_erro(monkeypatch):
     monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
 
     with pytest.raises(HistoricoIndisponivel):
-        fechar_resultado_decisoes(pd.DataFrame(columns=["data", "sku", "quantidade"]), {}, pd.Timestamp("2026-01-11"))
+        fechar_resultado_decisoes(pd.DataFrame(columns=["data", "sku", "quantidade"]), {}, pd.Timestamp("2026-01-11"), tenant_id="empresa-a")
 
 
 def test_fechar_resultado_decisoes_grava_resultado_via_client_falso(monkeypatch):
@@ -268,7 +274,7 @@ def test_fechar_resultado_decisoes_grava_resultado_via_client_falso(monkeypatch)
     vendas = _vendas_constantes("SKU_X", "2026-01-01", n_dias=10, quantidade=5.0)
     hoje = pd.Timestamp("2026-01-11")
 
-    resultado = fechar_resultado_decisoes(vendas, {"SKU_X": 1000.0}, hoje)
+    resultado = fechar_resultado_decisoes(vendas, {"SKU_X": 1000.0}, hoje, tenant_id="empresa-a")
 
     assert resultado.decisoes_avaliadas == 1  # só a decisão 1 está aberta (is null)
     assert resultado.decisoes_atualizadas == 1
@@ -285,13 +291,13 @@ def test_obter_painel_aprendizado_sem_supabase_levanta_erro(monkeypatch):
     monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
 
     with pytest.raises(HistoricoIndisponivel):
-        obter_painel_aprendizado()
+        obter_painel_aprendizado(tenant_id="empresa-a")
 
 
 def test_obter_painel_aprendizado_sem_nenhuma_decisao_fica_zerado(monkeypatch):
     monkeypatch.setattr(decisoes, "_obter_client", lambda: _ClientFalso({"decisoes_compra": []}))
 
-    painel = obter_painel_aprendizado()
+    painel = obter_painel_aprendizado(tenant_id="empresa-a")
     assert painel["total_decisoes"] == 0
     assert painel["taxa_aceitacao_geral"] is None
     assert painel["por_categoria"] == []
@@ -306,7 +312,7 @@ def test_obter_painel_aprendizado_agrega_taxa_aceitacao_e_motivo(monkeypatch):
     ]
     monkeypatch.setattr(decisoes, "_obter_client", lambda: _ClientFalso({"decisoes_compra": linhas}))
 
-    painel = obter_painel_aprendizado()
+    painel = obter_painel_aprendizado(tenant_id="empresa-a")
 
     assert painel["total_decisoes"] == 4
     assert painel["taxa_aceitacao_geral"] == pytest.approx(0.5)
@@ -335,7 +341,7 @@ def test_obter_painel_aprendizado_calcula_erro_previsao_realizado_separado_por_g
     ]
     monkeypatch.setattr(decisoes, "_obter_client", lambda: _ClientFalso({"decisoes_compra": linhas}))
 
-    painel = obter_painel_aprendizado()
+    painel = obter_painel_aprendizado(tenant_id="empresa-a")
     erro_aceitou = next(e for e in painel["erro_previsao_realizado"] if e["grupo"] == "aceitou")
     erro_corrigiu = next(e for e in painel["erro_previsao_realizado"] if e["grupo"] == "corrigiu")
 
@@ -353,7 +359,7 @@ def test_exportar_decisoes_jsonl_sem_supabase_levanta_erro(monkeypatch):
     monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
 
     with pytest.raises(HistoricoIndisponivel):
-        exportar_decisoes_jsonl()
+        exportar_decisoes_jsonl(tenant_id="empresa-a")
 
 
 def test_exportar_decisoes_csv_sem_supabase_levanta_erro(monkeypatch):
@@ -361,7 +367,7 @@ def test_exportar_decisoes_csv_sem_supabase_levanta_erro(monkeypatch):
     monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
 
     with pytest.raises(HistoricoIndisponivel):
-        exportar_decisoes_csv()
+        exportar_decisoes_csv(tenant_id="empresa-a")
 
 
 def test_exportar_decisoes_jsonl_formato(monkeypatch):
@@ -371,7 +377,7 @@ def test_exportar_decisoes_jsonl_formato(monkeypatch):
     ]
     monkeypatch.setattr(decisoes, "_obter_client", lambda: _ClientFalso({"decisoes_compra": linhas}))
 
-    conteudo = exportar_decisoes_jsonl()
+    conteudo = exportar_decisoes_jsonl(tenant_id="empresa-a")
 
     linhas_decodificadas = [json.loads(l) for l in conteudo.decode("utf-8").splitlines()]
     assert len(linhas_decodificadas) == 2
@@ -383,7 +389,7 @@ def test_exportar_decisoes_csv_formato(monkeypatch):
     linhas = [{"id": 1, "sku": "SKU_X", "decisao": "aceitou", "fatores_previsao": {"demanda_base": 10.0}}]
     monkeypatch.setattr(decisoes, "_obter_client", lambda: _ClientFalso({"decisoes_compra": linhas}))
 
-    conteudo = exportar_decisoes_csv()
+    conteudo = exportar_decisoes_csv(tenant_id="empresa-a")
 
     texto = conteudo.decode("utf-8-sig")
     assert "sku" in texto.splitlines()[0]
@@ -394,5 +400,51 @@ def test_exportar_decisoes_csv_formato(monkeypatch):
 def test_exportar_decisoes_csv_sem_nenhuma_decisao_devolve_vazio(monkeypatch):
     monkeypatch.setattr(decisoes, "_obter_client", lambda: _ClientFalso({"decisoes_compra": []}))
 
-    conteudo = exportar_decisoes_csv()
+    conteudo = exportar_decisoes_csv(tenant_id="empresa-a")
     assert conteudo == b""
+
+
+# ---------------------------------------------------------------------------
+# Isolamento entre empresas (tenant_id vem sempre do usuário autenticado)
+# ---------------------------------------------------------------------------
+
+
+def test_registrar_decisoes_ignora_tenant_id_enviado_pelo_navegador(monkeypatch):
+    armazenamento: dict = {}
+    monkeypatch.setattr(decisoes, "_obter_client", lambda: _ClientFalso(armazenamento))
+
+    registrar_decisoes([_decisao_valida(tenant_id="empresa-b")], tenant_id="empresa-a")
+
+    assert armazenamento["decisoes_compra"][0]["tenant_id"] == "empresa-a"
+
+
+def test_painel_e_exportacao_nunca_mostram_decisoes_de_outra_empresa(monkeypatch):
+    armazenamento = {
+        "decisoes_compra": [
+            {"tenant_id": "empresa-a", "sku": "SKU_A", "decisao": "aceitou", "categoria": "X", "motivo": None},
+            {"tenant_id": "empresa-b", "sku": "SKU_B", "decisao": "recusou", "categoria": "X", "motivo": "preco"},
+        ]
+    }
+    monkeypatch.setattr(decisoes, "_obter_client", lambda: _ClientFalso(armazenamento))
+
+    painel = obter_painel_aprendizado(tenant_id="empresa-a")
+    exportado = exportar_decisoes_jsonl(tenant_id="empresa-a").decode("utf-8")
+
+    assert painel["total_decisoes"] == 1
+    assert "SKU_A" in exportado and "SKU_B" not in exportado
+
+
+def test_fechar_resultado_nunca_altera_decisao_de_outra_empresa(monkeypatch):
+    armazenamento = {
+        "decisoes_compra": [
+            {"id": 1, "tenant_id": "empresa-b", "sku": "SKU_X", "criado_em": "2026-01-01T00:00:00+00:00",
+             "resultado_calculado_em": None},
+        ]
+    }
+    monkeypatch.setattr(decisoes, "_obter_client", lambda: _ClientFalso(armazenamento))
+    vendas = pd.DataFrame({"data": pd.to_datetime(["2026-01-05"]), "sku": ["SKU_X"], "quantidade": [3]})
+
+    resultado = fechar_resultado_decisoes(vendas, {"SKU_X": 10.0}, pd.Timestamp("2026-01-20"), tenant_id="empresa-a")
+
+    assert resultado.decisoes_avaliadas == 0
+    assert armazenamento["decisoes_compra"][0]["resultado_calculado_em"] is None

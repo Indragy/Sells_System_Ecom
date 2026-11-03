@@ -792,7 +792,7 @@ details th,details td,.history th,.history td {
         <svg class="icon" aria-hidden="true"><use href="#i-sun"/></svg>
       </button>
       <button class="iconbtn" id="settingsButton" type="button"
-        aria-label="Configurações" title="Código de acesso">
+        aria-label="Conta" title="Sua conta">
         <svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>
       </button>
     </nav>
@@ -953,24 +953,25 @@ details th,details td,.history th,.history td {
 <div class="settings" id="settings" role="dialog" aria-modal="true"
   aria-labelledby="settingsTitle" aria-describedby="settingsDescription" hidden>
   <div class="settings-card">
-    <div class="eyebrow">Preferências do espaço</div>
-    <h2 id="settingsTitle">Configurações</h2>
+    <div class="eyebrow">Sua conta</div>
+    <h2 id="settingsTitle">Conta</h2>
     <p id="settingsDescription">
-      Se o servidor exigir um código de acesso, informe-o aqui.
-      Ele fica apenas nesta sessão do navegador.
+      Conectado como <b id="accountEmail">—</b>.
+      Os dados da sua empresa ficam separados de qualquer outra conta.
     </p>
-    <label for="accessCode">
-      Código de acesso <span class="muted">· opcional</span>
-    </label>
-    <input type="password" id="accessCode" autocomplete="off"
-      placeholder="Digite seu código">
+    <p class="muted">
+      <a href="/termos" target="_blank" rel="noopener">Termos de Uso</a> ·
+      <a href="/privacidade" target="_blank" rel="noopener">Política de Privacidade</a> ·
+      <a href="#" id="supportLink" hidden>Suporte</a>
+    </p>
     <div class="row">
-      <button class="softbtn" id="cancelSettings" type="button">Cancelar</button>
-      <button class="primary" id="saveSettings" type="button">Salvar</button>
+      <button class="softbtn" id="cancelSettings" type="button">Fechar</button>
+      <button class="primary" id="saveSettings" type="button">Sair da conta</button>
     </div>
   </div>
 </div>
 
+<script src="/auth.js"></script>
 <script>
 /* Abrir o arquivo local usa uma demonstração, sem processar dados.
    No servidor, as rotas originais são usadas.
@@ -990,12 +991,14 @@ const els = {
   send:$('#sendButton'), files:$('#fileInput'),
   chips:$('#attachments'), analysis:$('#analysis'),
   status:$('#status'), settings:$('#settings'),
-  code:$('#accessCode'), insights:$('#insights'),
+  insights:$('#insights'),
   history:$('#historyBody'), appRoot:$('#appRoot'),
   dropOverlay:$('#dropOverlay')
 };
 let history=[], context=null, files=[], busy=false, mode=null, skuList=[];
-const CONV_KEY = CONFIG.demo
+/* Conversa e decisões pendentes ficam neste navegador, separadas por conta
+   (ver chaveDoUsuario) e apagadas no logout. */
+let CONV_KEY = CONFIG.demo
   ? 'alfred-conversation-demo' : 'alfred-conversation';
 const labels={venda:'Vendas',estoque:'Estoque',fornecedor:'Fornecedores'};
 const recognized=name=>Object.keys(labels)
@@ -1110,11 +1113,9 @@ function markdown(src) {
   return out;
 }
 
-/* Acesso e persistência — chaves originais preservadas. */
+/* O token do login é anexado pelo /auth.js a toda chamada /api/. */
 function headers() {
-  let code=null;
-  try{code=sessionStorage.getItem('alfred-access-code')}catch{}
-  return code?{'X-Access-Code':code}:{};
+  return {};
 }
 function persistConversation() {
   try {
@@ -1566,8 +1567,13 @@ const MOTIVOS_DECISAO=[
   ['demanda_diferente_da_prevista','Demanda diferente da prevista'],
   ['outro','Outro']
 ];
-const DECISOES_KEY=CONFIG.demo
+let DECISOES_KEY=CONFIG.demo
   ?'alfred-decisoes-pendentes-demo':'alfred-decisoes-pendentes';
+function chaveDoUsuario(idUsuario) {
+  if(!idUsuario)return;
+  CONV_KEY='alfred-conversation:'+idUsuario;
+  DECISOES_KEY='alfred-decisoes-pendentes:'+idUsuario;
+}
 let decisoesPendentes=[];
 function carregarDecisoesPendentes() {
   try{decisoesPendentes=JSON.parse(localStorage.getItem(DECISOES_KEY))||[]}
@@ -2037,13 +2043,15 @@ function setPanel(open) {
 let settingsReturnFocus;
 function openSettings() {
   settingsReturnFocus=document.activeElement;
-  try {
-    els.code.value=sessionStorage.getItem('alfred-access-code')||'';
-  } catch {els.code.value=''}
+  $('#accountEmail').textContent=window.AlfredAuth?.email||'uso local, sem login';
+  $('#saveSettings').hidden=!window.AlfredAuth?.ativo;
+  const suporte=window.AlfredAuth?.emailSuporte;
+  $('#supportLink').hidden=!suporte;
+  if(suporte)$('#supportLink').href='mailto:'+suporte;
   els.settings.hidden=false;
   els.settings.classList.add('open');
   els.appRoot.inert=true;
-  els.code.focus();
+  $('#cancelSettings').focus();
 }
 function closeSettings() {
   if(!els.settings.classList.contains('open'))return;
@@ -2111,15 +2119,9 @@ $('#themeButton').onclick=()=>{
 };
 $('#settingsButton').onclick=openSettings;
 $('#cancelSettings').onclick=closeSettings;
-$('#saveSettings').onclick=()=>{
-  try {
-    const value=els.code.value.trim();
-    if(value)sessionStorage.setItem('alfred-access-code',value);
-    else sessionStorage.removeItem('alfred-access-code');
-  } catch {
-    showError('O navegador bloqueou o armazenamento do código nesta sessão.');
-  }
-  closeSettings();health();loadHistory();
+$('#saveSettings').onclick=async()=>{
+  closeSettings();
+  await window.AlfredAuth?.sair();
 };
 els.settings.onclick=e=>{
   if(e.target===els.settings)closeSettings();
@@ -2237,12 +2239,30 @@ document.addEventListener('visibilitychange',()=>{
 });
 
 updateThemeButton();
-restoreConversation();
-if(CONFIG.demo&&!context)renderAnalysis(DEMO_ANALYSIS);
-health();
-loadHistory();
-carregarDecisoesPendentes();
-tentarReenviarDecisoesPendentes();
+let appIniciado=false;
+function iniciarApp(sessao) {
+  if(appIniciado)return;
+  appIniciado=true;
+  chaveDoUsuario(sessao?.user?.id);
+  restoreConversation();
+  if(CONFIG.demo&&!context)renderAnalysis(DEMO_ANALYSIS);
+  health();
+  loadHistory();
+  carregarDecisoesPendentes();
+  tentarReenviarDecisoesPendentes();
+}
+if(CONFIG.demo||!window.AlfredAuth) {
+  iniciarApp(null);
+} else {
+  AlfredAuth.iniciar({
+    aoEntrar:iniciarApp,
+    /* Logout: nada da conta anterior fica visível neste navegador. */
+    aoSair:()=>{
+      try{localStorage.removeItem(CONV_KEY);localStorage.removeItem(DECISOES_KEY)}catch{}
+      location.replace('/');
+    }
+  });
+}
 prepareMotion(document);
 startTypewriter();
 els.insights.inert=innerWidth<1000&&!els.insights.classList.contains('open');

@@ -1,4 +1,4 @@
-const CACHE_NAME = "alfred-shell-v1";
+const CACHE_NAME = "alfred-shell-v2";
 const SHELL_URLS = ["/", "/manifest.json", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (event) => {
@@ -22,7 +22,10 @@ self.addEventListener("activate", (event) => {
 // estático do app (HTML/manifest/ícones) ganha fallback offline.
 self.addEventListener("fetch", (event) => {
   const { request } = event;
-  if (request.method !== "GET" || new URL(request.url).pathname.startsWith("/api/")) {
+  const url = new URL(request.url);
+  // Só o próprio site: bibliotecas de terceiros (ex.: login do Supabase na
+  // CDN) e o serviço de login seguem direto para a rede, sem cache.
+  if (request.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/api/")) {
     return;
   }
   event.respondWith(

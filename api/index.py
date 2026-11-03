@@ -25,10 +25,9 @@ Segurança:
     é enviada, logada ou exposta ao navegador.
   - Uploads são validados por extensão, tamanho e quantidade antes de
     tocarem em pandas; nada é gravado em disco (tudo em memória).
-  - Se APP_ACCESS_CODE estiver definida, todo /api/chat e /api/report exige
-    o header X-Access-Code correspondente — evita que a URL pública gaste
-    créditos da API caso alguém a encontre. Sem essa variável, o acesso é
-    aberto (conveniente em desenvolvimento).
+  - Toda rota de dados exige login (Supabase Auth, ver src/auth.py) e só
+    enxerga os dados da empresa do usuário (tenant_id). Em produção o app
+    se recusa a subir sem as chaves do Supabase configuradas.
   - Erros inesperados nunca retornam o traceback ao cliente.
 """
 from __future__ import annotations
@@ -75,6 +74,14 @@ from historico import (  # noqa: E402
     serie_mensal,
     upsert_pedidos,
 )
+from auth import (  # noqa: E402
+    AuthIndisponivel,
+    NaoAutenticado,
+    Usuario,
+    config_publica,
+    esquecer_token,
+    obter_usuario,
+)
 from ingest import (  # noqa: E402
     SchemaError,
     carregar_dados,
@@ -108,32 +115,33 @@ EVENTOS_COMERCIAIS = carregar_calendario_comercial(ROOT_DIR / "data" / "calendar
 
 def _validar_configuracao_producao() -> None:
     """Em produção (VERCEL_ENV=production, variável que o próprio Vercel
-    injeta automaticamente), o chat não pode ficar aberto sem
-    APP_ACCESS_CODE configurado — isso gastaria créditos da API da
-    Anthropic para qualquer um que encontrasse a URL. Levanta
-    RuntimeError para o cold start da function falhar (toda requisição
-    vira 500) até a variável ser configurada, em vez de silenciosamente
-    deixar o chat aberto.
+    injeta automaticamente) o Alfred só sobe com login de verdade
+    configurado (Supabase Auth, ver src/auth.py) e com o banco onde cada
+    empresa tem os próprios dados. Sem isso, levanta RuntimeError para o
+    cold start da function falhar (toda requisição vira 500) até as
+    variáveis serem configuradas — nunca um sistema aberto em produção.
 
-    Fora de produção (desenvolvimento local, preview do Vercel), a mesma
-    ausência só gera um aviso — preview/dev continuam abertos de
-    propósito, como já documentado no topo deste arquivo.
+    Fora de produção (desenvolvimento local, testes), a mesma ausência só
+    gera um aviso e todas as requisições viram o usuário local
+    `auth.USUARIO_DEV`.
     """
     em_producao = os.environ.get("VERCEL_ENV") == "production"
-    tem_codigo_acesso = bool(os.environ.get("APP_ACCESS_CODE"))
-    if tem_codigo_acesso:
+    faltando = [
+        nome
+        for nome in ("SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY")
+        if not os.environ.get(nome)
+    ]
+    if not faltando:
         return
     if em_producao:
         raise RuntimeError(
-            "APP_ACCESS_CODE não está configurada e VERCEL_ENV=production — "
-            "recusando subir em produção com o chat totalmente aberto "
-            "(qualquer um com a URL gastaria créditos da API). Configure a "
-            "variável de ambiente APP_ACCESS_CODE no projeto Vercel antes de "
-            "fazer deploy."
+            f"Variáveis ausentes em produção: {', '.join(faltando)} — recusando subir "
+            "sem login de clientes (Supabase Auth) e sem o banco por empresa. Configure-as "
+            "no projeto Vercel (Settings → Environment Variables) antes de fazer deploy."
         )
     print(
-        "[alfred] aviso: APP_ACCESS_CODE não está configurada — o chat está "
-        "aberto sem controle de acesso neste ambiente."
+        f"[alfred] aviso: {', '.join(faltando)} não configurada(s) — sem login neste "
+        "ambiente; todas as requisições usam o usuário local de desenvolvimento."
     )
 
 
@@ -166,6 +174,11 @@ def manifest() -> FileResponse:
     return FileResponse(PUBLIC_DIR / "manifest.json", media_type="application/manifest+json")
 
 
+@app.get("/auth.js")
+def auth_js() -> FileResponse:
+    return FileResponse(PUBLIC_DIR / "auth.js", media_type="application/javascript")
+
+
 @app.get("/sw.js")
 def service_worker() -> FileResponse:
     return FileResponse(PUBLIC_DIR / "sw.js", media_type="application/javascript")
@@ -186,15 +199,39 @@ def icon_maskable_512() -> FileResponse:
     return FileResponse(PUBLIC_DIR / "icon-maskable-512.png", media_type="image/png")
 
 
+@app.get("/api/config")
+def config() -> dict:
+    """Configuração pública para o navegador: se há login e como falar com o
+    Supabase Auth (URL + chave anon, que é pública por definição)."""
+    return config_publica()
+
+
+@app.post("/api/logout")
+def logout(authorization: Optional[str] = Header(default=None)) -> dict:
+    """O logout de verdade (revogar a sessão) é feito pelo navegador no
+    Supabase Auth; aqui só esquecemos o token do cache local de validação,
+    para ele parar de valer neste servidor imediatamente."""
+    esquecer_token(authorization)
+    return {"ok": True}
+
+
 @app.get("/api/health")
 def health() -> dict:
     return {"status": "ok"}
 
 
-def _checar_acesso(codigo: Optional[str]) -> None:
-    codigo_esperado = os.environ.get("APP_ACCESS_CODE")
-    if codigo_esperado and codigo != codigo_esperado:
-        raise HTTPException(status_code=401, detail="Código de acesso inválido ou ausente.")
+def _usuario_autenticado(authorization: Optional[str]) -> Usuario:
+    """Dono da requisição (ver src/auth.py). 401 sem sessão válida, 503 se o
+    serviço de login não responder — nunca deixa passar sem usuário."""
+    try:
+        return obter_usuario(authorization)
+    except NaoAutenticado as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except AuthIndisponivel as exc:
+        print(f"[alfred] serviço de login indisponível: {exc}")
+        raise HTTPException(
+            status_code=503, detail="O serviço de login está fora do ar. Tente de novo em instantes."
+        ) from exc
 
 
 def _validar_uploads(arquivos: list[UploadFile]) -> None:
@@ -261,9 +298,9 @@ async def chat(
     files: list[UploadFile] = File(default=[]),
     history: str = Form("[]"),
     analysis_context: str = Form("null"),
-    x_access_code: Optional[str] = Header(default=None, alias="X-Access-Code"),
+    authorization: Optional[str] = Header(default=None),
 ) -> JSONResponse:
-    _checar_acesso(x_access_code)
+    usuario = _usuario_autenticado(authorization)
 
     historico = _parse_json_seguro(history, [])
     contexto_anterior = _parse_json_seguro(analysis_context, None)
@@ -372,7 +409,7 @@ async def chat(
             # cadastrado aqui simplesmente não entra no mapa (custo
             # desconhecido, não vira zero).
             custos_por_sku = dados_carregados.fornecedores.groupby("sku")["custo_unitario"].mean().to_dict()
-            upsert_pedidos(vendas_completa, custos_por_sku=custos_por_sku)
+            upsert_pedidos(vendas_completa, custos_por_sku=custos_por_sku, tenant_id=usuario.tenant_id)
         except HistoricoIndisponivel:
             pass
         except Exception as exc:
@@ -423,7 +460,7 @@ async def chat(
     # período consultar (ver SYSTEM_PROMPT_CHAT, regra 6).
     if periodo_solicitado:
         try:
-            pedidos_historico = buscar_historico_completo()
+            pedidos_historico = buscar_historico_completo(usuario.tenant_id)
             if pedidos_historico.empty:
                 reply += (
                     "\n\n_Ainda não há histórico de pedidos salvo — envie as planilhas pelo "
@@ -454,6 +491,7 @@ async def chat(
             gerou_documentos=bool(documentos),
             periodo_historico_solicitado=periodo_solicitado,
             teve_analise_contexto=payload is not None,
+            tenant_id=usuario.tenant_id,
         )
     except HistoricoIndisponivel:
         pass
@@ -474,7 +512,7 @@ async def chat(
 async def backtest(
     files: list[UploadFile] = File(default=[]),
     janela_dias: int = Form(90),
-    x_access_code: Optional[str] = Header(default=None, alias="X-Access-Code"),
+    authorization: Optional[str] = Header(default=None),
 ) -> JSONResponse:
     """Roda o backtest (src/backtest.py) sobre as 3 planilhas enviadas:
     estima em R$ quanto o Alfred teria evitado em ruptura e em capital
@@ -486,7 +524,7 @@ async def backtest(
     backtest.PREMISSAS_BACKTEST) — nunca um R$ sem o contexto de como foi
     calculado.
     """
-    _checar_acesso(x_access_code)
+    usuario = _usuario_autenticado(authorization)
 
     arquivos_validos = [f for f in files if f is not None and f.filename]
     if not arquivos_validos:
@@ -558,7 +596,7 @@ async def backtest_comparativo(
     files: list[UploadFile] = File(default=[]),
     janela_dias: int = Form(180),
     passo_dias: int = Form(7),
-    x_access_code: Optional[str] = Header(default=None, alias="X-Access-Code"),
+    authorization: Optional[str] = Header(default=None),
 ) -> JSONResponse:
     """Roda o backtest comparativo em janela deslizante (Parte 2 da Fase 2,
     `backtest.executar_backtest_comparativo`) sobre as 3 planilhas
@@ -570,7 +608,7 @@ async def backtest_comparativo(
     `backtest.PREMISSAS_BACKTEST_COMPARATIVO`) e os casos em que o método
     novo perdeu — nunca escondidos (critério de aprovação 2.6 do plano da
     Fase 2)."""
-    _checar_acesso(x_access_code)
+    usuario = _usuario_autenticado(authorization)
 
     arquivos_validos = [f for f in files if f is not None and f.filename]
     if not arquivos_validos:
@@ -649,7 +687,7 @@ _MEDIA_TYPE_POR_FORMATO = {
 @app.post("/api/exportar")
 async def exportar(
     corpo: dict = Body(...),
-    x_access_code: Optional[str] = Header(default=None, alias="X-Access-Code"),
+    authorization: Optional[str] = Header(default=None),
 ) -> Response:
     """Exporta em PDF, XLSX ou CSV (ver src/exportacao.py) um documento ou
     plano de compras que o chat já gerou — reaproveita o `payload`/
@@ -664,7 +702,7 @@ async def exportar(
     "plano_de_compras" — só importa para "xlsx"/"csv": decide qual
     payload/planilha `analysis_context` representa)}.
     """
-    _checar_acesso(x_access_code)
+    usuario = _usuario_autenticado(authorization)
 
     formato = corpo.get("formato")
     if formato not in _MEDIA_TYPE_POR_FORMATO:
@@ -728,9 +766,9 @@ async def exportar(
 
 
 @app.get("/api/report")
-def report(x_access_code: Optional[str] = Header(default=None, alias="X-Access-Code")) -> JSONResponse:
+def report(authorization: Optional[str] = Header(default=None)) -> JSONResponse:
     """Endpoint legado: gera o relatório único (mesmo formato da CLI)."""
-    _checar_acesso(x_access_code)
+    usuario = _usuario_autenticado(authorization)
 
     try:
         dados = carregar_dados(
@@ -762,14 +800,14 @@ def report(x_access_code: Optional[str] = Header(default=None, alias="X-Access-C
 
 @app.get("/api/historico/{nome_periodo}")
 def historico_periodo(
-    nome_periodo: str, x_access_code: Optional[str] = Header(default=None, alias="X-Access-Code")
+    nome_periodo: str, authorization: Optional[str] = Header(default=None)
 ) -> JSONResponse:
     """Consulta o histórico persistente de pedidos por período nomeado (ex.:
     mes_atual, trimestre_anterior, ultimos_90_dias — ver /api/historico para a
     lista completa). Requer SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY
     configuradas; sem isso, retorna 501 explicando o que falta, nunca um erro
     genérico."""
-    _checar_acesso(x_access_code)
+    usuario = _usuario_autenticado(authorization)
 
     if nome_periodo not in listar_periodos_disponiveis():
         raise HTTPException(
@@ -778,7 +816,7 @@ def historico_periodo(
         )
 
     try:
-        pedidos = buscar_historico_completo()
+        pedidos = buscar_historico_completo(usuario.tenant_id)
     except HistoricoIndisponivel as exc:
         raise HTTPException(status_code=501, detail=str(exc)) from exc
 
@@ -795,9 +833,9 @@ def historico_periodo(
 
 @app.get("/api/historico")
 def historico_periodos_disponiveis(
-    x_access_code: Optional[str] = Header(default=None, alias="X-Access-Code")
+    authorization: Optional[str] = Header(default=None)
 ) -> JSONResponse:
-    _checar_acesso(x_access_code)
+    usuario = _usuario_autenticado(authorization)
     return JSONResponse({"periodos_disponiveis": listar_periodos_disponiveis()})
 
 
@@ -805,7 +843,7 @@ def historico_periodos_disponiveis(
 def dashboard_dados(
     desde: Optional[str] = None,
     ate: Optional[str] = None,
-    x_access_code: Optional[str] = Header(default=None, alias="X-Access-Code"),
+    authorization: Optional[str] = Header(default=None),
 ) -> JSONResponse:
     """Métricas agregadas para o dashboard do banco de dados: visão geral do
     histórico de pedidos, série mensal (para o gráfico de tendência) e
@@ -821,10 +859,10 @@ def dashboard_dados(
     existe no histórico, para a página desenhar os seletores de data já com
     limites corretos.
     """
-    _checar_acesso(x_access_code)
+    usuario = _usuario_autenticado(authorization)
 
     try:
-        pedidos = buscar_historico_completo()
+        pedidos = buscar_historico_completo(usuario.tenant_id)
     except HistoricoIndisponivel as exc:
         raise HTTPException(status_code=501, detail=str(exc)) from exc
 
@@ -860,7 +898,7 @@ def dashboard_dados(
             serie = serie_mensal(pedidos_periodo, meses=12, referencia=referencia)
 
     try:
-        estatisticas_chat = obter_estatisticas(desde=desde, ate=ate)
+        estatisticas_chat = obter_estatisticas(desde=desde, ate=ate, tenant_id=usuario.tenant_id)
     except HistoricoIndisponivel:
         estatisticas_chat = None
 
@@ -879,7 +917,7 @@ def dashboard_dados(
 @app.post("/api/decisoes")
 async def registrar_decisoes_endpoint(
     corpo: dict = Body(...),
-    x_access_code: Optional[str] = Header(default=None, alias="X-Access-Code"),
+    authorization: Optional[str] = Header(default=None),
 ) -> JSONResponse:
     """Registra a decisão do comprador sobre uma ou mais sugestões do
     Alfred (Parte 3 da Fase 2, ver src/decisoes.py): cada item de
@@ -895,14 +933,14 @@ async def registrar_decisoes_endpoint(
     esta rota devolve erro explícito (501/400) em vez de fingir sucesso —
     o frontend deve guardar a decisão em localStorage e tentar reenviar
     depois (nunca perder a sugestão silenciosamente)."""
-    _checar_acesso(x_access_code)
+    usuario = _usuario_autenticado(authorization)
 
     decisoes_recebidas = corpo.get("decisoes")
     if not isinstance(decisoes_recebidas, list) or not decisoes_recebidas:
         raise HTTPException(status_code=400, detail="'decisoes' deve ser uma lista não vazia.")
 
     try:
-        resultado = registrar_decisoes(decisoes_recebidas)
+        resultado = registrar_decisoes(decisoes_recebidas, tenant_id=usuario.tenant_id)
     except DecisaoInvalida as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except HistoricoIndisponivel as exc:
@@ -915,7 +953,7 @@ async def registrar_decisoes_endpoint(
 async def fechar_resultado_decisoes_endpoint(
     files: list[UploadFile] = File(default=[]),
     periodo_minimo_dias: int = Form(1),
-    x_access_code: Optional[str] = Header(default=None, alias="X-Access-Code"),
+    authorization: Optional[str] = Header(default=None),
 ) -> JSONResponse:
     """Fecha o ciclo das decisões já registradas (Parte 3 da Fase 2, item
     3.4): a partir das 3 planilhas enviadas AGORA (a venda já registrada e
@@ -925,7 +963,7 @@ async def fechar_resultado_decisoes_endpoint(
     `decisoes.calcular_resultados_decisoes` para a conta e suas
     limitações (mesma reconstrução retroativa do backtest, sem snapshot
     diário de estoque)."""
-    _checar_acesso(x_access_code)
+    usuario = _usuario_autenticado(authorization)
 
     arquivos_validos = [f for f in files if f is not None and f.filename]
     if not arquivos_validos:
@@ -978,7 +1016,7 @@ async def fechar_resultado_decisoes_endpoint(
 
     try:
         resultado = fechar_resultado_decisoes(
-            dados_carregados.vendas, estoque_atual_por_sku, hoje, periodo_minimo_dias=periodo_minimo_dias
+            dados_carregados.vendas, estoque_atual_por_sku, hoje, periodo_minimo_dias=periodo_minimo_dias, tenant_id=usuario.tenant_id
         )
     except HistoricoIndisponivel as exc:
         raise HTTPException(status_code=501, detail=str(exc)) from exc
@@ -989,7 +1027,7 @@ async def fechar_resultado_decisoes_endpoint(
 
 
 @app.get("/api/decisoes/painel")
-def painel_decisoes(x_access_code: Optional[str] = Header(default=None, alias="X-Access-Code")) -> JSONResponse:
+def painel_decisoes(authorization: Optional[str] = Header(default=None)) -> JSONResponse:
     """Painel simples de aprendizado (Parte 3 da Fase 2, item 3.5): taxa de
     aceitação por categoria e por motivo, e o erro de previsão realizado
     nas decisões já fechadas (ver /api/decisoes/resultado), separado entre
@@ -997,10 +1035,10 @@ def painel_decisoes(x_access_code: Optional[str] = Header(default=None, alias="X
     erra segundo o comprador. Requer SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY
     configuradas; sem isso, 501, mesmo padrão dos outros endpoints de
     histórico."""
-    _checar_acesso(x_access_code)
+    usuario = _usuario_autenticado(authorization)
 
     try:
-        painel = obter_painel_aprendizado()
+        painel = obter_painel_aprendizado(tenant_id=usuario.tenant_id)
     except HistoricoIndisponivel as exc:
         raise HTTPException(status_code=501, detail=str(exc)) from exc
 

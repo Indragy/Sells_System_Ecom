@@ -442,11 +442,22 @@ Livre e Shopee (estoque e fornecedores de verdade):
 - **A `ANTHROPIC_API_KEY` nunca sai do servidor.** Ela é lida apenas de
   variável de ambiente em `api/index.py`/`src/ai_report.py`; o navegador
   nunca a recebe, e ela nunca é logada.
-- **Código de acesso opcional (`APP_ACCESS_CODE`).** Se definida, todo
-  `/api/chat` e `/api/report` exige o header `X-Access-Code` correspondente
-  (a interface de chat pede esse código uma vez, no ícone de engrenagem, e
-  guarda em `sessionStorage` — nunca em disco). Sem essa variável, o acesso
-  fica aberto (conveniente só em desenvolvimento local).
+- **Login individual por empresa (Supabase Auth, `src/auth.py` +
+  `public/auth.js`).** Cada cliente cria a conta com e-mail e senha (hash
+  bcrypt feito pelo próprio Supabase Auth — o Alfred nunca vê a senha),
+  confirma o e-mail e pode recuperar a senha. Toda rota de dados exige
+  `Authorization: Bearer <token>`, conferido no Supabase a cada requisição
+  (cache de 60 s; o logout invalida na hora). Cada empresa só lê e grava
+  os próprios dados: `tenant_id` = id do usuário, aplicado pelo servidor
+  em toda consulta (nunca o que vem do navegador). Em produção o app se
+  recusa a subir sem `SUPABASE_URL`, `SUPABASE_ANON_KEY` e
+  `SUPABASE_SERVICE_ROLE_KEY`; sem elas, em desenvolvimento local, não há
+  login (todas as requisições usam um usuário local). O antigo
+  `APP_ACCESS_CODE` foi removido.
+- **Banco versionado:** as mudanças de esquema ficam em
+  `supabase/migrations/` (aplicar em ordem no SQL Editor do Supabase ou com
+  `supabase db push`). RLS ligado em todas as tabelas, sem policy para
+  `anon`/`authenticated`: o navegador nunca lê o banco direto.
 - **Uploads validados antes de tocar em pandas:** extensão `.csv`
   obrigatória, no máximo 3 arquivos, limite de 2MB por arquivo — tudo em
   memória, nada é gravado em disco.

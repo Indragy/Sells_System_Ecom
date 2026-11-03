@@ -112,15 +112,16 @@ def _validar_decisao(decisao: dict) -> None:
         )
 
 
-def _preparar_registro(decisao: dict) -> dict:
+def _preparar_registro(decisao: dict, tenant_id: str) -> dict:
     _validar_decisao(decisao)
     registro = {campo: decisao.get(campo) for campo in CAMPOS_DECISAO_COMPRA}
-    if not registro.get("tenant_id"):
-        registro["tenant_id"] = "default"
+    # Sempre o tenant do usuário autenticado — nunca o que veio no corpo da
+    # requisição (o navegador poderia mandar o tenant de outra empresa).
+    registro["tenant_id"] = tenant_id
     return registro
 
 
-def registrar_decisoes(decisoes: list[dict]) -> ResultadoRegistroDecisoes:
+def registrar_decisoes(decisoes: list[dict], *, tenant_id: str) -> ResultadoRegistroDecisoes:
     """Grava uma ou mais decisões do comprador na tabela `decisoes_compra`.
 
     Levanta `HistoricoIndisponivel` se o Supabase não estiver configurado, e
@@ -140,7 +141,7 @@ def registrar_decisoes(decisoes: list[dict]) -> ResultadoRegistroDecisoes:
     if not decisoes:
         return ResultadoRegistroDecisoes(linhas_recebidas=0, linhas_gravadas=0)
 
-    registros = [_preparar_registro(decisao) for decisao in decisoes]
+    registros = [_preparar_registro(decisao, tenant_id) for decisao in decisoes]
     client.table(TABELA_DECISOES).insert(registros).execute()
 
     return ResultadoRegistroDecisoes(linhas_recebidas=len(decisoes), linhas_gravadas=len(registros))
@@ -231,6 +232,8 @@ def fechar_resultado_decisoes(
     estoque_atual_por_sku: dict[str, float],
     hoje: pd.Timestamp,
     periodo_minimo_dias: int = 1,
+    *,
+    tenant_id: str,
 ) -> ResultadoFechamento:
     """Busca decisões ainda sem resultado (gravadas há pelo menos
     `periodo_minimo_dias`), calcula o resultado real de cada uma (ver
@@ -247,6 +250,7 @@ def fechar_resultado_decisoes(
     resposta = (
         client.table(TABELA_DECISOES)
         .select("id, sku, criado_em")
+        .eq("tenant_id", tenant_id)
         .is_("resultado_calculado_em", "null")
         .lte("criado_em", limite)
         .execute()
@@ -256,7 +260,7 @@ def fechar_resultado_decisoes(
     resultados = calcular_resultados_decisoes(decisoes_abertas, vendas_historico, estoque_atual_por_sku, hoje)
     for resultado in resultados:
         id_decisao = resultado.pop("id")
-        client.table(TABELA_DECISOES).update(resultado).eq("id", id_decisao).execute()
+        client.table(TABELA_DECISOES).update(resultado).eq("id", id_decisao).eq("tenant_id", tenant_id).execute()
 
     return ResultadoFechamento(decisoes_avaliadas=len(decisoes_abertas), decisoes_atualizadas=len(resultados))
 
@@ -353,7 +357,7 @@ def _agregar_painel(linhas: list[dict]) -> dict:
     }
 
 
-def obter_painel_aprendizado() -> dict:
+def obter_painel_aprendizado(*, tenant_id: str) -> dict:
     """Painel simples de aprendizado (ver plano da Fase 2, item 3.5): taxa
     de aceitação por categoria e por motivo, e o erro de previsão realizado
     nas decisões já fechadas, separado entre quem aceitou e quem corrigiu o
@@ -372,6 +376,7 @@ def obter_painel_aprendizado() -> dict:
             "decisao, categoria, motivo, previsao_demanda_diaria, criado_em, "
             "resultado_calculado_em, resultado_vendeu_qtd"
         )
+        .eq("tenant_id", tenant_id)
         .execute()
     )
     return _agregar_painel(resposta.data or [])
@@ -383,12 +388,18 @@ def obter_painel_aprendizado() -> dict:
 # ---------------------------------------------------------------------------
 
 
-def _buscar_todas_decisoes(client) -> list[dict]:
+def _buscar_todas_decisoes(client, tenant_id: str) -> list[dict]:
     registros: list[dict] = []
     tamanho_pagina = 1000
     inicio = 0
     while True:
-        resposta = client.table(TABELA_DECISOES).select("*").range(inicio, inicio + tamanho_pagina - 1).execute()
+        resposta = (
+            client.table(TABELA_DECISOES)
+            .select("*")
+            .eq("tenant_id", tenant_id)
+            .range(inicio, inicio + tamanho_pagina - 1)
+            .execute()
+        )
         pagina = resposta.data or []
         registros.extend(pagina)
         if len(pagina) < tamanho_pagina:
@@ -397,7 +408,7 @@ def _buscar_todas_decisoes(client) -> list[dict]:
     return registros
 
 
-def exportar_decisoes_jsonl() -> bytes:
+def exportar_decisoes_jsonl(*, tenant_id: str) -> bytes:
     """Dump de toda a tabela `decisoes_compra` em JSONL (um registro por
     linha) — formato pronto para um dataset de avaliação ou indexação em
     RAG futura. Read-only: nenhum treinamento, nenhum fine-tuning aqui."""
@@ -407,7 +418,7 @@ def exportar_decisoes_jsonl() -> bytes:
             "Exportação de decisões não disponível: defina SUPABASE_URL e "
             "SUPABASE_SERVICE_ROLE_KEY nas variáveis de ambiente."
         )
-    linhas = _buscar_todas_decisoes(client)
+    linhas = _buscar_todas_decisoes(client, tenant_id)
     buffer = io.StringIO()
     for linha in linhas:
         buffer.write(json.dumps(linha, ensure_ascii=False, default=str))
@@ -415,7 +426,7 @@ def exportar_decisoes_jsonl() -> bytes:
     return buffer.getvalue().encode("utf-8")
 
 
-def exportar_decisoes_csv() -> bytes:
+def exportar_decisoes_csv(*, tenant_id: str) -> bytes:
     """Mesmo dump de `exportar_decisoes_jsonl`, em CSV (colunas da tabela
     `decisoes_compra`) — `fatores_previsao` (jsonb) vai serializado como
     texto JSON numa única célula."""
@@ -425,7 +436,7 @@ def exportar_decisoes_csv() -> bytes:
             "Exportação de decisões não disponível: defina SUPABASE_URL e "
             "SUPABASE_SERVICE_ROLE_KEY nas variáveis de ambiente."
         )
-    linhas = _buscar_todas_decisoes(client)
+    linhas = _buscar_todas_decisoes(client, tenant_id)
     if not linhas:
         return b""
 

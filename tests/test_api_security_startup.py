@@ -25,10 +25,19 @@ _CODIGO_IMPORTAR_INDEX = (
 )
 
 
+_VARIAVEIS_LOGIN = ("SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY")
+_LOGIN_COMPLETO = {
+    "SUPABASE_URL": "https://exemplo.supabase.co",
+    "SUPABASE_ANON_KEY": "anon-publica",
+    "SUPABASE_SERVICE_ROLE_KEY": "service-role-secreta",
+}
+
+
 def _rodar_import_em_subprocesso(env_extra: dict[str, str]) -> subprocess.CompletedProcess:
     import os
 
-    env = {k: v for k, v in os.environ.items() if k not in ("VERCEL_ENV", "APP_ACCESS_CODE")}
+    removidas = ("VERCEL_ENV", "APP_ACCESS_CODE", *_VARIAVEIS_LOGIN)
+    env = {k: v for k, v in os.environ.items() if k not in removidas}
     env.update(env_extra)
     return subprocess.run(
         [sys.executable, "-c", _CODIGO_IMPORTAR_INDEX],
@@ -39,26 +48,37 @@ def _rodar_import_em_subprocesso(env_extra: dict[str, str]) -> subprocess.Comple
     )
 
 
-def test_producao_sem_codigo_de_acesso_recusa_subir():
+def test_producao_sem_login_configurado_recusa_subir():
     resultado = _rodar_import_em_subprocesso({"VERCEL_ENV": "production"})
     assert resultado.returncode != 0
-    assert "APP_ACCESS_CODE" in resultado.stderr
+    assert "SUPABASE_ANON_KEY" in resultado.stderr
     assert "RuntimeError" in resultado.stderr
 
 
-def test_producao_com_codigo_de_acesso_sobe_normalmente():
-    resultado = _rodar_import_em_subprocesso(
-        {"VERCEL_ENV": "production", "APP_ACCESS_CODE": "um-codigo-qualquer"}
-    )
+def test_producao_com_login_pela_metade_recusa_subir():
+    # Só a URL não basta: sem a chave anon não há login, sem a service_role
+    # não há banco por empresa.
+    resultado = _rodar_import_em_subprocesso({"VERCEL_ENV": "production", "SUPABASE_URL": "https://x.supabase.co"})
+    assert resultado.returncode != 0
+    assert "SUPABASE_SERVICE_ROLE_KEY" in resultado.stderr
+
+
+def test_codigo_de_acesso_antigo_nao_substitui_o_login_em_producao():
+    resultado = _rodar_import_em_subprocesso({"VERCEL_ENV": "production", "APP_ACCESS_CODE": "um-codigo"})
+    assert resultado.returncode != 0
+
+
+def test_producao_com_login_configurado_sobe_normalmente():
+    resultado = _rodar_import_em_subprocesso({"VERCEL_ENV": "production", **_LOGIN_COMPLETO})
     assert resultado.returncode == 0, resultado.stderr
 
 
-def test_fora_de_producao_sem_codigo_de_acesso_so_avisa_e_sobe():
+def test_fora_de_producao_sem_login_so_avisa_e_sobe():
     resultado = _rodar_import_em_subprocesso({})
     assert resultado.returncode == 0, resultado.stderr
     assert "aviso" in resultado.stdout.lower()
 
 
-def test_preview_do_vercel_sem_codigo_de_acesso_so_avisa_e_sobe():
+def test_preview_do_vercel_sem_login_so_avisa_e_sobe():
     resultado = _rodar_import_em_subprocesso({"VERCEL_ENV": "preview"})
     assert resultado.returncode == 0, resultado.stderr
