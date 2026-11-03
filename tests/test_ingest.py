@@ -467,3 +467,27 @@ def test_em_promocao_valor_invalido_e_descartada_sem_derrubar_o_upload():
     assert "em_promocao" not in dados.vendas.columns
     assert len(dados.vendas) == 1  # linha continua processada, só a coluna é descartada
     assert any("em_promocao" in aviso for aviso in dados.avisos)
+
+
+def test_csv_em_cp1252_do_excel_brasileiro_e_lido_sem_erro():
+    # Excel no Windows em português salva CSV em cp1252, não UTF-8.
+    estoque = "sku,produto,estoque_atual,estoque_minimo,deposito\nSKU001,Fone Bluetooth Ação,50,5,Depósito Central\n"
+    buffer = io.BytesIO(estoque.encode("cp1252"))
+    buffer.name = "estoque.csv"
+    dados = carregar_dados(_bytes(VENDAS_BASE), buffer, _bytes(FORNECEDORES_BASE))
+    assert dados.estoque.iloc[0]["produto"] == "Fone Bluetooth Ação"
+
+
+@pytest.mark.parametrize(
+    "conteudo, nome",
+    [
+        (b"\x00\xff\xfe lixo binario \x81\x8d", "vendas.csv"),
+        (b"", "vendas.csv"),
+        (b"isto nao e um xlsx", "vendas.xlsx"),
+    ],
+)
+def test_arquivo_corrompido_ou_vazio_vira_schema_error_e_nunca_excecao_crua(conteudo, nome):
+    buffer = io.BytesIO(conteudo)
+    buffer.name = nome
+    with pytest.raises(SchemaError):
+        carregar_dados(buffer, _bytes(ESTOQUE_BASE), _bytes(FORNECEDORES_BASE))

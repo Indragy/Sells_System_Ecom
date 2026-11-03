@@ -109,3 +109,21 @@ def test_teto_de_orcamento_novo_na_mensagem_sobrescreve_o_anterior_sem_aviso_de_
 
     assert payload_2["financeiro"]["teto_orcamento_percentual"] == 80
     assert "mantive o teto de orçamento" not in corpo_2["reply"]
+
+
+def test_upload_de_arquivo_corrompido_vira_mensagem_amigavel_no_chat_e_nunca_500():
+    client = TestClient(app, raise_server_exceptions=False)
+    resposta = client.post(
+        "/api/chat",
+        data={"message": "analise"},
+        files=[
+            ("files", ("vendas.csv", b"\x00\xff\xfe lixo binario", "text/csv")),
+            ("files", ("estoque.csv", ESTOQUE_CSV, "text/csv")),
+            ("files", ("fornecedores.csv", FORNECEDORES_CSV, "text/csv")),
+        ],
+    )
+    # No chat, problema de formato vira uma resposta na própria conversa
+    # (mesmo padrão dos outros erros de planilha), nunca um 500.
+    assert resposta.status_code == 200
+    assert "problema de formato" in resposta.json()["reply"]
+    assert "Traceback" not in resposta.text

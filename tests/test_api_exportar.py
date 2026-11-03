@@ -72,3 +72,33 @@ def test_exportar_xlsx_sem_analysis_context_devolve_400():
     client = TestClient(app)
     resposta = client.post("/api/exportar", json={"formato": "xlsx"})
     assert resposta.status_code == 400
+
+
+@pytest.mark.parametrize(
+    "corpo",
+    [
+        {"formato": "xlsx", "analysis_context": {"skus": "nao-e-lista"}},
+        {"formato": "csv", "analysis_context": "nao-e-objeto"},
+        {"formato": "xlsx", "analysis_context": {"skus": [{"sku": "A"}], "financeiro": "lixo"}},
+        {"formato": "pdf", "documento": "nao-e-objeto"},
+        {"formato": "pdf", "documento": {"name": "x", "content": 123}},
+    ],
+)
+def test_exportar_payload_malformado_vira_400_e_nunca_500(corpo):
+    # O corpo vem do navegador (pode estar adulterado ou ser de uma versão
+    # antiga do app): dado inválido é erro do pedido (400), nunca do servidor.
+    client = TestClient(app, raise_server_exceptions=False)
+    resposta = client.post("/api/exportar", json=corpo)
+    assert resposta.status_code == 400
+    assert "Traceback" not in resposta.text
+
+
+def test_exportar_pdf_nome_com_caracteres_de_cabecalho_e_sanitizado():
+    client = TestClient(app)
+    resposta = client.post(
+        "/api/exportar",
+        json={"formato": "pdf", "documento": {"name": 'rel"\r\nX-Injetado: 1.md', "content": "# Título\n\ntexto"}},
+    )
+    assert resposta.status_code == 200
+    assert "X-Injetado" not in resposta.headers
+    assert '"' not in resposta.headers["content-disposition"].split("filename=")[1].strip('"')

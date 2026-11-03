@@ -54,7 +54,33 @@ def _ler_planilha(caminho, nome_planilha: str) -> pd.DataFrame:
                 f"{nome_planilha}: para ler arquivos Excel (.xlsx/.xls) é necessário o pacote "
                 "'openpyxl' instalado no servidor."
             ) from exc
-    return pd.read_csv(caminho)
+        except Exception as exc:  # arquivo corrompido, protegido por senha, extensão trocada etc.
+            raise SchemaError(
+                f"{nome_planilha}: não consegui abrir o arquivo como planilha Excel — ele pode estar "
+                "corrompido, protegido por senha ou não ser realmente um .xlsx/.xls."
+            ) from exc
+
+    # Excel no Windows em português salva CSV em cp1252 (Latin-1), não UTF-8:
+    # tenta UTF-8 primeiro e, se a decodificação falhar, relê em cp1252 em vez
+    # de derrubar o upload inteiro por causa de um "ç" ou "ã".
+    for codificacao in ("utf-8-sig", "cp1252"):
+        if hasattr(caminho, "seek"):
+            caminho.seek(0)
+        try:
+            return pd.read_csv(caminho, encoding=codificacao)
+        except UnicodeDecodeError:
+            continue
+        except pd.errors.EmptyDataError as exc:
+            raise SchemaError(f"{nome_planilha}: o arquivo está vazio.") from exc
+        except (pd.errors.ParserError, ValueError) as exc:
+            raise SchemaError(
+                f"{nome_planilha}: não consegui ler o arquivo como CSV — verifique se ele é uma "
+                "planilha separada por vírgulas e não um arquivo de outro tipo."
+            ) from exc
+    raise SchemaError(
+        f"{nome_planilha}: não consegui ler o texto do arquivo (codificação desconhecida) — "
+        "salve a planilha novamente como CSV UTF-8 e envie de novo."
+    )
 
 
 def extrair_arquivos_zip(dados: bytes, limite_bytes_por_arquivo: int) -> dict[str, bytes]:

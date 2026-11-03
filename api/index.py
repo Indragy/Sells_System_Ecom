@@ -36,6 +36,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Optional
@@ -671,11 +672,18 @@ async def exportar(
 
     if formato == "pdf":
         documento = corpo.get("documento") or {}
+        if not isinstance(documento, dict):
+            raise HTTPException(status_code=400, detail="'documento' deve ser um objeto com 'name' e 'content'.")
         conteudo_markdown = documento.get("content")
-        if not conteudo_markdown:
+        if not conteudo_markdown or not isinstance(conteudo_markdown, str):
             raise HTTPException(status_code=400, detail="'documento.content' é obrigatório para exportar em PDF.")
-        nome_base = Path(documento.get("name") or "relatorio").stem
-        conteudo = gerar_pdf_documento(nome_base, conteudo_markdown)
+        # Só o nome-base, sem caracteres que quebrem o cabeçalho Content-Disposition.
+        nome_base = re.sub(r"[^\w.-]", "_", Path(str(documento.get("name") or "relatorio")).stem) or "relatorio"
+        try:
+            conteudo = gerar_pdf_documento(nome_base, conteudo_markdown)
+        except Exception as exc:
+            print(f"[alfred] erro ao gerar PDF: {exc!r}")
+            raise HTTPException(status_code=400, detail="Não consegui montar o PDF a partir deste documento.") from exc
         nome_arquivo = f"{nome_base}.pdf"
     else:
         payload = corpo.get("analysis_context")
@@ -683,20 +691,34 @@ async def exportar(
             raise HTTPException(
                 status_code=400, detail="'analysis_context' é obrigatório para exportar em XLSX/CSV."
             )
+        if not isinstance(payload, dict):
+            raise HTTPException(status_code=400, detail="'analysis_context' deve ser um objeto.")
         tipo = corpo.get("tipo") or "plano_de_compras"
-        if tipo == "backtest_comparativo":
-            if formato == "xlsx":
-                conteudo = gerar_xlsx_backtest_comparativo(payload)
-                nome_arquivo = "backtest_comparativo.xlsx"
+        chave_linhas = "skus" if tipo != "backtest_comparativo" else None
+        if chave_linhas and not isinstance(payload.get(chave_linhas) or [], list):
+            raise HTTPException(status_code=400, detail="'analysis_context.skus' deve ser uma lista de SKUs.")
+        try:
+            if tipo == "backtest_comparativo":
+                if formato == "xlsx":
+                    conteudo = gerar_xlsx_backtest_comparativo(payload)
+                    nome_arquivo = "backtest_comparativo.xlsx"
+                else:
+                    conteudo = gerar_csv_backtest_comparativo(payload)
+                    nome_arquivo = "backtest_comparativo.csv"
+            elif formato == "xlsx":
+                conteudo = gerar_xlsx_plano_compras(payload)
+                nome_arquivo = "plano_de_compras.xlsx"
             else:
-                conteudo = gerar_csv_backtest_comparativo(payload)
-                nome_arquivo = "backtest_comparativo.csv"
-        elif formato == "xlsx":
-            conteudo = gerar_xlsx_plano_compras(payload)
-            nome_arquivo = "plano_de_compras.xlsx"
-        else:
-            conteudo = gerar_csv_plano_compras(payload)
-            nome_arquivo = "plano_de_compras.csv"
+                conteudo = gerar_csv_plano_compras(payload)
+                nome_arquivo = "plano_de_compras.csv"
+        except Exception as exc:
+            # O payload vem do navegador: um analysis_context adulterado ou de
+            # uma versão antiga do app nunca deve virar um 500.
+            print(f"[alfred] erro ao exportar {formato}: {exc!r}")
+            raise HTTPException(
+                status_code=400,
+                detail="Não consegui montar a planilha a partir destes dados — gere a análise de novo e tente outra vez.",
+            ) from exc
 
     return Response(
         content=conteudo,
