@@ -1,0 +1,335 @@
+"""Assinatura paga (src/assinatura.py + rotas em api/index.py).
+
+Os webhooks são assinados exatamente como o Stripe assina
+(`t=<timestamp>,v1=<HMAC-SHA256 do "timestamp.corpo" com o segredo>`), e
+conferidos pela própria biblioteca oficial `stripe` — nada de atalho que
+só exista no teste. Banco e login são substituídos por falsos em memória.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "api"))
+
+import pytest
+from fastapi.testclient import TestClient
+
+import assinatura  # noqa: E402
+import auth  # noqa: E402
+import index  # noqa: E402
+
+SEGREDO = "whsec_teste_segredo"
+TOKENS = {"token-a": "empresa-a", "token-b": "empresa-b"}
+
+
+class _Consulta:
+    def __init__(self, banco, nome):
+        self.banco, self.nome, self.filtros, self.modo = banco, nome, [], "select"
+
+    def select(self, *_a, **_k):
+        return self
+
+    def eq(self, campo, valor):
+        self.filtros.append((campo, valor))
+        return self
+
+    def upsert(self, registro, on_conflict):
+        self.modo, self.registro, self.chave = "upsert", registro, on_conflict
+        return self
+
+    def execute(self):
+        linhas = self.banco.setdefault(self.nome, [])
+        if self.modo == "upsert":
+            linhas[:] = [l for l in linhas if l[self.chave] != self.registro[self.chave]] + [dict(self.registro)]
+            return type("R", (), {"data": [self.registro]})()
+        dados = [l for l in linhas if all(l.get(c) == v for c, v in self.filtros)]
+        return type("R", (), {"data": dados})()
+
+
+class _Banco:
+    def __init__(self):
+        self.tabelas: dict = {}
+
+    def table(self, nome):
+        return _Consulta(self.tabelas, nome)
+
+
+@pytest.fixture
+def banco(monkeypatch):
+    banco = _Banco()
+    monkeypatch.setenv("SUPABASE_URL", "https://exemplo.supabase.co")
+    monkeypatch.setenv("SUPABASE_ANON_KEY", "anon")
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_x")
+    monkeypatch.setenv("STRIPE_PRICE_ID", "price_mensal")
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", SEGREDO)
+    monkeypatch.delenv("ALFRED_DIAS_TESTE_GRATIS", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(assinatura, "_obter_client", lambda: banco)
+
+    def supabase_falso(token):
+        if token not in TOKENS:
+            raise auth.NaoAutenticado("inválido")
+        return {"id": TOKENS[token], "email": f"{TOKENS[token]}@exemplo.com"}
+
+    monkeypatch.setattr(auth, "_consultar_supabase", supabase_falso)
+    auth._cache.clear()
+    assinatura._cache.clear()
+    return banco
+
+
+def _cliente():
+    return TestClient(index.app, raise_server_exceptions=False)
+
+
+def _assinar(corpo: bytes, segredo: str = SEGREDO, ts: int | None = None) -> str:
+    ts = ts or int(time.time())
+    assinatura_hmac = hmac.new(segredo.encode(), f"{ts}.".encode() + corpo, hashlib.sha256).hexdigest()
+    return f"t={ts},v1={assinatura_hmac}"
+
+
+def _evento_assinatura(tipo: str, status: str, tenant: str | None = "empresa-a", id_evento: str = "evt_1") -> bytes:
+    metadata = {"tenant_id": tenant} if tenant else {}
+    return json.dumps(
+        {
+            "id": id_evento,
+            "object": "event",
+            "type": tipo,
+            "data": {
+                "object": {
+                    "id": "sub_123",
+                    "object": "subscription",
+                    "customer": "cus_123",
+                    "status": status,
+                    "cancel_at_period_end": False,
+                    "metadata": metadata,
+                    "items": {"data": [{"price": {"id": "price_mensal"}, "current_period_end": 1798761600}]},
+                }
+            },
+        }
+    ).encode()
+
+
+def _enviar_webhook(corpo: bytes, assinatura_cabecalho: str | None):
+    cabecalhos = {"stripe-signature": assinatura_cabecalho} if assinatura_cabecalho else {}
+    return _cliente().post("/api/stripe/webhook", content=corpo, headers=cabecalhos)
+
+
+A = {"Authorization": "Bearer token-a"}
+B = {"Authorization": "Bearer token-b"}
+
+
+# --- Webhook: só aceita o que o Stripe assinou ------------------------------
+
+
+def test_webhook_sem_assinatura_e_recusado_e_nao_libera_nada(banco):
+    resposta = _enviar_webhook(_evento_assinatura("customer.subscription.created", "active"), None)
+    assert resposta.status_code == 400
+    assert banco.tabelas.get("assinaturas", []) == []
+
+
+def test_webhook_assinado_com_outro_segredo_e_recusado(banco):
+    corpo = _evento_assinatura("customer.subscription.created", "active")
+    resposta = _enviar_webhook(corpo, _assinar(corpo, segredo="whsec_de_um_atacante"))
+    assert resposta.status_code == 400
+    assert banco.tabelas.get("assinaturas", []) == []
+
+
+def test_webhook_com_corpo_adulterado_depois_de_assinado_e_recusado(banco):
+    corpo = _evento_assinatura("customer.subscription.created", "past_due")
+    cabecalho = _assinar(corpo)
+    adulterado = corpo.replace(b"past_due", b"active\x20\x20")
+    assert _enviar_webhook(adulterado, cabecalho).status_code == 400
+
+
+def test_webhook_antigo_reenviado_fora_da_janela_e_recusado(banco):
+    corpo = _evento_assinatura("customer.subscription.created", "active")
+    uma_hora_atras = int(time.time()) - 3600
+    assert _enviar_webhook(corpo, _assinar(corpo, ts=uma_hora_atras)).status_code == 400
+
+
+def test_webhook_valido_grava_a_assinatura_da_empresa(banco):
+    corpo = _evento_assinatura("customer.subscription.created", "active")
+    resposta = _enviar_webhook(corpo, _assinar(corpo))
+    assert resposta.status_code == 200
+    [linha] = banco.tabelas["assinaturas"]
+    assert linha["tenant_id"] == "empresa-a"
+    assert linha["status"] == "active"
+    assert linha["stripe_customer_id"] == "cus_123"
+    assert linha["periodo_atual_fim"].startswith("2027-01-01")
+
+
+def test_mesmo_webhook_duas_vezes_e_idempotente(banco):
+    corpo = _evento_assinatura("customer.subscription.updated", "active")
+    _enviar_webhook(corpo, _assinar(corpo))
+    _enviar_webhook(corpo, _assinar(corpo))
+    assert len(banco.tabelas["assinaturas"]) == 1
+
+
+def test_assinatura_sem_empresa_associada_e_ignorada(banco):
+    corpo = _evento_assinatura("customer.subscription.created", "active", tenant=None)
+    assert _enviar_webhook(corpo, _assinar(corpo)).status_code == 200
+    assert banco.tabelas.get("assinaturas", []) == []
+
+
+# --- Paywall: sem pagamento, nenhuma rota paga responde ---------------------
+
+ROTAS_PAGAS = [
+    ("post", "/api/chat", {"data": {"message": "oi"}}),
+    ("post", "/api/backtest", {"files": [("files", ("a.csv", b"x", "text/csv"))]}),
+    ("post", "/api/backtest-comparativo", {"files": [("files", ("a.csv", b"x", "text/csv"))]}),
+    ("post", "/api/exportar", {"json": {"formato": "csv", "analysis_context": {"skus": []}}}),
+    ("get", "/api/report", {}),
+    ("get", "/api/historico", {}),
+    ("get", "/api/historico/mes_atual", {}),
+    ("get", "/api/dashboard", {}),
+    ("post", "/api/decisoes", {"json": {"decisoes": []}}),
+    ("post", "/api/decisoes/resultado", {"files": [("files", ("a.csv", b"x", "text/csv"))]}),
+    ("get", "/api/decisoes/painel", {}),
+]
+
+
+@pytest.mark.parametrize("metodo, rota, kwargs", ROTAS_PAGAS)
+def test_logado_sem_assinatura_recebe_402_em_toda_rota_paga(banco, metodo, rota, kwargs):
+    resposta = getattr(_cliente(), metodo)(rota, headers=A, **kwargs)
+    assert resposta.status_code == 402, (rota, resposta.text)
+    assert resposta.json()["detail"]["codigo"] == "sem_assinatura"
+
+
+@pytest.mark.parametrize(
+    "status, codigo",
+    [("past_due", "pagamento_pendente"), ("unpaid", "pagamento_pendente"), ("canceled", "cancelada"),
+     ("incomplete_expired", "cancelada"), ("paused", "cancelada")],
+)
+def test_inadimplente_ou_cancelado_e_bloqueado_com_o_motivo_certo(banco, status, codigo):
+    corpo = _evento_assinatura("customer.subscription.updated", status)
+    _enviar_webhook(corpo, _assinar(corpo))
+    resposta = _cliente().get("/api/historico", headers=A)
+    assert resposta.status_code == 402
+    assert resposta.json()["detail"]["codigo"] == codigo
+
+
+@pytest.mark.parametrize("status", ["active", "trialing"])
+def test_assinatura_ativa_ou_em_teste_gratis_libera(banco, status):
+    corpo = _evento_assinatura("customer.subscription.created", status)
+    _enviar_webhook(corpo, _assinar(corpo))
+    assert _cliente().get("/api/historico", headers=A).status_code == 200
+
+
+def test_assinatura_de_uma_empresa_nunca_libera_outra(banco):
+    corpo = _evento_assinatura("customer.subscription.created", "active", tenant="empresa-a")
+    _enviar_webhook(corpo, _assinar(corpo))
+    assert _cliente().get("/api/historico", headers=A).status_code == 200
+    assert _cliente().get("/api/historico", headers=B).status_code == 402
+
+
+def test_cancelamento_bloqueia_na_hora_seguinte_ao_webhook(banco):
+    criado = _evento_assinatura("customer.subscription.created", "active", id_evento="evt_1")
+    _enviar_webhook(criado, _assinar(criado))
+    assert _cliente().get("/api/historico", headers=A).status_code == 200
+    cancelado = _evento_assinatura("customer.subscription.deleted", "canceled", id_evento="evt_2")
+    _enviar_webhook(cancelado, _assinar(cancelado))
+    assert _cliente().get("/api/historico", headers=A).status_code == 402
+
+
+def test_sem_conseguir_conferir_o_pagamento_nunca_libera(banco, monkeypatch):
+    def banco_fora(_tenant):
+        raise assinatura.AssinaturaIndisponivel("timeout")
+
+    monkeypatch.setattr(assinatura, "obter_assinatura", banco_fora)
+    assert _cliente().get("/api/historico", headers=A).status_code == 503
+
+
+def test_fatura_recusada_marca_como_inadimplente(banco, monkeypatch):
+    import stripe
+
+    class _AssinaturaStripe:
+        def __str__(self):  # como o StripeObject de verdade: JSON
+            return json.dumps(json.loads(_evento_assinatura("x", "past_due"))["data"]["object"])
+
+    monkeypatch.setattr(stripe.Subscription, "retrieve", staticmethod(lambda _id: _AssinaturaStripe()))
+    corpo = json.dumps(
+        {"id": "evt_f", "object": "event", "type": "invoice.payment_failed",
+         "data": {"object": {"id": "in_1", "object": "invoice", "parent": {"subscription_details": {"subscription": "sub_123"}}}}}
+    ).encode()
+    assert _enviar_webhook(corpo, _assinar(corpo)).status_code == 200
+    assert banco.tabelas["assinaturas"][0]["status"] == "past_due"
+    assert _cliente().get("/api/historico", headers=A).json()["detail"]["codigo"] == "pagamento_pendente"
+
+
+# --- Checkout e portal -------------------------------------------------------
+
+
+def test_checkout_leva_a_empresa_e_o_plano_certos(banco, monkeypatch):
+    import stripe
+
+    capturado = {}
+
+    def criar(**parametros):
+        capturado.update(parametros)
+        return type("Sessao", (), {"url": "https://checkout.stripe.com/c/teste"})()
+
+    monkeypatch.setattr(stripe.checkout.Session, "create", staticmethod(criar))
+    monkeypatch.setenv("ALFRED_DIAS_TESTE_GRATIS", "14")
+    resposta = _cliente().post("/api/assinatura/checkout", headers=A)
+    assert resposta.status_code == 200
+    assert resposta.json()["url"] == "https://checkout.stripe.com/c/teste"
+    assert capturado["client_reference_id"] == "empresa-a"
+    assert capturado["subscription_data"]["metadata"] == {"tenant_id": "empresa-a"}
+    assert capturado["subscription_data"]["trial_period_days"] == 14
+    assert capturado["line_items"] == [{"price": "price_mensal", "quantity": 1}]
+    assert capturado["customer_email"] == "empresa-a@exemplo.com"
+
+
+def test_quem_ja_assinou_nao_ganha_teste_gratis_de_novo(banco, monkeypatch):
+    import stripe
+
+    corpo = _evento_assinatura("customer.subscription.deleted", "canceled")
+    _enviar_webhook(corpo, _assinar(corpo))
+    capturado = {}
+    monkeypatch.setattr(
+        stripe.checkout.Session, "create",
+        staticmethod(lambda **p: capturado.update(p) or type("S", (), {"url": "u"})()),
+    )
+    monkeypatch.setenv("ALFRED_DIAS_TESTE_GRATIS", "14")
+    _cliente().post("/api/assinatura/checkout", headers=A)
+    assert "trial_period_days" not in capturado["subscription_data"]
+    assert capturado["customer"] == "cus_123"
+
+
+def test_checkout_exige_login(banco):
+    assert _cliente().post("/api/assinatura/checkout").status_code == 401
+
+
+def test_portal_sem_assinatura_explica_e_nao_quebra(banco):
+    resposta = _cliente().post("/api/assinatura/portal", headers=A)
+    assert resposta.status_code == 400
+
+
+def test_portal_abre_para_o_cliente_stripe_da_propria_empresa(banco, monkeypatch):
+    import stripe
+
+    corpo = _evento_assinatura("customer.subscription.created", "active")
+    _enviar_webhook(corpo, _assinar(corpo))
+    capturado = {}
+    monkeypatch.setattr(
+        stripe.billing_portal.Session, "create",
+        staticmethod(lambda **p: capturado.update(p) or type("S", (), {"url": "https://billing.stripe.com/p/x"})()),
+    )
+    resposta = _cliente().post("/api/assinatura/portal", headers=A)
+    assert resposta.json()["url"] == "https://billing.stripe.com/p/x"
+    assert capturado["customer"] == "cus_123"
+
+
+def test_resumo_da_assinatura_para_a_tela_de_conta(banco):
+    corpo = _evento_assinatura("customer.subscription.created", "trialing")
+    _enviar_webhook(corpo, _assinar(corpo))
+    resumo = _cliente().get("/api/assinatura", headers=A).json()
+    assert resumo["liberado"] is True
+    assert resumo["status"] == "trialing"
+    assert resumo["tem_cliente_stripe"] is True

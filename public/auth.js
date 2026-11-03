@@ -70,7 +70,14 @@ const TELAS = {
   novaSenha: {
     titulo: 'Criar senha nova', texto: 'Escolha uma senha com pelo menos 8 caracteres.',
     campos: ['senhaNova'], botao: 'Salvar senha', links: []
-  }
+  },
+  /* Assinatura: texto e botão mudam conforme o motivo (ver PAYWALL). */
+  paywall: { titulo: '', texto: '', campos: [], botao: '', links: [['sair', 'Sair da conta']] }
+};
+const PAYWALL = {
+  sem_assinatura: { titulo: 'Assine o Alfred', botao: 'Assinar agora', acao: 'checkout' },
+  pagamento_pendente: { titulo: 'Pagamento pendente', botao: 'Atualizar cartão', acao: 'portal' },
+  cancelada: { titulo: 'Assinatura encerrada', botao: 'Assinar de novo', acao: 'checkout' }
 };
 
 function campo(tipo) {
@@ -114,11 +121,43 @@ function mostrar(nomeTela) {
   const links = gate.querySelector('.alfred-auth-links');
   links.replaceChildren(...tela.links.map(([destino, rotulo]) => {
     const b = document.createElement('button');
-    b.type = 'button'; b.textContent = rotulo; b.onclick = () => mostrar(destino);
+    b.type = 'button'; b.textContent = rotulo;
+    b.onclick = () => destino === 'sair' ? window.AlfredAuth.sair() : mostrar(destino);
     return b;
   }));
   mensagem('', 'ok');
   (form.querySelector('input') || form.querySelector('button')).focus();
+}
+
+function mostrarPaywall(detalhe) {
+  const tipo = PAYWALL[detalhe?.codigo] || PAYWALL.sem_assinatura;
+  mostrar('paywall');
+  const form = gate.querySelector('form');
+  form.dataset.acao = tipo.acao;
+  gate.querySelector('h1').textContent = tipo.titulo;
+  gate.querySelector('.alfred-auth-texto').textContent = detalhe?.mensagem || 'Assine para usar as análises.';
+  form.querySelector('.alfred-auth-enviar').textContent = tipo.botao;
+  form.querySelector('.alfred-auth-enviar').focus();
+}
+
+/* Volta do Checkout (?assinatura=ok): o Stripe confirma o pagamento por
+   webhook, o que leva alguns segundos — espera a liberação e recarrega. */
+async function aguardarLiberacao() {
+  const params = new URLSearchParams(location.search);
+  if (params.get('assinatura') !== 'ok') return;
+  mostrar('paywall');
+  gate.querySelector('h1').textContent = 'Pagamento recebido';
+  gate.querySelector('.alfred-auth-texto').textContent = 'Liberando seu acesso… isso leva alguns segundos.';
+  gate.querySelector('.alfred-auth-enviar').hidden = true;
+  for (let tentativa = 0; tentativa < 15; tentativa++) {
+    try {
+      const r = await fetchOriginal('/api/assinatura', { headers: window.AlfredAuth.headers() });
+      if (r.ok && (await r.json()).liberado) { location.replace('/'); return; }
+    } catch {}
+    await new Promise(ok => setTimeout(ok, 2000));
+  }
+  gate.querySelector('.alfred-auth-enviar').hidden = false;
+  mensagem('O pagamento ainda não foi confirmado pelo banco. Recarregue a página em um minuto.', 'erro');
 }
 
 function esconder() {
@@ -153,6 +192,12 @@ async function enviar(evento) {
       const { error } = await cliente.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/' });
       if (error) throw error;
       mensagem(`Se existir uma conta com ${email}, o link para criar uma senha nova chega em instantes.`, 'ok');
+    } else if (tela === 'paywall') {
+      const r = await fetchOriginal('/api/assinatura/' + form.dataset.acao, { method: 'POST', headers: window.AlfredAuth.headers() });
+      const corpo = await r.json().catch(() => ({}));
+      if (!r.ok || !corpo.url) throw new Error(corpo.detail || 'pagamento indisponível');
+      location.assign(corpo.url);
+      return;
     } else if (tela === 'novaSenha') {
       const { error } = await cliente.auth.updateUser({ password: senha });
       if (error) throw error;
@@ -199,6 +244,10 @@ window.fetch = async (recurso, opcoes = {}) => {
   if (!cabecalhos.has('Authorization')) cabecalhos.set('Authorization', 'Bearer ' + sessao.access_token);
   const resposta = await fetchOriginal(recurso, { ...opcoes, headers: cabecalhos });
   if (resposta.status === 401 && url.pathname !== '/api/logout') window.AlfredAuth.exigirLogin();
+  if (resposta.status === 402) {
+    const corpo = await resposta.clone().json().catch(() => ({}));
+    mostrarPaywall(corpo.detail);
+  }
   return resposta;
 };
 
@@ -226,7 +275,9 @@ window.AlfredAuth = {
       if (evento === 'SIGNED_OUT') { mostrar('entrar'); aoSair && aoSair(); return; }
       if (novaSessao && !tinhaSessao && (evento === 'SIGNED_IN' || evento === 'INITIAL_SESSION')) {
         if (gate.querySelector('form').dataset.tela === 'novaSenha' && !gate.hidden) return;
-        esconder(); aoEntrar && aoEntrar(novaSessao);
+        esconder();
+        if (new URLSearchParams(location.search).get('assinatura') === 'ok') { aguardarLiberacao(); return; }
+        aoEntrar && aoEntrar(novaSessao);
       }
       if (!novaSessao && evento === 'INITIAL_SESSION') mostrar('entrar');
     });
@@ -244,6 +295,18 @@ window.AlfredAuth = {
     if (!ativo) return;
     sessao = null; mostrar('entrar');
     mensagem('Sua sessão expirou. Entre novamente.', 'erro');
+  },
+  /* Portal do Stripe: cancelar, trocar cartão/plano, baixar faturas. */
+  async gerenciarAssinatura() {
+    const r = await fetchOriginal('/api/assinatura/portal', { method: 'POST', headers: this.headers() });
+    const corpo = await r.json().catch(() => ({}));
+    if (r.ok && corpo.url) location.assign(corpo.url);
+    else throw new Error(corpo.detail || 'Não consegui abrir o portal de assinatura.');
+  },
+  async assinatura() {
+    if (!ativo) return { cobranca: false };
+    const r = await fetchOriginal('/api/assinatura', { headers: this.headers() });
+    return r.ok ? r.json() : { cobranca: false };
   },
   async sair() {
     if (!ativo) return;

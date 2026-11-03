@@ -25,11 +25,21 @@ _CODIGO_IMPORTAR_INDEX = (
 )
 
 
-_VARIAVEIS_LOGIN = ("SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY")
+_VARIAVEIS_LOGIN = (
+    "SUPABASE_URL",
+    "SUPABASE_ANON_KEY",
+    "SUPABASE_SERVICE_ROLE_KEY",
+    "STRIPE_SECRET_KEY",
+    "STRIPE_PRICE_ID",
+    "STRIPE_WEBHOOK_SECRET",
+)
 _LOGIN_COMPLETO = {
     "SUPABASE_URL": "https://exemplo.supabase.co",
     "SUPABASE_ANON_KEY": "anon-publica",
     "SUPABASE_SERVICE_ROLE_KEY": "service-role-secreta",
+    "STRIPE_SECRET_KEY": "sk_test_x",
+    "STRIPE_PRICE_ID": "price_x",
+    "STRIPE_WEBHOOK_SECRET": "whsec_x",
 }
 
 
@@ -82,3 +92,11 @@ def test_fora_de_producao_sem_login_so_avisa_e_sobe():
 def test_preview_do_vercel_sem_login_so_avisa_e_sobe():
     resultado = _rodar_import_em_subprocesso({"VERCEL_ENV": "preview"})
     assert resultado.returncode == 0, resultado.stderr
+
+
+def test_producao_sem_cobranca_configurada_recusa_subir():
+    # Login sem Stripe deixaria o produto inteiro de graça em produção.
+    sem_stripe = {k: v for k, v in _LOGIN_COMPLETO.items() if not k.startswith("STRIPE_")}
+    resultado = _rodar_import_em_subprocesso({"VERCEL_ENV": "production", **sem_stripe})
+    assert resultado.returncode != 0
+    assert "STRIPE_SECRET_KEY" in resultado.stderr

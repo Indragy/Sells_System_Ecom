@@ -41,7 +41,7 @@ from pathlib import Path
 from typing import Optional
 
 import pandas as pd
-from fastapi import Body, FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi import Body, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -73,6 +73,15 @@ from historico import (  # noqa: E402
     listar_periodos_disponiveis,
     serie_mensal,
     upsert_pedidos,
+)
+from assinatura import (  # noqa: E402
+    AssinaturaIndisponivel,
+    WebhookInvalido,
+    acesso_liberado,
+    criar_checkout,
+    criar_portal,
+    processar_webhook,
+    resumo_publico,
 )
 from auth import (  # noqa: E402
     AuthIndisponivel,
@@ -128,7 +137,14 @@ def _validar_configuracao_producao() -> None:
     em_producao = os.environ.get("VERCEL_ENV") == "production"
     faltando = [
         nome
-        for nome in ("SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY")
+        for nome in (
+            "SUPABASE_URL",
+            "SUPABASE_ANON_KEY",
+            "SUPABASE_SERVICE_ROLE_KEY",
+            "STRIPE_SECRET_KEY",
+            "STRIPE_PRICE_ID",
+            "STRIPE_WEBHOOK_SECRET",
+        )
         if not os.environ.get(nome)
     ]
     if not faltando:
@@ -136,12 +152,12 @@ def _validar_configuracao_producao() -> None:
     if em_producao:
         raise RuntimeError(
             f"Variáveis ausentes em produção: {', '.join(faltando)} — recusando subir "
-            "sem login de clientes (Supabase Auth) e sem o banco por empresa. Configure-as "
+            "sem login de clientes (Supabase Auth), banco por empresa e cobrança (Stripe). Configure-as "
             "no projeto Vercel (Settings → Environment Variables) antes de fazer deploy."
         )
     print(
-        f"[alfred] aviso: {', '.join(faltando)} não configurada(s) — sem login neste "
-        "ambiente; todas as requisições usam o usuário local de desenvolvimento."
+        f"[alfred] aviso: {', '.join(faltando)} não configurada(s) — neste ambiente o que "
+        "depende delas fica desligado (login e/ou cobrança)."
     )
 
 
@@ -215,6 +231,54 @@ def logout(authorization: Optional[str] = Header(default=None)) -> dict:
     return {"ok": True}
 
 
+@app.get("/api/assinatura")
+def assinatura_atual(authorization: Optional[str] = Header(default=None)) -> dict:
+    usuario = _usuario_autenticado(authorization)
+    try:
+        return resumo_publico(usuario.tenant_id)
+    except (AssinaturaIndisponivel, HistoricoIndisponivel) as exc:
+        raise HTTPException(status_code=503, detail="Não consegui consultar sua assinatura agora.") from exc
+
+
+@app.post("/api/assinatura/checkout")
+def assinatura_checkout(request: Request, authorization: Optional[str] = Header(default=None)) -> dict:
+    usuario = _usuario_autenticado(authorization)
+    try:
+        return {"url": criar_checkout(usuario.tenant_id, usuario.email, _url_publica(request))}
+    except Exception as exc:
+        print(f"[alfred] erro ao abrir o checkout: {exc!r}")
+        raise HTTPException(status_code=503, detail="Não consegui abrir o pagamento agora. Tente de novo.") from exc
+
+
+@app.post("/api/assinatura/portal")
+def assinatura_portal(request: Request, authorization: Optional[str] = Header(default=None)) -> dict:
+    usuario = _usuario_autenticado(authorization)
+    try:
+        return {"url": criar_portal(usuario.tenant_id, _url_publica(request))}
+    except AssinaturaIndisponivel as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        print(f"[alfred] erro ao abrir o portal: {exc!r}")
+        raise HTTPException(status_code=503, detail="Não consegui abrir o portal de assinatura agora.") from exc
+
+
+@app.post("/api/stripe/webhook")
+async def stripe_webhook(request: Request) -> dict:
+    """Recebe os avisos do Stripe. Sem assinatura válida (STRIPE_WEBHOOK_SECRET)
+    responde 400 e não altera nada."""
+    corpo = await request.body()
+    try:
+        tipo = processar_webhook(corpo, request.headers.get("stripe-signature"))
+    except WebhookInvalido as exc:
+        raise HTTPException(status_code=400, detail="Assinatura do webhook inválida.") from exc
+    except Exception as exc:
+        # 500 faz o Stripe reenviar o evento depois — melhor do que perder a
+        # mudança de status de uma assinatura.
+        print(f"[alfred] erro ao processar webhook do Stripe: {exc!r}")
+        raise HTTPException(status_code=500, detail="Erro ao processar o evento.") from exc
+    return {"recebido": tipo}
+
+
 @app.get("/api/health")
 def health() -> dict:
     return {"status": "ok"}
@@ -232,6 +296,42 @@ def _usuario_autenticado(authorization: Optional[str]) -> Usuario:
         raise HTTPException(
             status_code=503, detail="O serviço de login está fora do ar. Tente de novo em instantes."
         ) from exc
+
+
+_MENSAGENS_PAYWALL = {
+    "sem_assinatura": (
+        "Sua conta está pronta. Para analisar as planilhas da sua empresa, ative a assinatura — "
+        "o pagamento é feito com segurança pelo Stripe."
+    ),
+    "pagamento_pendente": "O último pagamento não foi aprovado. Atualize o cartão para continuar usando o Alfred.",
+    "cancelada": "Sua assinatura foi encerrada. Assine de novo para voltar a usar o Alfred.",
+}
+
+
+def _usuario_assinante(authorization: Optional[str]) -> Usuario:
+    """Usuário logado E com assinatura ativa (ou em teste grátis). 402 com o
+    motivo e o caminho para resolver quando não tem — nunca libera por
+    padrão se não conseguir confirmar o pagamento (503)."""
+    usuario = _usuario_autenticado(authorization)
+    try:
+        liberado, motivo = acesso_liberado(usuario.tenant_id)
+    except (AssinaturaIndisponivel, HistoricoIndisponivel) as exc:
+        print(f"[alfred] não consegui conferir a assinatura: {exc}")
+        raise HTTPException(status_code=503, detail="Não consegui confirmar sua assinatura agora. Tente de novo.") from exc
+    except Exception as exc:
+        print(f"[alfred] erro ao conferir a assinatura: {exc!r}")
+        raise HTTPException(status_code=503, detail="Não consegui confirmar sua assinatura agora. Tente de novo.") from exc
+    if not liberado:
+        raise HTTPException(status_code=402, detail={"codigo": motivo, "mensagem": _MENSAGENS_PAYWALL[motivo]})
+    return usuario
+
+
+def _url_publica(request: Request) -> str:
+    """Endereço público do app para os links de volta do Stripe."""
+    configurada = os.environ.get("ALFRED_URL_PUBLICA")
+    if configurada:
+        return configurada.rstrip("/")
+    return str(request.base_url).rstrip("/")
 
 
 def _validar_uploads(arquivos: list[UploadFile]) -> None:
@@ -300,7 +400,7 @@ async def chat(
     analysis_context: str = Form("null"),
     authorization: Optional[str] = Header(default=None),
 ) -> JSONResponse:
-    usuario = _usuario_autenticado(authorization)
+    usuario = _usuario_assinante(authorization)
 
     historico = _parse_json_seguro(history, [])
     contexto_anterior = _parse_json_seguro(analysis_context, None)
@@ -524,7 +624,7 @@ async def backtest(
     backtest.PREMISSAS_BACKTEST) — nunca um R$ sem o contexto de como foi
     calculado.
     """
-    usuario = _usuario_autenticado(authorization)
+    usuario = _usuario_assinante(authorization)
 
     arquivos_validos = [f for f in files if f is not None and f.filename]
     if not arquivos_validos:
@@ -608,7 +708,7 @@ async def backtest_comparativo(
     `backtest.PREMISSAS_BACKTEST_COMPARATIVO`) e os casos em que o método
     novo perdeu — nunca escondidos (critério de aprovação 2.6 do plano da
     Fase 2)."""
-    usuario = _usuario_autenticado(authorization)
+    usuario = _usuario_assinante(authorization)
 
     arquivos_validos = [f for f in files if f is not None and f.filename]
     if not arquivos_validos:
@@ -702,7 +802,7 @@ async def exportar(
     "plano_de_compras" — só importa para "xlsx"/"csv": decide qual
     payload/planilha `analysis_context` representa)}.
     """
-    usuario = _usuario_autenticado(authorization)
+    usuario = _usuario_assinante(authorization)
 
     formato = corpo.get("formato")
     if formato not in _MEDIA_TYPE_POR_FORMATO:
@@ -768,7 +868,7 @@ async def exportar(
 @app.get("/api/report")
 def report(authorization: Optional[str] = Header(default=None)) -> JSONResponse:
     """Endpoint legado: gera o relatório único (mesmo formato da CLI)."""
-    usuario = _usuario_autenticado(authorization)
+    usuario = _usuario_assinante(authorization)
 
     try:
         dados = carregar_dados(
@@ -807,7 +907,7 @@ def historico_periodo(
     lista completa). Requer SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY
     configuradas; sem isso, retorna 501 explicando o que falta, nunca um erro
     genérico."""
-    usuario = _usuario_autenticado(authorization)
+    usuario = _usuario_assinante(authorization)
 
     if nome_periodo not in listar_periodos_disponiveis():
         raise HTTPException(
@@ -835,7 +935,7 @@ def historico_periodo(
 def historico_periodos_disponiveis(
     authorization: Optional[str] = Header(default=None)
 ) -> JSONResponse:
-    usuario = _usuario_autenticado(authorization)
+    usuario = _usuario_assinante(authorization)
     return JSONResponse({"periodos_disponiveis": listar_periodos_disponiveis()})
 
 
@@ -859,7 +959,7 @@ def dashboard_dados(
     existe no histórico, para a página desenhar os seletores de data já com
     limites corretos.
     """
-    usuario = _usuario_autenticado(authorization)
+    usuario = _usuario_assinante(authorization)
 
     try:
         pedidos = buscar_historico_completo(usuario.tenant_id)
@@ -933,7 +1033,7 @@ async def registrar_decisoes_endpoint(
     esta rota devolve erro explícito (501/400) em vez de fingir sucesso —
     o frontend deve guardar a decisão em localStorage e tentar reenviar
     depois (nunca perder a sugestão silenciosamente)."""
-    usuario = _usuario_autenticado(authorization)
+    usuario = _usuario_assinante(authorization)
 
     decisoes_recebidas = corpo.get("decisoes")
     if not isinstance(decisoes_recebidas, list) or not decisoes_recebidas:
@@ -963,7 +1063,7 @@ async def fechar_resultado_decisoes_endpoint(
     `decisoes.calcular_resultados_decisoes` para a conta e suas
     limitações (mesma reconstrução retroativa do backtest, sem snapshot
     diário de estoque)."""
-    usuario = _usuario_autenticado(authorization)
+    usuario = _usuario_assinante(authorization)
 
     arquivos_validos = [f for f in files if f is not None and f.filename]
     if not arquivos_validos:
@@ -1035,7 +1135,7 @@ def painel_decisoes(authorization: Optional[str] = Header(default=None)) -> JSON
     erra segundo o comprador. Requer SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY
     configuradas; sem isso, 501, mesmo padrão dos outros endpoints de
     histórico."""
-    usuario = _usuario_autenticado(authorization)
+    usuario = _usuario_assinante(authorization)
 
     try:
         painel = obter_painel_aprendizado(tenant_id=usuario.tenant_id)

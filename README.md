@@ -454,6 +454,18 @@ Livre e Shopee (estoque e fornecedores de verdade):
   `SUPABASE_SERVICE_ROLE_KEY`; sem elas, em desenvolvimento local, não há
   login (todas as requisições usam um usuário local). O antigo
   `APP_ACCESS_CODE` foi removido.
+- **Assinatura paga (Stripe, `src/assinatura.py`).** Toda rota de dados
+  exige assinatura `active` ou `trialing` (402 com o motivo e o caminho
+  para resolver, caso contrário; 503 — nunca acesso liberado — se não der
+  para conferir). O estado vem só do webhook `/api/stripe/webhook`, cuja
+  assinatura é sempre conferida com `STRIPE_WEBHOOK_SECRET`. Cancelar,
+  trocar cartão/plano e baixar faturas é feito no Portal do Cliente do
+  Stripe. Configuração no Stripe: criar o produto/preço mensal, ligar o
+  Customer Portal (Settings → Billing → Customer portal), ligar o envio de
+  recibos por e-mail (Settings → Emails) e cadastrar o webhook
+  `https://<seu-domínio>/api/stripe/webhook` com os eventos
+  `checkout.session.completed`, `customer.subscription.*`,
+  `invoice.paid` e `invoice.payment_failed`.
 - **Banco versionado:** as mudanças de esquema ficam em
   `supabase/migrations/` (aplicar em ordem no SQL Editor do Supabase ou com
   `supabase db push`). RLS ligado em todas as tabelas, sem policy para
