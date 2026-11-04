@@ -26,6 +26,12 @@ _CODIGO_IMPORTAR_INDEX = (
 
 
 _VARIAVEIS_LOGIN = (
+    "ALFRED_EMPRESA_RAZAO_SOCIAL",
+    "ALFRED_EMPRESA_CNPJ",
+    "ALFRED_EMPRESA_ENDERECO",
+    "ALFRED_DPO_NOME",
+    "ALFRED_DPO_EMAIL",
+    "ALFRED_EMAIL_SUPORTE",
     "SUPABASE_URL",
     "SUPABASE_ANON_KEY",
     "SUPABASE_SERVICE_ROLE_KEY",
@@ -40,6 +46,12 @@ _LOGIN_COMPLETO = {
     "STRIPE_SECRET_KEY": "sk_test_x",
     "STRIPE_PRICE_ID": "price_x",
     "STRIPE_WEBHOOK_SECRET": "whsec_x",
+    "ALFRED_EMPRESA_RAZAO_SOCIAL": "Empresa Exemplo Ltda",
+    "ALFRED_EMPRESA_CNPJ": "00.000.000/0001-00",
+    "ALFRED_EMPRESA_ENDERECO": "Rua Exemplo, 1 — São Paulo/SP",
+    "ALFRED_DPO_NOME": "Fulano de Tal",
+    "ALFRED_DPO_EMAIL": "privacidade@exemplo.com",
+    "ALFRED_EMAIL_SUPORTE": "suporte@exemplo.com",
 }
 
 
@@ -100,3 +112,11 @@ def test_producao_sem_cobranca_configurada_recusa_subir():
     resultado = _rodar_import_em_subprocesso({"VERCEL_ENV": "production", **sem_stripe})
     assert resultado.returncode != 0
     assert "STRIPE_SECRET_KEY" in resultado.stderr
+
+
+def test_producao_sem_dados_da_empresa_nos_termos_recusa_subir():
+    # Termos e Privacidade sem razão social, CNPJ e contato do DPO não valem.
+    sem_dpo = {k: v for k, v in _LOGIN_COMPLETO.items() if k != "ALFRED_DPO_EMAIL"}
+    resultado = _rodar_import_em_subprocesso({"VERCEL_ENV": "production", **sem_dpo})
+    assert resultado.returncode != 0
+    assert "ALFRED_DPO_EMAIL" in resultado.stderr

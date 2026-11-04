@@ -594,6 +594,10 @@ details th,details td,.history th,.history td {
   display:flex; flex-wrap:wrap; gap:10px; justify-content:flex-end; margin-top:24px;
 }
 #billingButton { flex:1 1 100%; }
+.linkbtn {
+  background:none; border:0; padding:4px 0; min-height:32px; cursor:pointer;
+  color:var(--accent-text); font:inherit; text-decoration:underline;
+}
 .dropzone-overlay {
   position:fixed; inset:var(--header-h) 0 0; display:none; place-items:center;
   z-index:45; background:var(--overlay); pointer-events:none;
@@ -966,6 +970,11 @@ details th,details td,.history th,.history td {
       <a href="#" id="supportLink" hidden>Suporte</a>
     </p>
     <p id="billingInfo" class="muted" hidden></p>
+    <p id="privacyActions" class="muted" hidden>
+      Seus dados (LGPD):
+      <button class="linkbtn" id="exportDataButton" type="button">baixar tudo</button> ·
+      <button class="linkbtn" id="deleteAccountButton" type="button">excluir conta</button>
+    </p>
     <div class="row">
       <button class="softbtn" id="billingButton" type="button" hidden>Gerenciar assinatura</button>
       <button class="softbtn" id="cancelSettings" type="button">Fechar</button>
@@ -2052,6 +2061,7 @@ function openSettings() {
   $('#supportLink').hidden=!suporte;
   if(suporte)$('#supportLink').href='mailto:'+suporte;
   mostrarAssinatura();
+  $('#privacyActions').hidden=!window.AlfredAuth?.ativo;
   els.settings.hidden=false;
   els.settings.classList.add('open');
   els.appRoot.inert=true;
@@ -2145,6 +2155,30 @@ async function mostrarAssinatura() {
     botao.hidden=!a.tem_cliente_stripe;
   } catch {}
 }
+/* Direitos LGPD: exportar e excluir, direto pela conta. */
+$('#exportDataButton').onclick=async()=>{
+  try {
+    const r=await fetch('/api/conta/exportar');
+    if(!r.ok)throw new Error();
+    const url=URL.createObjectURL(await r.blob());
+    const a=Object.assign(document.createElement('a'),{href:url,download:'alfred-meus-dados.json'});
+    document.body.append(a);a.click();a.remove();URL.revokeObjectURL(url);
+  } catch {closeSettings();showError('Não consegui gerar o arquivo com seus dados agora. Tente de novo.')}
+};
+$('#deleteAccountButton').onclick=async()=>{
+  const resposta=prompt(
+    'Excluir a conta apaga TODOS os dados da sua empresa no Alfred e cancela a assinatura na hora. Não dá para desfazer.\n\nPara confirmar, digite EXCLUIR:'
+  );
+  if(resposta!=='EXCLUIR')return;
+  closeSettings();
+  const r=await fetch('/api/conta/excluir',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({confirmacao:'EXCLUIR'})});
+  if(!r.ok){showError('A exclusão não foi concluída e nada foi cobrado. Tente de novo em instantes.');return}
+  try{localStorage.clear()}catch{}
+  alert('Sua conta e todos os dados foram excluídos.');
+  await window.AlfredAuth?.sair().catch(()=>{});
+  location.replace('/');
+};
 $('#billingButton').onclick=async()=>{
   const botao=$('#billingButton');
   botao.disabled=true;botao.textContent='Abrindo…';

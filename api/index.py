@@ -42,7 +42,7 @@ from typing import Optional
 
 import pandas as pd
 from fastapi import Body, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 PUBLIC_DIR = ROOT_DIR / "public"
@@ -82,6 +82,12 @@ from assinatura import (  # noqa: E402
     criar_portal,
     processar_webhook,
     resumo_publico,
+)
+from conta import (  # noqa: E402
+    VARIAVEIS_EMPRESA,
+    excluir_conta,
+    exportar_dados,
+    renderizar_pagina_legal,
 )
 from auth import (  # noqa: E402
     AuthIndisponivel,
@@ -144,6 +150,8 @@ def _validar_configuracao_producao() -> None:
             "STRIPE_SECRET_KEY",
             "STRIPE_PRICE_ID",
             "STRIPE_WEBHOOK_SECRET",
+            # Dados da empresa nos Termos e na Política de Privacidade (LGPD).
+            *VARIAVEIS_EMPRESA.values(),
         )
         if not os.environ.get(nome)
     ]
@@ -229,6 +237,52 @@ def logout(authorization: Optional[str] = Header(default=None)) -> dict:
     para ele parar de valer neste servidor imediatamente."""
     esquecer_token(authorization)
     return {"ok": True}
+
+
+@app.get("/termos", response_class=HTMLResponse)
+def termos() -> HTMLResponse:
+    return HTMLResponse(renderizar_pagina_legal("termos", PUBLIC_DIR))
+
+
+@app.get("/privacidade", response_class=HTMLResponse)
+def privacidade() -> HTMLResponse:
+    return HTMLResponse(renderizar_pagina_legal("privacidade", PUBLIC_DIR))
+
+
+@app.get("/api/conta/exportar")
+def conta_exportar(authorization: Optional[str] = Header(default=None)) -> Response:
+    """Portabilidade/acesso (LGPD art. 18): todos os dados da empresa do
+    usuário num JSON. Só exige login — não depende de assinatura ativa."""
+    usuario = _usuario_autenticado(authorization)
+    try:
+        conteudo = exportar_dados(usuario)
+    except HistoricoIndisponivel as exc:
+        raise HTTPException(status_code=501, detail=str(exc)) from exc
+    return Response(
+        content=conteudo,
+        media_type="application/json",
+        headers={"Content-Disposition": 'attachment; filename="alfred-meus-dados.json"'},
+    )
+
+
+@app.post("/api/conta/excluir")
+def conta_excluir(corpo: dict = Body(default={}), authorization: Optional[str] = Header(default=None)) -> dict:
+    """Eliminação (LGPD art. 18): apaga todos os dados da empresa, cancela a
+    assinatura e remove o login. Exige {"confirmacao": "EXCLUIR"}."""
+    usuario = _usuario_autenticado(authorization)
+    if (corpo or {}).get("confirmacao") != "EXCLUIR":
+        raise HTTPException(status_code=400, detail='Para excluir a conta, envie {"confirmacao": "EXCLUIR"}.')
+    try:
+        resultado = excluir_conta(usuario)
+    except HistoricoIndisponivel as exc:
+        raise HTTPException(status_code=501, detail=str(exc)) from exc
+    except Exception as exc:
+        print(f"[alfred] erro ao excluir conta: {exc!r}")
+        raise HTTPException(
+            status_code=503, detail="Não consegui concluir a exclusão agora. Nada foi cobrado; tente de novo."
+        ) from exc
+    esquecer_token(authorization)
+    return resultado
 
 
 @app.get("/api/assinatura")

@@ -1,0 +1,51 @@
+<h1>Política de Privacidade</h1>
+<p class="vigencia">Versão {{VERSAO}} · em vigor desde {{VIGENCIA}}</p>
+
+<p>Esta Política explica como <b>{{RAZAO_SOCIAL}}</b>, CNPJ {{CNPJ}} ("nós"), trata dados pessoais no <b>Alfred</b>, em conformidade com a Lei Geral de Proteção de Dados (Lei 13.709/2018 — LGPD).</p>
+
+<div class="caixa">
+  <b>Encarregado pelo tratamento de dados (DPO):</b> {{NOME_DPO}} — <a href="mailto:{{EMAIL_DPO}}">{{EMAIL_DPO}}</a>.<br>
+  Use esse contato para exercer qualquer direito descrito abaixo ou tirar dúvidas sobre privacidade.
+</div>
+
+<h2>1. Quais dados tratamos, para quê e com qual base legal</h2>
+<div class="tabela">
+<table>
+  <thead><tr><th>Dado</th><th>Finalidade</th><th>Base legal (LGPD)</th></tr></thead>
+  <tbody>
+    <tr><td>E-mail e senha da conta (a senha é guardada só como hash pelo serviço de login; nós nunca a vemos)</td><td>Criar e proteger a conta, recuperar a senha, avisos sobre o serviço</td><td>Execução de contrato (art. 7º, V)</td></tr>
+    <tr><td>Planilhas de vendas, estoque e fornecedores enviadas pelo cliente e os resultados das análises</td><td>Gerar as análises, o histórico de vendas, o painel e o registro das decisões de compra</td><td>Execução de contrato (art. 7º, V)</td></tr>
+    <tr><td>Dados de cobrança (nome, e-mail, últimos dígitos e bandeira do cartão, tratados pelo Stripe)</td><td>Cobrar a assinatura, emitir faturas e recibos</td><td>Execução de contrato (art. 7º, V) e obrigação legal (art. 7º, II)</td></tr>
+    <tr><td>Registros técnicos de uso (data, rota acessada, tipo de interação — nunca o texto das mensagens)</td><td>Segurança, prevenção a fraude e melhoria do serviço</td><td>Legítimo interesse (art. 7º, IX)</td></tr>
+  </tbody>
+</table>
+</div>
+<p>As planilhas devem conter apenas dados empresariais (produto, pedido, quantidade, preço, fornecedor). <b>Não envie dados pessoais de consumidores finais.</b> O texto das conversas com o Alfred não é guardado em nosso banco de dados; ele fica apenas no navegador do usuário e é apagado ao sair da conta.</p>
+
+<h2>2. Com quem compartilhamos</h2>
+<p>Não vendemos dados. Compartilhamos apenas com fornecedores que operam o serviço em nosso nome, sob contrato e com obrigações de segurança:</p>
+<ul>
+  <li><b>Supabase</b> — login e banco de dados (servidores no Brasil, região São Paulo);</li>
+  <li><b>Vercel</b> — hospedagem da aplicação;</li>
+  <li><b>Anthropic</b> — modelo de IA que redige as explicações, a partir dos números já calculados; os dados enviados não são usados para treinar modelos;</li>
+  <li><b>Stripe</b> — processamento de pagamentos.</li>
+</ul>
+<p>Parte desses fornecedores processa dados fora do Brasil (principalmente nos Estados Unidos). Essa transferência internacional ocorre com base no art. 33 da LGPD, com cláusulas contratuais de proteção de dados.</p>
+
+<h2>3. Por quanto tempo guardamos</h2>
+<ul>
+  <li>Dados da conta e das análises: enquanto a conta existir. Ao excluir a conta, todos os dados do cliente são apagados do nosso banco de dados imediatamente; cópias de segurança automáticas expiram em até 30 dias.</li>
+  <li>Dados de cobrança: pelo prazo exigido pela legislação fiscal (em geral, 5 anos), mantidos pelo Stripe.</li>
+</ul>
+
+<h2>4. Seus direitos</h2>
+<p>Você pode, a qualquer momento: confirmar se tratamos seus dados e acessá-los; corrigi-los; pedir anonimização, bloqueio ou eliminação; pedir a portabilidade; saber com quem compartilhamos; e revogar consentimentos (art. 18 da LGPD). Dentro do Alfred, em <b>Conta</b>, você mesmo pode <b>baixar todos os seus dados</b> (arquivo JSON) e <b>excluir a conta com todos os dados</b>. Para os demais pedidos, escreva para <a href="mailto:{{EMAIL_DPO}}">{{EMAIL_DPO}}</a>; respondemos em até 15 dias. Você também pode reclamar à Autoridade Nacional de Proteção de Dados (ANPD).</p>
+
+<h2>5. Segurança</h2>
+<p>Conexão sempre criptografada (HTTPS), senha guardada apenas como hash, isolamento dos dados de cada empresa em todas as consultas, banco de dados sem acesso direto pelo navegador e chaves de acesso guardadas só no servidor. Em caso de incidente de segurança que possa causar risco relevante, avisaremos os afetados e a ANPD, como exige a lei.</p>
+
+<h2>6. Cookies e armazenamento no navegador</h2>
+<p>O Alfred não usa cookies de publicidade nem de rastreamento. Guarda no navegador apenas o que é essencial para funcionar: a sessão de login, a preferência de tema e a conversa em andamento (apagada ao sair da conta).</p>
+
+<h2>7. Alterações</h2>
+<p>Mudanças relevantes nesta Política serão avisadas por e-mail e no próprio Alfred antes de entrarem em vigor.</p>
