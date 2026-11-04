@@ -1,0 +1,7 @@
+{
+  "name": "alfred-cloudflare",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@cloudflare/containers": "0.0.30" },
+  "devDependencies": { "wrangler": "4.45.0" }
+}

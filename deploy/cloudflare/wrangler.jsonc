@@ -1,0 +1,17 @@
+{
+  "name": "alfred",
+  "main": "src/index.js",
+  "compatibility_date": "2025-10-01",
+  "workers_dev": true,
+  "containers": [
+    {
+      "class_name": "Alfred",
+      "image": "../../Dockerfile",
+      "image_build_context": "../..",
+      "instance_type": "basic",
+      "max_instances": 2
+    }
+  ],
+  "durable_objects": { "bindings": [{ "class_name": "Alfred", "name": "ALFRED" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Alfred"] }]
+}

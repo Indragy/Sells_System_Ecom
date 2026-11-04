@@ -1,0 +1,8 @@
+.git
+alfred-saas
+alfred-mcp
+output
+tests
+deploy
+**/__pycache__
+.env
