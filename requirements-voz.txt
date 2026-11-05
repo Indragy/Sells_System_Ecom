@@ -7,3 +7,7 @@ kokoro>=0.9.4,<1         # falar (Apache-2.0) — vozes pt-br pf_dora, pm_alex, 
 openwakeword>=0.6,<0.7   # palavra "Alfred" com modelo próprio (código Apache-2.0)
 sounddevice>=0.5,<0.6    # microfone e alto-falante (MIT, usa PortAudio)
 soundfile>=0.12
+
+# numpy 2.3+ falha ao carregar em alguns Windows ("DLL load failed ... _multiarray_umath").
+# 2.2.6 atende pandas/scipy/torch e passou na suíte inteira (443 testes).
+numpy==2.2.6
