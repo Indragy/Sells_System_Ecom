@@ -74,6 +74,8 @@ from historico import (  # noqa: E402
     serie_mensal,
     upsert_pedidos,
 )
+from registro import registrar  # noqa: E402
+from protecao import instalar as instalar_protecao  # noqa: E402
 from assinatura import (  # noqa: E402
     AssinaturaIndisponivel,
     WebhookInvalido,
@@ -163,15 +165,18 @@ def _validar_configuracao_producao() -> None:
             "sem login de clientes (Supabase Auth), banco por empresa e cobrança (Stripe). Configure-as "
             "no projeto Vercel (Settings → Environment Variables) antes de fazer deploy."
         )
-    print(
-        f"[alfred] aviso: {', '.join(faltando)} não configurada(s) — neste ambiente o que "
-        "depende delas fica desligado (login e/ou cobrança)."
+    registrar(
+        "aviso",
+        "configuracao_incompleta",
+        faltando=faltando,
+        efeito="neste ambiente o que depende delas fica desligado (login, cobrança e/ou páginas legais)",
     )
 
 
 _validar_configuracao_producao()
 
 app = FastAPI(title="Alfred - API")
+instalar_protecao(app, PUBLIC_DIR)
 
 MAX_ARQUIVOS = 3
 MAX_BYTES_POR_ARQUIVO = 2 * 1024 * 1024  # 2MB é bastante folga para estas planilhas
@@ -257,7 +262,7 @@ def conta_exportar(authorization: Optional[str] = Header(default=None)) -> Respo
     try:
         conteudo = exportar_dados(usuario)
     except HistoricoIndisponivel as exc:
-        raise HTTPException(status_code=501, detail=str(exc)) from exc
+        raise _indisponivel(exc) from exc
     return Response(
         content=conteudo,
         media_type="application/json",
@@ -275,9 +280,9 @@ def conta_excluir(corpo: dict = Body(default={}), authorization: Optional[str] =
     try:
         resultado = excluir_conta(usuario)
     except HistoricoIndisponivel as exc:
-        raise HTTPException(status_code=501, detail=str(exc)) from exc
+        raise _indisponivel(exc) from exc
     except Exception as exc:
-        print(f"[alfred] erro ao excluir conta: {exc!r}")
+        registrar("erro", "excluir_conta_falhou", excecao=exc, usuario=usuario.id)
         raise HTTPException(
             status_code=503, detail="Não consegui concluir a exclusão agora. Nada foi cobrado; tente de novo."
         ) from exc
@@ -300,7 +305,7 @@ def assinatura_checkout(request: Request, authorization: Optional[str] = Header(
     try:
         return {"url": criar_checkout(usuario.tenant_id, usuario.email, _url_publica(request))}
     except Exception as exc:
-        print(f"[alfred] erro ao abrir o checkout: {exc!r}")
+        registrar("erro", "checkout_falhou", excecao=exc, usuario=usuario.id)
         raise HTTPException(status_code=503, detail="Não consegui abrir o pagamento agora. Tente de novo.") from exc
 
 
@@ -312,7 +317,7 @@ def assinatura_portal(request: Request, authorization: Optional[str] = Header(de
     except AssinaturaIndisponivel as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
-        print(f"[alfred] erro ao abrir o portal: {exc!r}")
+        registrar("erro", "portal_assinatura_falhou", excecao=exc, usuario=usuario.id)
         raise HTTPException(status_code=503, detail="Não consegui abrir o portal de assinatura agora.") from exc
 
 
@@ -320,6 +325,8 @@ def assinatura_portal(request: Request, authorization: Optional[str] = Header(de
 async def stripe_webhook(request: Request) -> dict:
     """Recebe os avisos do Stripe. Sem assinatura válida (STRIPE_WEBHOOK_SECRET)
     responde 400 e não altera nada."""
+    if not os.environ.get("STRIPE_WEBHOOK_SECRET"):
+        raise _indisponivel(RuntimeError("STRIPE_WEBHOOK_SECRET não configurada"))
     corpo = await request.body()
     try:
         tipo = processar_webhook(corpo, request.headers.get("stripe-signature"))
@@ -328,7 +335,7 @@ async def stripe_webhook(request: Request) -> dict:
     except Exception as exc:
         # 500 faz o Stripe reenviar o evento depois — melhor do que perder a
         # mudança de status de uma assinatura.
-        print(f"[alfred] erro ao processar webhook do Stripe: {exc!r}")
+        registrar("erro", "webhook_stripe_falhou", excecao=exc)
         raise HTTPException(status_code=500, detail="Erro ao processar o evento.") from exc
     return {"recebido": tipo}
 
@@ -336,6 +343,16 @@ async def stripe_webhook(request: Request) -> dict:
 @app.get("/api/health")
 def health() -> dict:
     return {"status": "ok"}
+
+
+def _indisponivel(exc: Exception) -> HTTPException:
+    """501 com mensagem para o cliente; o motivo técnico (qual variável falta)
+    vai só para o registro do servidor."""
+    registrar("aviso", "recurso_indisponivel", excecao=exc)
+    return HTTPException(
+        status_code=501,
+        detail="Este recurso ainda não está disponível nesta instalação do Alfred. Fale com o suporte.",
+    )
 
 
 def _usuario_autenticado(authorization: Optional[str]) -> Usuario:
@@ -346,7 +363,7 @@ def _usuario_autenticado(authorization: Optional[str]) -> Usuario:
     except NaoAutenticado as exc:
         raise HTTPException(status_code=401, detail=str(exc)) from exc
     except AuthIndisponivel as exc:
-        print(f"[alfred] serviço de login indisponível: {exc}")
+        registrar("erro", "login_indisponivel", excecao=exc)
         raise HTTPException(
             status_code=503, detail="O serviço de login está fora do ar. Tente de novo em instantes."
         ) from exc
@@ -370,10 +387,10 @@ def _usuario_assinante(authorization: Optional[str]) -> Usuario:
     try:
         liberado, motivo = acesso_liberado(usuario.tenant_id)
     except (AssinaturaIndisponivel, HistoricoIndisponivel) as exc:
-        print(f"[alfred] não consegui conferir a assinatura: {exc}")
+        registrar("erro", "assinatura_indisponivel", excecao=exc, usuario=usuario.id)
         raise HTTPException(status_code=503, detail="Não consegui confirmar sua assinatura agora. Tente de novo.") from exc
     except Exception as exc:
-        print(f"[alfred] erro ao conferir a assinatura: {exc!r}")
+        registrar("erro", "assinatura_erro_inesperado", excecao=exc, usuario=usuario.id)
         raise HTTPException(status_code=503, detail="Não consegui confirmar sua assinatura agora. Tente de novo.") from exc
     if not liberado:
         raise HTTPException(status_code=402, detail={"codigo": motivo, "mensagem": _MENSAGENS_PAYWALL[motivo]})
@@ -571,7 +588,7 @@ async def chat(
             # aqui é o que deixou o histórico vazio por dias sem ninguém notar
             # (ver commit da correção do bug de NaN) — ao menos loga pro
             # Vercel capturar, em vez de engolir o erro por completo.
-            print(f"[historico] upsert_pedidos falhou: {exc}")
+            registrar("erro", "historico_upsert_falhou", excecao=exc, usuario=usuario.id)
 
     # Teto de orçamento ("no máximo 45% do faturamento"): detectado por regra
     # determinística no texto da mensagem, nunca pela IA (ver
@@ -602,7 +619,12 @@ async def chat(
             message, payload, arquivos_novos, historico
         )
     except Exception as exc:  # erro de API da Anthropic (chave inválida, rate limit, etc.)
-        return JSONResponse({"erro": f"Falha ao conversar com a IA: {exc}"}, status_code=502)
+        # O detalhe vai só para o registro do servidor; o cliente recebe uma
+        # mensagem clara, sem nome de exceção, chave ou endereço interno.
+        registrar("erro", "ia_falhou", excecao=exc, usuario=usuario.id)
+        return JSONResponse(
+            {"erro": "A inteligência artificial não respondeu agora. Tente de novo em instantes."}, status_code=502
+        )
     # payload pode ter sido atualizado aqui (ex.: a IA chamou a ferramenta
     # ajustar_teto_orcamento) — reatribuído de propósito, para o
     # analysis_context devolvido ao fim desta função (e o painel no
@@ -650,7 +672,7 @@ async def chat(
     except HistoricoIndisponivel:
         pass
     except Exception as exc:
-        print(f"[chat_logs] registrar_interacao falhou: {exc}")
+        registrar("aviso", "chat_logs_falhou", excecao=exc, usuario=usuario.id)
 
     return JSONResponse(
         {
@@ -874,7 +896,7 @@ async def exportar(
         try:
             conteudo = gerar_pdf_documento(nome_base, conteudo_markdown)
         except Exception as exc:
-            print(f"[alfred] erro ao gerar PDF: {exc!r}")
+            registrar("aviso", "exportar_pdf_falhou", excecao=exc, usuario=usuario.id)
             raise HTTPException(status_code=400, detail="Não consegui montar o PDF a partir deste documento.") from exc
         nome_arquivo = f"{nome_base}.pdf"
     else:
@@ -906,7 +928,7 @@ async def exportar(
         except Exception as exc:
             # O payload vem do navegador: um analysis_context adulterado ou de
             # uma versão antiga do app nunca deve virar um 500.
-            print(f"[alfred] erro ao exportar {formato}: {exc!r}")
+            registrar("aviso", "exportar_planilha_falhou", excecao=exc, formato=formato, usuario=usuario.id)
             raise HTTPException(
                 status_code=400,
                 detail="Não consegui montar a planilha a partir destes dados — gere a análise de novo e tente outra vez.",
@@ -941,7 +963,10 @@ def report(authorization: Optional[str] = Header(default=None)) -> JSONResponse:
     try:
         markdown = gerar_relatorio_markdown(resultado, hoje)
     except Exception as exc:
-        return JSONResponse({"erro": f"Falha ao gerar relatório via IA: {exc}"}, status_code=502)
+        registrar("erro", "relatorio_ia_falhou", excecao=exc, usuario=usuario.id)
+        return JSONResponse(
+            {"erro": "A inteligência artificial não respondeu agora. Tente de novo em instantes."}, status_code=502
+        )
 
     return JSONResponse(
         {
@@ -972,7 +997,7 @@ def historico_periodo(
     try:
         pedidos = buscar_historico_completo(usuario.tenant_id)
     except HistoricoIndisponivel as exc:
-        raise HTTPException(status_code=501, detail=str(exc)) from exc
+        raise _indisponivel(exc) from exc
 
     if pedidos.empty:
         return JSONResponse(
@@ -1018,7 +1043,7 @@ def dashboard_dados(
     try:
         pedidos = buscar_historico_completo(usuario.tenant_id)
     except HistoricoIndisponivel as exc:
-        raise HTTPException(status_code=501, detail=str(exc)) from exc
+        raise _indisponivel(exc) from exc
 
     referencia = pd.Timestamp.now().normalize()
 
@@ -1098,7 +1123,7 @@ async def registrar_decisoes_endpoint(
     except DecisaoInvalida as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except HistoricoIndisponivel as exc:
-        raise HTTPException(status_code=501, detail=str(exc)) from exc
+        raise _indisponivel(exc) from exc
 
     return JSONResponse({"linhas_recebidas": resultado.linhas_recebidas, "linhas_gravadas": resultado.linhas_gravadas})
 
@@ -1173,7 +1198,7 @@ async def fechar_resultado_decisoes_endpoint(
             dados_carregados.vendas, estoque_atual_por_sku, hoje, periodo_minimo_dias=periodo_minimo_dias, tenant_id=usuario.tenant_id
         )
     except HistoricoIndisponivel as exc:
-        raise HTTPException(status_code=501, detail=str(exc)) from exc
+        raise _indisponivel(exc) from exc
 
     return JSONResponse(
         {"decisoes_avaliadas": resultado.decisoes_avaliadas, "decisoes_atualizadas": resultado.decisoes_atualizadas}
@@ -1194,6 +1219,6 @@ def painel_decisoes(authorization: Optional[str] = Header(default=None)) -> JSON
     try:
         painel = obter_painel_aprendizado(tenant_id=usuario.tenant_id)
     except HistoricoIndisponivel as exc:
-        raise HTTPException(status_code=501, detail=str(exc)) from exc
+        raise _indisponivel(exc) from exc
 
     return JSONResponse(painel)

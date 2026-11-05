@@ -1,0 +1,140 @@
+"""Proteções gerais (src/protecao.py + src/registro.py): erro inesperado sem
+detalhe interno, páginas 404/500, cabeçalhos de segurança e limite de
+requisições."""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "api"))
+
+import pytest
+from fastapi.testclient import TestClient
+
+import index  # noqa: E402
+import protecao  # noqa: E402
+
+NAVEGADOR = {"Accept": "text/html,application/xhtml+xml"}
+
+
+@pytest.fixture(autouse=True)
+def _sem_login(monkeypatch):
+    for chave in ("SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "STRIPE_SECRET_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.delenv(chave, raising=False)
+
+
+def _cliente():
+    return TestClient(index.app, raise_server_exceptions=False)
+
+
+def test_toda_resposta_tem_cabecalhos_de_seguranca_e_codigo_de_atendimento():
+    resposta = _cliente().get("/api/health")
+    for cabecalho in (
+        "Strict-Transport-Security",
+        "X-Content-Type-Options",
+        "X-Frame-Options",
+        "Referrer-Policy",
+        "Permissions-Policy",
+        "Content-Security-Policy",
+    ):
+        assert cabecalho in resposta.headers, cabecalho
+    assert resposta.headers["X-Frame-Options"] == "DENY"
+    assert "frame-ancestors 'none'" in resposta.headers["Content-Security-Policy"]
+    assert len(resposta.headers["X-Request-Id"]) == 12
+
+
+def test_csp_libera_o_supabase_configurado_e_nada_alem(monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "https://abc.supabase.co")
+    csp = _cliente().get("/api/health").headers["Content-Security-Policy"]
+    assert "connect-src 'self' https://abc.supabase.co" in csp
+    assert "*" not in csp
+
+
+def test_pagina_inexistente_no_navegador_mostra_404_do_alfred():
+    resposta = _cliente().get("/nao-existe", headers=NAVEGADOR)
+    assert resposta.status_code == 404
+    assert "Página não encontrada" in resposta.text
+    assert "Código de atendimento" in resposta.text
+
+
+def test_rota_de_api_inexistente_responde_json():
+    resposta = _cliente().get("/api/nao-existe")
+    assert resposta.status_code == 404
+    assert resposta.json()["codigo_atendimento"]
+
+
+def test_erro_inesperado_nunca_mostra_detalhe_interno(monkeypatch, capsys):
+    def explode():
+        raise RuntimeError("senha-do-banco=segredo123 em /var/task/src/x.py")
+
+    @index.app.get("/api/_teste_explode")
+    def _rota():
+        explode()
+
+    try:
+        resposta = _cliente().get("/api/_teste_explode")
+        pagina = _cliente().get("/api/_teste_explode", headers=NAVEGADOR)
+    finally:
+        index.app.router.routes = [r for r in index.app.router.routes if getattr(r, "path", "") != "/api/_teste_explode"]
+    assert resposta.status_code == 500
+    assert "segredo123" not in resposta.text and "Traceback" not in resposta.text
+    assert resposta.json()["codigo_atendimento"] == resposta.headers["X-Request-Id"]
+    # O detalhe vai para o registro do servidor, achável pelo código.
+    registros = [json.loads(l) for l in capsys.readouterr().out.splitlines() if l.startswith("{")]
+    erro = [r for r in registros if r["evento"] == "erro_inesperado"][0]
+    assert erro["requisicao"] == resposta.headers["X-Request-Id"]
+    assert "segredo123" in erro["excecao"]
+    assert "segredo123" not in pagina.text
+
+
+def test_falha_da_ia_nao_mostra_a_excecao_ao_cliente(monkeypatch):
+    def ia_quebrada(*_a, **_k):
+        raise RuntimeError("invalid x-api-key sk-ant-123")
+
+    monkeypatch.setattr(index, "gerar_resposta_chat", ia_quebrada)
+    resposta = _cliente().post("/api/chat", data={"message": "oi"})
+    assert resposta.status_code == 502
+    assert "sk-ant" not in resposta.text and "x-api-key" not in resposta.text
+
+
+def test_recurso_indisponivel_nao_mostra_nome_de_variavel_interna():
+    resposta = _cliente().get("/api/historico/mes_atual")
+    assert resposta.status_code == 501
+    assert "SUPABASE" not in resposta.text
+
+
+def test_limite_de_requisicoes_nas_rotas_de_ia(monkeypatch):
+    monkeypatch.setattr(protecao, "LIMITES", [("/api/chat", 3, 60), ("/api/", 120, 60)])
+    cliente = _cliente()
+    codigos = [cliente.post("/api/chat", data={"message": "oi"}).status_code for _ in range(4)]
+    assert codigos[:3] == [200, 200, 200]
+    assert codigos[3] == 429
+    assert cliente.get("/api/health").status_code == 200  # outras rotas seguem livres
+
+
+def test_muitas_sessoes_invalidas_seguidas_bloqueiam_o_ip(monkeypatch):
+    import auth
+
+    monkeypatch.setenv("SUPABASE_URL", "https://abc.supabase.co")
+    monkeypatch.setenv("SUPABASE_ANON_KEY", "anon")
+
+    def recusa(_token):
+        raise auth.NaoAutenticado("inválido")
+
+    monkeypatch.setattr(auth, "_consultar_supabase", recusa)
+    monkeypatch.setattr(protecao, "LIMITE_FALHAS_LOGIN", (5, 300))
+    cliente = _cliente()
+    codigos = [
+        cliente.get("/api/historico", headers={"Authorization": f"Bearer chute-{i}"}).status_code for i in range(7)
+    ]
+    assert codigos[:5] == [401] * 5
+    assert codigos[5:] == [429, 429]
+
+
+def test_webhook_do_stripe_nunca_e_limitado(monkeypatch):
+    monkeypatch.setattr(protecao, "LIMITES", [("/api/stripe/webhook", None, None), ("/api/", 1, 60)])
+    cliente = _cliente()
+    codigos = {cliente.post("/api/stripe/webhook", content=b"{}").status_code for _ in range(5)}
+    assert codigos == {501}  # sem Stripe configurado: indisponível, nunca 429 nem 500

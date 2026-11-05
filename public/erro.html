@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#14110F">
+<meta name="robots" content="noindex">
+<title>{{TITULO}} — Alfred</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23221D19'/%3E%3Ctext x='13' y='46' font-family='Georgia' font-size='46' fill='%23C8793A'%3Ea.%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=Fraunces:opsz,wght@9..144,400;9..144,500&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme:dark;
+  --bg:#14110F; --surface:#221D19; --ink:#EDE6DA; --muted:#B5A799;
+  --accent:#C8793A; --accent-text:#EDA66E; --on-accent:#1B120B; --line:rgba(237,230,218,.13);
+  --serif:'Fraunces',Georgia,serif; --sans:'DM Sans',system-ui,sans-serif;
+}
+@media (prefers-color-scheme: light) {
+  :root { color-scheme:light; --bg:#F1EBE1; --surface:#FFFDF8; --ink:#2C2119; --muted:#685A4D;
+    --accent-text:#874518; --line:rgba(44,33,25,.14); }
+}
+* { box-sizing:border-box; }
+body { margin:0; min-height:100dvh; display:grid; place-items:center; padding:24px 16px;
+  background:var(--bg); color:var(--ink); font:16px/1.7 var(--sans); }
+main { width:min(460px,100%); text-align:center; }
+.marca { display:inline-grid; place-items:center; width:52px; height:52px; border-radius:14px;
+  background:var(--surface); border:1px solid var(--line); color:var(--accent-text);
+  font:500 30px var(--serif); margin-bottom:22px; }
+.codigo { font:500 13px/1 ui-monospace,monospace; letter-spacing:.14em; color:var(--accent-text); margin:0 0 10px; }
+h1 { font:400 clamp(30px,7vw,40px)/1.15 var(--serif); margin:0 0 12px; }
+p { color:var(--muted); margin:0 0 26px; }
+.acoes { display:flex; flex-wrap:wrap; gap:10px; justify-content:center; }
+a.botao { display:inline-flex; align-items:center; min-height:46px; padding:0 20px; border-radius:10px;
+  text-decoration:none; font-weight:600; }
+a.primario { background:var(--accent); color:var(--on-accent); }
+a.secundario { border:1px solid var(--line); color:var(--ink); }
+a:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+.ref { margin-top:30px; font:12px ui-monospace,monospace; color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <div class="marca" aria-hidden="true">a.</div>
+  <p class="codigo">ERRO {{CODIGO}}</p>
+  <h1>{{TITULO}}</h1>
+  <p>{{MENSAGEM}}</p>
+  <div class="acoes">
+    <a class="botao primario" href="/app">Abrir o Alfred</a>
+    <a class="botao secundario" href="/">Página inicial</a>
+  </div>
+  <div class="ref">{{REFERENCIA}}</div>
+</main>
+</body>
+</html>

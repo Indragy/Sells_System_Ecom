@@ -29,6 +29,7 @@ import time
 from datetime import datetime, timezone
 
 from historico import HistoricoIndisponivel, _obter_client
+from registro import registrar
 
 TABELA = "assinaturas"
 STATUS_COM_ACESSO = {"active", "trialing"}
@@ -153,7 +154,7 @@ def _salvar_assinatura(assinatura_stripe: dict, tenant_id: str | None = None) ->
         # Assinatura criada fora do Alfred (ex.: manualmente no painel do
         # Stripe) não tem empresa associada — ignorar é mais seguro do que
         # liberar acesso para alguém por adivinhação.
-        print(f"[alfred] webhook de assinatura sem tenant_id ignorado: {assinatura_stripe.get('id')}")
+        registrar("aviso", "assinatura_sem_tenant_ignorada", assinatura=assinatura_stripe.get("id"))
         return None
     itens = (assinatura_stripe.get("items") or {}).get("data") or [{}]
     item = itens[0]
