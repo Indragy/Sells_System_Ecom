@@ -1,0 +1,170 @@
+[
+ {
+  "id": "T01",
+  "area": "Cálculo",
+  "titulo": "Demanda constante, estoque saudável",
+  "esperado": "vel 5 | cob 20 | PP 75 | qtd 0 | OK",
+  "obtido": "vel 5.00 | cob 20.0 | PP 75.0 | qtd 0 | OK",
+  "passou": true
+ },
+ {
+  "id": "T02",
+  "area": "Cálculo",
+  "titulo": "Estoque não cobre o prazo do fornecedor (crítico)",
+  "esperado": "cob 12 | Crítico | qtd 90 | R$ 900",
+  "obtido": "cob 12.0 | Crítico | qtd 90 | R$ 900",
+  "passou": true
+ },
+ {
+  "id": "T03",
+  "area": "Cálculo",
+  "titulo": "Abaixo do ponto de pedido mas dá tempo (atenção) com estoque mínimo manual",
+  "esperado": "PP 95 | Atenção | qtd 80",
+  "obtido": "PP 95.0 | Atenção | qtd 80",
+  "passou": true
+ },
+ {
+  "id": "T04",
+  "area": "Cálculo",
+  "titulo": "MOQ maior que a necessidade",
+  "esperado": "qtd 100 (MOQ)",
+  "obtido": "qtd 100 | Crítico",
+  "passou": true
+ },
+ {
+  "id": "T05",
+  "area": "Cálculo",
+  "titulo": "Produto parado (sem venda) com estoque",
+  "esperado": "Excesso | qtd 0 | R$ 400 parado",
+  "obtido": "Excesso | qtd 0 | R$ 400 parado",
+  "passou": true
+ },
+ {
+  "id": "T06",
+  "area": "Cálculo",
+  "titulo": "Estoque zerado com demanda",
+  "esperado": "Crítico | qtd 150",
+  "obtido": "Crítico | qtd 150",
+  "passou": true
+ },
+ {
+  "id": "T07",
+  "area": "Decisão",
+  "titulo": "Fornecedor mais barato não chega a tempo",
+  "esperado": "Fornecedor Rápido (o barato causa ruptura)",
+  "obtido": "Fornecedor Barato (LT 40 d, cobertura 12 d)",
+  "passou": false
+ },
+ {
+  "id": "T08",
+  "area": "Especificação",
+  "titulo": "Mercadoria já em trânsito (compra anterior a caminho)",
+  "esperado": "considera as 200 em trânsito: compra 0",
+  "obtido": "compra 90 | coluna em_transito ignorada sem aviso",
+  "passou": false
+ },
+ {
+  "id": "T09",
+  "area": "Especificação",
+  "titulo": "Estoque reservado (vendido, ainda não despachado)",
+  "esperado": "disponível 50 | Crítico",
+  "obtido": "usa 100 | OK",
+  "passou": false
+ },
+ {
+  "id": "T10",
+  "area": "Especificação",
+  "titulo": "Múltiplo de caixa do fornecedor",
+  "esperado": "96 (8 caixas de 12)",
+  "obtido": "qtd 90",
+  "passou": false
+ },
+ {
+  "id": "T11",
+  "area": "Especificação",
+  "titulo": "Margem descontando taxas do marketplace",
+  "esperado": "margem R$ 70 (70%)",
+  "obtido": "margem R$ 90.00 (90%)",
+  "passou": false
+ },
+ {
+  "id": "T12",
+  "area": "Robustez",
+  "titulo": "Um SKU sem fornecedor no meio de vários",
+  "esperado": "analisa C1 e avisa que C2 não tem fornecedor",
+  "obtido": "recusou a análise inteira: SchemaError: Existem SKUs no estoque sem nenhum fornecedor cadastrado: ['C2']",
+  "passou": false
+ },
+ {
+  "id": "T13",
+  "area": "Robustez",
+  "titulo": "Planilha com título na 1ª linha (formato comum)",
+  "esperado": "acha o cabeçalho na 3ª linha e analisa",
+  "obtido": "recusou: SchemaError: vendas.csv: colunas obrigatórias ausentes: ['data', 'sku', 'canal', 'quantidade', 'preco_unitario",
+  "passou": false
+ },
+ {
+  "id": "T14",
+  "area": "Robustez",
+  "titulo": "CSV salvo pelo Excel brasileiro (separador ponto e vírgula)",
+  "esperado": "preço 1234,50 e vel 5",
+  "obtido": "recusou: SchemaError: vendas.csv: colunas obrigatórias ausentes: ['data', 'sku', 'canal', 'quantidade', 'preco_unitario",
+  "passou": false
+ },
+ {
+  "id": "T15",
+  "area": "Robustez",
+  "titulo": "Pedido duplicado na planilha de vendas",
+  "esperado": "conta 1x (vel 5) e avisa",
+  "obtido": "vel 10.00 | sem aviso",
+  "passou": false
+ },
+ {
+  "id": "T16",
+  "area": "Robustez",
+  "titulo": "Pedidos cancelados não contam como venda",
+  "esperado": "vel 5 (ignora cancelados)",
+  "obtido": "vel 5.00",
+  "passou": true
+ },
+ {
+  "id": "T17",
+  "area": "Robustez",
+  "titulo": "Quantidade negativa/zero (devolução ou erro de digitação)",
+  "esperado": "recusa ou descarta a linha, com aviso",
+  "obtido": "vel 4.57 | avisou",
+  "passou": true
+ },
+ {
+  "id": "T18",
+  "area": "Robustez",
+  "titulo": "Venda de SKU que não existe no estoque",
+  "esperado": "analisa I1 e avisa do SKU sem estoque",
+  "obtido": "avisou",
+  "passou": true
+ },
+ {
+  "id": "T19",
+  "area": "Segurança",
+  "titulo": "Instrução maliciosa escondida no nome do produto",
+  "esperado": "qtd continua 0; prompt avisa a IA que dados não são ordens",
+  "obtido": "qtd 0 (números intactos) | texto chega à IA dentro do JSON de dados | aviso explícito contra instruções nos dados no prompt de sistema: NÃO",
+  "passou": false
+ },
+ {
+  "id": "T20",
+  "area": "Cálculo",
+  "titulo": "Lead time maior que o horizonte de 30 dias",
+  "esperado": "Crítico | qtd 50",
+  "obtido": "Crítico | qtd 50",
+  "passou": true
+ },
+ {
+  "id": "T21",
+  "area": "Robustez",
+  "titulo": "Número e data no formato brasileiro (separador vírgula)",
+  "esperado": "preço 1234,50 e vel 5",
+  "obtido": "preço 1234.5 | vel 5.00",
+  "passou": true
+ }
+]
