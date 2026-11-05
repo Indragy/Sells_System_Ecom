@@ -1,0 +1,165 @@
+"""Os três motores de voz, carregados só quando usados pela primeira vez
+(cada um baixa o próprio modelo na 1ª execução e depois funciona offline):
+
+- Transcritor: faster-whisper, modelo "base", português, CPU (int8).
+- Falante: Kokoro, voz pt-br, 24 kHz.
+- Detectores da palavra "Alfred":
+    * DetectorOpenWakeWord: modelo próprio treinado para "Alfred" (arquivo
+      .onnx/.tflite em ALFRED_VOZ_MODELO_ATIVACAO). Os modelos prontos do
+      openWakeWord têm licença NÃO comercial e não são usados aqui.
+    * DetectorWhisper: enquanto o modelo próprio não existe, procura
+      "Alfred" transcrevendo trechos curtos com o mesmo whisper — funciona
+      em português sem treino, ao custo de mais processamento.
+"""
+from __future__ import annotations
+
+import difflib
+import os
+import re
+import threading
+import unicodedata
+
+import numpy as np
+
+TAXA_MICROFONE = 16_000  # whisper e openWakeWord trabalham em 16 kHz
+TAXA_KOKORO = 24_000
+
+
+def _normalizar(texto: str) -> str:
+    texto = unicodedata.normalize("NFKD", texto.lower())
+    return "".join(c for c in texto if not unicodedata.combining(c))
+
+
+# Como o whisper (modelo base) escreve "Alfred" falado em português —
+# incluindo os cortes que acontecem quando a chamada vem colada na pergunta
+# ("Alfred, o que..." -> "Eu fredo que..." / "O fredo que..."). "fred"
+# sozinho NÃO conta (nome comum demais para disparar sem querer).
+_VARIANTES = r"(?:alfred|alfredo|alfredi|alfrede|alfret|aufred|aufredo|aufret|fredo|fredi)"
+_PADRAO_ALFRED = re.compile(r"\b" + _VARIANTES + r"\b")
+
+
+def contem_alfred(texto: str) -> bool:
+    return bool(_PADRAO_ALFRED.search(_normalizar(texto)))
+
+
+def _parece_alfred(palavra: str) -> bool:
+    limpa = re.sub(r"\W", "", _normalizar(palavra))
+    return "fred" in limpa or difflib.SequenceMatcher(None, limpa, "alfred").ratio() >= 0.7
+
+
+def remover_chamada(texto: str) -> str:
+    """'Alfred, o que comprar?' -> 'O que comprar?'. A chamada não faz parte
+    da pergunta. Como o whisper escreve "Alfred" de muitos jeitos quando ele
+    vem colado na frase ("O fredio que...", "Eu fredo..."), a comparação é
+    aproximada e só olha as 3 primeiras palavras."""
+    palavras = texto.strip().split()
+    for posicao, palavra in enumerate(palavras[:3]):
+        if _parece_alfred(palavra):
+            resto = " ".join(palavras[posicao + 1 :]).lstrip(" ,.!?:;-")
+            return resto[:1].upper() + resto[1:] if resto else ""
+    return texto.strip()[:1].upper() + texto.strip()[1:]
+
+
+class Transcritor:
+    def __init__(self, modelo: str = "base"):
+        self._nome = modelo
+        self._modelo = None
+        self._trava = threading.Lock()
+
+    def _carregar(self):
+        if self._modelo is None:
+            from faster_whisper import WhisperModel
+
+            self._modelo = WhisperModel(self._nome, device="cpu", compute_type="int8")
+        return self._modelo
+
+    def transcrever(self, audio: np.ndarray) -> str:
+        """`audio`: float32 mono 16 kHz."""
+        with self._trava:
+            segmentos, _ = self._carregar().transcribe(
+                audio.astype(np.float32), language="pt", vad_filter=True, beam_size=1
+            )
+            return " ".join(s.text.strip() for s in segmentos).strip()
+
+
+class Falante:
+    def __init__(self):
+        self._pipeline = None
+        self._trava = threading.Lock()
+
+    def sintetizar(self, texto: str, voz: str) -> np.ndarray:
+        """Áudio float32 mono 24 kHz."""
+        with self._trava:
+            if self._pipeline is None:
+                from kokoro import KPipeline
+
+                self._pipeline = KPipeline(lang_code="p", repo_id="hexgrad/Kokoro-82M")  # "p" = português do Brasil
+            partes = []
+            for _, _, audio in self._pipeline(texto, voice=voz):
+                partes.append(audio.numpy() if hasattr(audio, "numpy") else np.asarray(audio))
+            return np.concatenate(partes).astype(np.float32) if partes else np.zeros(0, dtype=np.float32)
+
+
+class DetectorWhisper:
+    """Procura "Alfred" nos últimos ~2 s de áudio, só quando há som (economiza
+    processador em silêncio)."""
+
+    JANELA_S = 2.0
+    PASSO_S = 0.5
+    LIMIAR_ENERGIA = 0.01
+
+    def __init__(self, transcritor: Transcritor):
+        self._transcritor = transcritor
+        self._buffer = np.zeros(0, dtype=np.float32)
+        self._desde_ultima = 0
+        # Áudio em que "Alfred" foi ouvido: pode já trazer o começo da pergunta.
+        self.ultima_janela = np.zeros(0, dtype=np.float32)
+
+    def reiniciar(self) -> None:
+        self._buffer = np.zeros(0, dtype=np.float32)
+        self._desde_ultima = 0
+
+    def processar(self, bloco: np.ndarray) -> bool:
+        janela = int(self.JANELA_S * TAXA_MICROFONE)
+        self._buffer = np.concatenate([self._buffer, bloco])[-janela:]
+        self._desde_ultima += len(bloco)
+        if self._desde_ultima < self.PASSO_S * TAXA_MICROFONE or len(self._buffer) < janela // 2:
+            return False
+        self._desde_ultima = 0
+        # Volume do trecho de 80 ms mais alto da janela (não a média dos 2 s:
+        # um "Alfred" curto cercado de silêncio ficaria abaixo do limite).
+        trechos = self._buffer[: len(self._buffer) // 1280 * 1280].reshape(-1, 1280)
+        if trechos.size == 0 or float(np.sqrt((trechos**2).mean(axis=1)).max()) < self.LIMIAR_ENERGIA:
+            return False
+        if contem_alfred(self._transcritor.transcrever(self._buffer)):
+            self.ultima_janela = self._buffer.copy()
+            self.reiniciar()
+            return True
+        return False
+
+
+class DetectorOpenWakeWord:
+    """Modelo próprio de "Alfred" treinado com o openWakeWord."""
+
+    LIMIAR = 0.5
+
+    def __init__(self, caminho_modelo: str):
+        from openwakeword.model import Model
+
+        framework = "onnx" if caminho_modelo.endswith(".onnx") else "tflite"
+        self._modelo = Model(wakeword_models=[caminho_modelo], inference_framework=framework)
+
+    def reiniciar(self) -> None:
+        self._modelo.reset()
+
+    def processar(self, bloco: np.ndarray) -> bool:
+        pcm16 = np.clip(bloco * 32767, -32768, 32767).astype(np.int16)
+        pontuacoes = self._modelo.predict(pcm16)
+        return any(valor >= self.LIMIAR for valor in pontuacoes.values())
+
+
+def criar_detector(transcritor: Transcritor):
+    caminho = os.environ.get("ALFRED_VOZ_MODELO_ATIVACAO")
+    if caminho:
+        return DetectorOpenWakeWord(caminho)
+    return DetectorWhisper(transcritor)

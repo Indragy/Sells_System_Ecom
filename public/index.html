@@ -139,6 +139,28 @@ svg.icon {
   min-width:0; color:var(--muted); font:12px var(--mono);
 }
 .status span { display:none; }
+.voz-indicador {
+  display:flex; align-items:center; gap:6px; margin-left:auto; padding:4px 10px;
+  border:1px solid var(--line-strong); border-radius:999px;
+  color:var(--muted); font:12px var(--mono); white-space:nowrap;
+}
+.voz-indicador .icon { width:15px; height:15px; color:var(--accent-text); }
+.voz-indicador.ativo { color:var(--ink); border-color:var(--accent); }
+.voz-indicador.ativo .icon { animation:pulso-voz 1.2s ease-in-out infinite; }
+@keyframes pulso-voz { 50% { opacity:.35; } }
+@media (prefers-reduced-motion: reduce) { .voz-indicador.ativo .icon { animation:none; } }
+.voz-indicador + .status { margin-left:10px; }
+.voz-opcoes { margin-top:18px; padding-top:14px; border-top:1px solid var(--line); }
+.voz-opcoes h3 { margin:0 0 4px; font:500 17px var(--serif); }
+.interruptor { display:flex !important; gap:10px; align-items:flex-start; margin:12px 0 0 !important; line-height:1.5; cursor:pointer; }
+.settings .interruptor input {
+  width:20px; height:20px; min-height:0; padding:0; margin:2px 0 0; flex:none;
+  accent-color:var(--accent); cursor:pointer;
+}
+.interruptor span { flex:1; min-width:0; }
+#vozVoz { width:100%; min-height:44px; padding:10px; border-radius:8px;
+  border:1px solid var(--control-line); background:var(--surface2); color:var(--ink); font:inherit; }
+.interruptor small { display:block; color:var(--muted); font-size:13px; }
 .dot {
   width:7px; height:7px; border-radius:50%;
   background:var(--accent); flex:none;
@@ -778,6 +800,12 @@ details th,details td,.history th,.history td {
 
     <div class="top-center">Seu espaço <span>/ Compras</span></div>
 
+    <div class="voz-indicador" id="vozIndicador" role="status" hidden>
+      <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      <span id="vozTexto">Diga "Alfred"</span>
+      <button type="button" class="linkbtn" id="vozParar" hidden>Parar</button>
+    </div>
+
     <div class="status" id="status" role="status">
       <i class="dot" aria-hidden="true"></i>
       <span>Conectando</span>
@@ -993,10 +1021,23 @@ details th,details td,.history th,.history td {
     </p>
     <p class="muted">
       <a href="/termos" target="_blank" rel="noopener">Termos de Uso</a> ·
-      <a href="/privacidade" target="_blank" rel="noopener">Política de Privacidade</a> ·
-      <a href="#" id="supportLink" hidden>Suporte</a>
+      <a href="/privacidade" target="_blank" rel="noopener">Política de Privacidade</a><span id="suporteWrap" hidden> ·
+      <a href="#" id="supportLink">Suporte</a></span>
     </p>
     <p id="billingInfo" class="muted" hidden></p>
+    <section class="voz-opcoes" id="vozOpcoes" aria-labelledby="vozTitulo" hidden>
+      <h3 id="vozTitulo">Voz neste computador</h3>
+      <label class="interruptor"><input type="checkbox" role="switch" id="vozEntrada">
+        <span>Entrada por voz<small>Diga "Alfred" e faça a pergunta. O áudio é processado só neste computador.</small></span></label>
+      <label class="interruptor"><input type="checkbox" role="switch" id="vozResposta">
+        <span>Resposta por voz<small>O Alfred lê a resposta em voz alta. O texto continua sempre no chat.</small></span></label>
+      <label for="vozVoz">Voz</label>
+      <select id="vozVoz">
+        <option value="pf_dora">Dora (feminina)</option>
+        <option value="pm_alex">Alex (masculina)</option>
+        <option value="pm_santa">Santa (masculina)</option>
+      </select>
+    </section>
     <p id="privacyActions" class="muted" hidden>
       Seus dados (LGPD):
       <button class="linkbtn" id="exportDataButton" type="button">baixar tudo</button> ·
@@ -1363,7 +1404,7 @@ async function send() {
       if(typeof detail!=='string')detail=JSON.stringify(detail);
       throw new Error(
         r.status===401
-          ?'Código de acesso ausente ou inválido. Abra as configurações e confira o código.'
+          ?'Sua sessão expirou. Entre novamente.'
           :r.status===502?'A IA está indisponível no momento. '+detail:detail
       );
     }
@@ -1379,6 +1420,7 @@ async function send() {
     }
     appendMessage('assistant',data.reply,[],
       Array.isArray(data.documents)?data.documents:[]);
+    Voz.responder(data.reply);
     history.push(
       {role:'user',content:message||`Arquivos enviados: ${batch.map(f=>f.name).join(', ')}`},
       {role:'assistant',content:data.reply}
@@ -2085,10 +2127,11 @@ function openSettings() {
   $('#accountEmail').textContent=window.AlfredAuth?.email||'uso local, sem login';
   $('#saveSettings').hidden=!window.AlfredAuth?.ativo;
   const suporte=window.AlfredAuth?.emailSuporte;
-  $('#supportLink').hidden=!suporte;
+  $('#suporteWrap').hidden=!suporte;
   if(suporte)$('#supportLink').href='mailto:'+suporte;
   mostrarAssinatura();
   $('#privacyActions').hidden=!window.AlfredAuth?.ativo;
+  Voz.mostrarOpcoes();
   els.settings.hidden=false;
   els.settings.classList.add('open');
   els.appRoot.inert=true;
@@ -2334,6 +2377,72 @@ document.addEventListener('visibilitychange',()=>{
 
 updateThemeButton();
 let appIniciado=false;
+/* Voz local (só quando o servidor roda neste computador com ALFRED_VOZ=1):
+   o servidor ouve "Alfred", transcreve e manda o texto por /api/voz/eventos;
+   aqui ele é enviado ao chat como se tivesse sido digitado. A resposta em
+   texto sempre aparece; com "resposta por voz" ligada, ela também é lida. */
+const Voz={
+  config:{disponivel:false},
+  fonte:null,
+  async iniciar() {
+    if(CONFIG.demo)return;
+    try{this.config=await (await fetch('/api/voz/config')).json()}catch{return}
+    if(!this.config.disponivel)return;
+    this.conectar();
+    $('#vozParar').onclick=()=>fetch('/api/voz/parar',{method:'POST'});
+    for(const [id,campo] of [['#vozEntrada','entrada'],['#vozResposta','resposta']]) {
+      $(id).onchange=e=>this.salvar({[campo]:e.target.checked});
+    }
+    $('#vozVoz').onchange=e=>this.salvar({voz:e.target.value});
+    this.mostrarIndicador(this.config.estado);
+  },
+  mostrarOpcoes() {
+    $('#vozOpcoes').hidden=!this.config.disponivel;
+    if(!this.config.disponivel)return;
+    $('#vozEntrada').checked=!!this.config.entrada;
+    $('#vozResposta').checked=!!this.config.resposta;
+    $('#vozVoz').value=this.config.voz||'pf_dora';
+  },
+  async salvar(alteracao) {
+    try {
+      const r=await fetch('/api/voz/config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(alteracao)});
+      if(!r.ok)throw new Error();
+      Object.assign(this.config,await r.json());
+    } catch {showError('Não consegui salvar a opção de voz. Tente de novo.');}
+    this.mostrarOpcoes();this.mostrarIndicador(this.config.entrada?'aguardando':'parado');
+  },
+  conectar() {
+    this.fonte=new EventSource('/api/voz/eventos');
+    this.fonte.onmessage=e=>{
+      let ev;try{ev=JSON.parse(e.data)}catch{return}
+      if(ev.tipo==='estado')this.mostrarIndicador(ev.estado);
+      else if(ev.tipo==='transcrito')this.perguntar(ev.texto);
+      else if(ev.tipo==='nada_ouvido')this.mostrarIndicador('aguardando','Não entendi. Diga "Alfred" de novo.');
+      else if(ev.tipo==='erro')showError(ev.mensagem);
+    };
+  },
+  perguntar(texto) {
+    if(!texto)return;
+    if(busy){showError('Espere a resposta anterior terminar para perguntar por voz.');return}
+    els.input.value=texto;resizeInput();send();
+  },
+  responder(texto) {
+    if(!this.config.disponivel||!this.config.resposta||!texto)return;
+    fetch('/api/voz/falar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({texto})})
+      .catch(()=>{});
+  },
+  mostrarIndicador(estado,textoExtra) {
+    const caixa=$('#vozIndicador');
+    const textos={aguardando:'Diga "Alfred"',ouvindo:'Ouvindo…',transcrevendo:'Entendendo…',falando:'Falando'};
+    const visivel=!!textos[estado];
+    caixa.hidden=!visivel;
+    if(!visivel)return;
+    $('#vozTexto').textContent=textoExtra||textos[estado];
+    caixa.classList.toggle('ativo',estado!=='aguardando');
+    $('#vozParar').hidden=estado!=='falando';
+  }
+};
+
 /* Primeiro acesso guiado: aparece até a pessoa clicar em "Entendi" ou
    enviar a primeira mensagem (lembrado por conta, neste navegador). */
 function mostrarGuia(idUsuario) {
@@ -2360,6 +2469,7 @@ function iniciarApp(sessao) {
   loadHistory();
   carregarDecisoesPendentes();
   tentarReenviarDecisoesPendentes();
+  Voz.iniciar();
 }
 if(CONFIG.demo||!window.AlfredAuth) {
   iniciarApp(null);

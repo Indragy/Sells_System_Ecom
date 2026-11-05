@@ -486,6 +486,14 @@ Livre e Shopee (estoque e fornecedores de verdade):
   não confiável (valide antes de repassar para `analysis.py`, do mesmo jeito
   que `ingest.py` já valida as planilhas hoje).
 
+## Voz local (opcional)
+
+Ouvir (faster-whisper), falar (Kokoro pt-br) e ativar dizendo "Alfred", com
+microfone e alto-falante do próprio computador — só quando o Alfred roda
+localmente com `ALFRED_VOZ=1`. Duas opções independentes na tela de conta:
+entrada por voz e resposta por voz (o texto sempre aparece no chat).
+Instalação, uso e licenças em [docs/VOZ.md](docs/VOZ.md).
+
 ## Estrutura do relatório da CLI
 
 O `python src/main.py` (linha de comando) continua gerando um único
