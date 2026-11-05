@@ -18,8 +18,8 @@ if errorlevel 1 (
   exit /b 1
 )
 
-rem Caminho de pasta comprido estoura o limite de 260 letras do Windows (o torch
-rem tem arquivos muito fundos). Pasta curta OU "caminhos longos" ligado resolve.
+rem Caminho de pasta comprido estoura o limite de 260 letras do Windows (algumas
+rem bibliotecas tem arquivos muito fundos). Pasta curta OU "caminhos longos" ligado resolve.
 py -3.11 -c "import os,sys,winreg as w;sys.exit(0 if len(os.getcwd())<=60 or w.QueryValueEx(w.OpenKey(w.HKEY_LOCAL_MACHINE,r'SYSTEM\CurrentControlSet\Control\FileSystem'),'LongPathsEnabled')[0]==1 else 1)" >nul 2>&1
 if errorlevel 1 (
   echo  [PROBLEMA] O caminho desta pasta e comprido demais para o Windows:

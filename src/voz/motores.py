@@ -5,7 +5,7 @@
   "small" (acerta bem mais em português, ~2–4 s); a procura por "Alfred", que
   roda a cada meio segundo, usa o "base" (rápido). ALFRED_VOZ_MODELO troca o
   da pergunta (ex.: "base" em computador fraco, "medium" para mais acerto).
-- Falante: Kokoro, voz pt-br, 24 kHz.
+- Falante: Kokoro (versão ONNX, sem PyTorch), voz pt-br, 24 kHz.
 - Detectores da palavra "Alfred":
     * DetectorOpenWakeWord: modelo próprio treinado para "Alfred" (arquivo
       .onnx/.tflite em ALFRED_VOZ_MODELO_ATIVACAO). Os modelos prontos do
@@ -106,22 +106,56 @@ class Transcritor:
             return " ".join(s.text.strip() for s in segmentos).strip()
 
 
+_URL_KOKORO = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+ARQUIVOS_KOKORO = {"kokoro-v1.0.onnx": 325_532_387, "voices-v1.0.bin": 28_214_398}
+
+
+def pasta_modelos() -> str:
+    return os.environ.get("ALFRED_VOZ_MODELOS") or os.path.join(os.path.expanduser("~"), ".alfred", "modelos")
+
+
+def _baixar_kokoro() -> tuple[str, str]:
+    """Baixa os 2 arquivos do Kokoro (~350 MB) na 1ª vez; depois usa offline."""
+    import urllib.request
+
+    pasta = pasta_modelos()
+    os.makedirs(pasta, exist_ok=True)
+    caminhos = []
+    for nome, tamanho in ARQUIVOS_KOKORO.items():
+        destino = os.path.join(pasta, nome)
+        if not (os.path.exists(destino) and os.path.getsize(destino) == tamanho):
+            parcial = destino + ".baixando"
+            urllib.request.urlretrieve(_URL_KOKORO + nome, parcial)
+            if os.path.getsize(parcial) != tamanho:
+                os.remove(parcial)
+                raise OSError(f"download incompleto do modelo de voz ({nome})")
+            os.replace(parcial, destino)
+        caminhos.append(destino)
+    return caminhos[0], caminhos[1]
+
+
 class Falante:
+    """Kokoro em ONNX (kokoro-onnx): mesmas vozes do Kokoro original, sem o
+    PyTorch — que não roda em processadores sem AVX (ex.: Core 2 Quad, onde
+    fechava o programa com "instrução ilegal") e ocupa ~2 GB."""
+
     def __init__(self):
-        self._pipeline = None
+        self._kokoro = None
         self._trava = threading.Lock()
 
     def sintetizar(self, texto: str, voz: str) -> np.ndarray:
         """Áudio float32 mono 24 kHz."""
         with self._trava:
-            if self._pipeline is None:
-                from kokoro import KPipeline
+            if self._kokoro is None:
+                from kokoro_onnx import Kokoro
 
-                self._pipeline = KPipeline(lang_code="p", repo_id="hexgrad/Kokoro-82M")  # "p" = português do Brasil
-            partes = []
-            for _, _, audio in self._pipeline(texto, voice=voz):
-                partes.append(audio.numpy() if hasattr(audio, "numpy") else np.asarray(audio))
-            return np.concatenate(partes).astype(np.float32) if partes else np.zeros(0, dtype=np.float32)
+                self._kokoro = Kokoro(*_baixar_kokoro())
+            audio, taxa = self._kokoro.create(texto, voice=voz, speed=1.0, lang="pt-br")
+            audio = np.asarray(audio, dtype=np.float32)
+            if taxa != TAXA_KOKORO and audio.size:
+                tempos = np.arange(int(len(audio) * TAXA_KOKORO / taxa)) / TAXA_KOKORO
+                audio = np.interp(tempos, np.arange(len(audio)) / taxa, audio).astype(np.float32)
+            return audio
 
 
 class DetectorWhisper:

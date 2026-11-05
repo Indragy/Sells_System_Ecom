@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 
 pytest.importorskip("faster_whisper")
-pytest.importorskip("kokoro")
+pytest.importorskip("kokoro_onnx")
 
 from voz import config as config_voz  # noqa: E402
 from voz.motores import TAXA_KOKORO, TAXA_MICROFONE, DetectorWhisper, Falante, Transcritor  # noqa: E402

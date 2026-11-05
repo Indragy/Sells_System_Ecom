@@ -8,7 +8,7 @@ pergunta, como acontece quando você digita.
 ## Instalar (uma vez)
 
 1. **Python 3.11** (3.10 também serve; 3.12+ ainda não é suportado pelo
-   openWakeWord/Kokoro).
+   openWakeWord).
 2. Nada mais para instalar à parte: o Kokoro já traz o espeak-ng (pronúncia
    em português) embutido. No Linux, instale só `libportaudio2` (microfone).
    **No Windows, o jeito mais fácil:** dois cliques em `instalar-voz-windows.bat`
@@ -19,8 +19,9 @@ pergunta, como acontece quando você digita.
    python3.11 -m venv .venv-voz
    .venv-voz/bin/pip install -r requirements.txt -r requirements-voz.txt
    ```
-   (No Windows: `.venv-voz\Scripts\pip ...`.) O PyTorch, usado pelo Kokoro,
-   ocupa ~1–2 GB. Na primeira vez que a voz for usada, os modelos (~1 GB)
+   (No Windows: `.venv-voz\Scripts\pip ...`.) O Kokoro roda em ONNX, sem
+   PyTorch (funciona até em processador antigo, sem AVX). Na primeira vez que a
+   voz for usada, os modelos (~850 MB: whisper base e small + Kokoro)
    são baixados e depois tudo funciona sem internet.
 
 ## Qual modelo entende a fala
@@ -72,6 +73,6 @@ Para trocar por um detector dedicado do **openWakeWord** (muito mais leve):
 
 ## Licenças
 
-faster-whisper (MIT), Kokoro (Apache-2.0), openWakeWord — código (Apache-2.0),
-sounddevice (MIT). **espeak-ng é GPL-3.0**: uso local não traz obrigações; se
+faster-whisper (MIT), Kokoro (modelo Apache-2.0; kokoro-onnx MIT), openWakeWord — código (Apache-2.0),
+sounddevice (MIT). **espeak-ng e phonemizer são GPL-3.0**: uso local não traz obrigações; se
 um dia o módulo de voz for distribuído a clientes, avalie as obrigações da GPL.

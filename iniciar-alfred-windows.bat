@@ -5,7 +5,7 @@ cd /d "%~dp0"
 
 rem Instalacoes feitas antes da marca existir: se tudo ja importa, cria a marca.
 if not exist ".venv-voz\instalacao-concluida.txt" if exist ".venv-voz\Scripts\python.exe" (
-  ".venv-voz\Scripts\python.exe" -c "import pandas, fastapi, uvicorn, sounddevice, faster_whisper, kokoro" >nul 2>&1 && echo ok> ".venv-voz\instalacao-concluida.txt"
+  ".venv-voz\Scripts\python.exe" -c "import pandas, fastapi, uvicorn, sounddevice, faster_whisper, kokoro_onnx" >nul 2>&1 && echo ok> ".venv-voz\instalacao-concluida.txt"
 )
 if not exist ".venv-voz\instalacao-concluida.txt" (
   echo  A instalacao ainda nao terminou. Espere a janela do instalador
