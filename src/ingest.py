@@ -37,6 +37,17 @@ _EXTENSOES_EXCEL = {".xlsx", ".xls"}
 _EXTENSOES_TABELA = _EXTENSOES_EXCEL | {".csv"}
 
 
+def _nome_para_mensagem(caminho, rotulo: str) -> str:
+    """Nome que aparece nas mensagens ao usuário: o nome REAL do arquivo que
+    ele enviou (ex.: '01_vendas_marketplaces.xlsx'), não um nome fixo como
+    'vendas.csv' — citar um arquivo que ele não mandou confunde."""
+    nome = getattr(caminho, "name", None)
+    if not nome and isinstance(caminho, (str, os.PathLike)):
+        nome = os.fspath(caminho)
+    nome = Path(str(nome)).name if nome else ""
+    return nome or f"{rotulo}.csv"
+
+
 def _ler_planilha(caminho, nome_planilha: str) -> pd.DataFrame:
     """Lê `caminho` (um path de arquivo real, ou um buffer em memória com o
     atributo `.name` setado para o nome original do upload) como .csv ou
@@ -243,7 +254,31 @@ SINONIMOS_ESTOQUE: dict[str, set[str]] = {
         "minimo",
         "estoque_min",
     },
-    "deposito": {"deposito", "armazem", "local_estoque", "warehouse", "centro_distribuicao"},
+    "deposito": {"deposito", "armazem", "local_estoque", "warehouse", "centro_distribuicao", "galpao"},
+    # Opcionais (auditoria 05/11/2026): unidades já vendidas e ainda não
+    # despachadas (saem do disponível) e unidades de compras anteriores a
+    # caminho (entram na posição de estoque), com a data prevista de chegada.
+    "reservado": {"reservado", "estoque_reservado", "qtd_reservada", "quantidade_reservada", "reserva"},
+    "em_transito": {
+        "em_transito",
+        "estoque_em_transito",
+        "transito",
+        "qtd_em_transito",
+        "a_caminho",
+        "pedido_em_aberto",
+        "compra_em_transito",
+    },
+    "data_chegada_transito": {
+        "data_chegada_transito",
+        "data_chegada",
+        "data_prevista_chegada",
+        "previsao_chegada",
+        "eta",
+    },
+    # Opcional: "full" marca o depósito como estoque de fulfillment do
+    # marketplace (Full do Mercado Livre, Full da Shopee, FBA). Sem a coluna,
+    # o nome do depósito com "full"/"fba"/"fulfillment" também marca.
+    "tipo_deposito": {"tipo_deposito", "tipo_estoque", "fulfillment", "tipo_armazem"},
     # Opcional (ver DEFAULTS_ESTOQUE): usada pelo motor de previsão (Fase 2,
     # src/forecast.py) como fallback de sazonalidade/evento de calendário
     # para um SKU com pouco histórico próprio — herda o fator da categoria
@@ -661,13 +696,83 @@ def ler_vendas(
     return df.drop(columns=["status_normalizado"])
 
 
+_PALAVRAS_FULL = ("full", "fba", "fulfillment", "fulfilment")
+
+
+def _e_deposito_full(deposito: object, tipo: object) -> bool:
+    texto = f"{deposito or ''} {tipo or ''}".lower()
+    return any(re.search(rf"\b{p}\b", texto) for p in _PALAVRAS_FULL)
+
+
+def _agregar_estoque_por_sku(df: pd.DataFrame, nome_planilha: str, avisos: list[str] | None) -> pd.DataFrame:
+    """Uma linha por SKU, SOMANDO os depósitos (galpões, CNPJs, Full) em vez
+    de descartar as linhas repetidas — a regra antiga (ficar só com a 1ª
+    linha do SKU) jogava fora o estoque dos outros depósitos e fazia o
+    Alfred sugerir compra de produto que já existia no Full.
+
+    - `estoque_fisico`: soma do que está em todos os depósitos;
+    - `estoque_reservado`: vendido e ainda não despachado (sai do disponível);
+    - `estoque_atual`: DISPONÍVEL = físico − reservado (nunca abaixo de 0);
+    - `estoque_em_transito` e `data_chegada_transito` (a mais próxima);
+    - `estoque_full` e `estoque_por_deposito` (quebra para o relatório).
+    """
+    df = df.copy()
+    df["_full"] = [_e_deposito_full(d, t) for d, t in zip(df["deposito"], df.get("tipo_deposito", [None] * len(df)))]
+
+    linhas = []
+    for sku, grupo in df.groupby("sku", sort=False):
+        por_deposito: dict[str, int] = {}
+        for deposito, qtd in zip(grupo["deposito"], grupo["estoque_atual"]):
+            chave = str(deposito)
+            por_deposito[chave] = por_deposito.get(chave, 0) + int(qtd)
+        fisico = int(grupo["estoque_atual"].sum())
+        reservado = int(grupo["reservado"].sum())
+        disponivel = fisico - reservado
+        if disponivel < 0 and avisos is not None:
+            avisos.append(
+                f"{nome_planilha}: SKU {sku!r} tem mais unidades reservadas ({reservado}) do que em estoque "
+                f"({fisico}) — disponível considerado 0."
+            )
+        minimos = grupo["estoque_minimo"].dropna()
+        chegadas = grupo["data_chegada_transito"].dropna()
+        primeira = grupo.iloc[0]
+        linhas.append(
+            {
+                "sku": sku,
+                "produto": primeira["produto"],
+                "categoria": primeira["categoria"],
+                "deposito": ", ".join(por_deposito),
+                "estoque_fisico": fisico,
+                "estoque_reservado": reservado,
+                "estoque_atual": max(disponivel, 0),
+                "estoque_em_transito": int(grupo["em_transito"].sum()),
+                "data_chegada_transito": chegadas.min() if not chegadas.empty else pd.NaT,
+                "estoque_full": int(grupo.loc[grupo["_full"], "estoque_atual"].sum()),
+                "estoque_por_deposito": por_deposito,
+                "estoque_minimo": int(minimos.sum()) if not minimos.empty else pd.NA,
+            }
+        )
+    colunas = [
+        "sku", "produto", "categoria", "deposito", "estoque_fisico", "estoque_reservado", "estoque_atual",
+        "estoque_em_transito", "data_chegada_transito", "estoque_full", "estoque_por_deposito", "estoque_minimo",
+    ]
+    resultado = pd.DataFrame(linhas, columns=colunas)
+    resultado["sku"] = resultado["sku"].astype("string")
+    resultado["estoque_minimo"] = resultado["estoque_minimo"].astype("Int64")
+    for coluna in ("estoque_fisico", "estoque_reservado", "estoque_atual", "estoque_em_transito", "estoque_full"):
+        resultado[coluna] = resultado[coluna].astype("int64")
+    resultado["data_chegada_transito"] = pd.to_datetime(resultado["data_chegada_transito"])
+    return resultado
+
+
 def ler_estoque(
     caminho: str | Path,
     avisos: list[str] | None = None,
     rejeicoes: list[dict] | None = None,
 ) -> pd.DataFrame:
-    df = _ler_planilha(caminho, "estoque.csv")
-    df, novos_avisos = _mapear_colunas(df, SINONIMOS_ESTOQUE, DEFAULTS_ESTOQUE, "estoque.csv")
+    nome_planilha = _nome_para_mensagem(caminho, "estoque")
+    df = _ler_planilha(caminho, nome_planilha)
+    df, novos_avisos = _mapear_colunas(df, SINONIMOS_ESTOQUE, DEFAULTS_ESTOQUE, nome_planilha)
     if avisos is not None:
         avisos.extend(novos_avisos)
 
@@ -675,43 +780,68 @@ def ler_estoque(
     # usuário ("não quero buffer neste SKU"), NA é "o usuário não informou
     # nada" — só o segundo caso faz `analysis.analisar_skus` calcular um
     # estoque de segurança estatístico/fallback em vez de usar um override
-    # manual (Fase 1, item 5). Fora do dict genérico de DEFAULTS_ESTOQUE
-    # porque o valor não é uma constante simples (é "ausente", não um
-    # valor-padrão de negócio).
+    # manual (Fase 1, item 5).
     if "estoque_minimo" not in df.columns:
         df["estoque_minimo"] = pd.NA
         if avisos is not None:
             avisos.append(
-                "estoque.csv: coluna 'estoque_minimo' ausente — o Alfred vai calcular um valor "
+                f"{nome_planilha}: coluna 'estoque_minimo' ausente — o Alfred vai calcular um valor "
                 "estatisticamente para cada SKU em vez de assumir 0 (ver 'estoque_minimo_origem' "
                 "no resultado da análise)"
             )
 
-    _validar_colunas(df, ESTOQUE_COLUNAS, "estoque.csv")
-    df = _converter_tipos(df, ESTOQUE_COLUNAS, "estoque.csv")
+    _validar_colunas(df, ESTOQUE_COLUNAS, nome_planilha)
+    df = _converter_tipos(df, ESTOQUE_COLUNAS, nome_planilha)
 
-    # SKU duplicado mantém a primeira ocorrência (duplicated() sem keep=
-    # explícito já marca só a(s) ocorrência(s) seguinte(s) como True) — a
-    # análise por SKU exige um estoque único por SKU, mas descartar o
-    # arquivo inteiro por isso jogaria fora linhas perfeitamente válidas.
-    mascara_sku_duplicado = df["sku"].duplicated()
-    mascara_estoque_negativo = df["estoque_atual"] < 0
+    for coluna in ("reservado", "em_transito"):
+        if coluna in df.columns:
+            convertido = pd.to_numeric(_parse_numero_br(df[coluna]), errors="coerce")
+            df[coluna] = convertido.fillna(0).astype("int64")
+        else:
+            df[coluna] = 0
+    if "data_chegada_transito" in df.columns:
+        df["data_chegada_transito"] = pd.to_datetime(
+            df["data_chegada_transito"].astype("string"), dayfirst=True, errors="coerce", format="mixed"
+        )
+    else:
+        df["data_chegada_transito"] = pd.NaT
+    if df["em_transito"].sum() > 0 and df.loc[df["em_transito"] > 0, "data_chegada_transito"].isna().any():
+        if avisos is not None:
+            avisos.append(
+                f"{nome_planilha}: há estoque em trânsito sem data prevista de chegada — ele conta para a "
+                "quantidade a comprar, mas não para afastar o risco de ruptura (informe a data para isso)."
+            )
+
+    # A mesma combinação SKU + depósito repetida é erro de digitação/export
+    # (conta uma vez, com aviso). O mesmo SKU em depósitos DIFERENTES é o
+    # caso normal de quem tem vários galpões/CNPJs/Full — é somado.
+    mascara_repetida = df.duplicated(subset=["sku", "deposito"], keep="first")
+    mascara_negativos = (df["estoque_atual"] < 0) | (df["reservado"] < 0) | (df["em_transito"] < 0)
 
     rejeicoes_locais = _coletar_rejeicoes(
-        df, mascara_sku_duplicado, "estoque.csv", lambda linha: f"SKU duplicado, linha ignorada: {linha['sku']!r}"
+        df,
+        mascara_repetida,
+        nome_planilha,
+        lambda linha: f"SKU {linha['sku']!r} repetido no mesmo depósito ({linha['deposito']}), linha ignorada",
     ) + _coletar_rejeicoes(
         df,
-        mascara_estoque_negativo,
-        "estoque.csv",
-        lambda linha: f"estoque_atual negativo: {linha['estoque_atual']}",
+        mascara_negativos & ~mascara_repetida,
+        nome_planilha,
+        lambda linha: (
+            f"estoque negativo (estoque_atual={linha['estoque_atual']}, reservado={linha['reservado']}, "
+            f"em_transito={linha['em_transito']})"
+        ),
     )
     if rejeicoes is not None:
         rejeicoes.extend(rejeicoes_locais)
+    if mascara_repetida.any() and avisos is not None:
+        repetidos = sorted(df.loc[mascara_repetida, "sku"].astype(str).unique())
+        avisos.append(
+            f"{nome_planilha}: linha repetida (mesmo SKU no mesmo depósito) contada uma vez só: {repetidos}"
+        )
 
-    mascara_invalida = mascara_sku_duplicado | mascara_estoque_negativo
-    df = df.loc[~mascara_invalida].reset_index(drop=True)
-
-    return df
+    df = df.loc[~(mascara_repetida | mascara_negativos)].reset_index(drop=True)
+    return _agregar_estoque_por_sku(df, nome_planilha, avisos)
 
 
 def ler_fornecedores(caminho: str | Path, avisos: list[str] | None = None) -> pd.DataFrame:

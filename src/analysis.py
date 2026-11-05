@@ -528,6 +528,14 @@ COLUNAS_RESUMO_SKU = [
     "produto",
     "categoria",
     "estoque_atual",
+    "estoque_fisico",
+    "estoque_reservado",
+    "estoque_em_transito",
+    "data_chegada_transito",
+    "posicao_estoque",
+    "cobertura_com_transito_dias",
+    "estoque_full",
+    "estoque_por_deposito",
     "estoque_minimo",
     "estoque_minimo_origem",
     "velocidade_7d_total",
@@ -641,7 +649,20 @@ def analisar_skus(
         )
         velocidade_referencia_baseline = float(vel_row["velocidade_referencia"])
 
+        # Disponível (físico − reservado, já somado por depósito em ingest).
         estoque_atual = int(item_estoque.estoque_atual)
+        estoque_em_transito = int(getattr(item_estoque, "estoque_em_transito", 0) or 0)
+        data_chegada_transito = getattr(item_estoque, "data_chegada_transito", pd.NaT)
+        estoque_fisico = int(getattr(item_estoque, "estoque_fisico", estoque_atual) or 0)
+        estoque_reservado = int(getattr(item_estoque, "estoque_reservado", 0) or 0)
+        estoque_full = int(getattr(item_estoque, "estoque_full", 0) or 0)
+        estoque_por_deposito = getattr(item_estoque, "estoque_por_deposito", None)
+        if not isinstance(estoque_por_deposito, dict):
+            estoque_por_deposito = {str(getattr(item_estoque, "deposito", "Não informado")): estoque_atual}
+        # Posição de estoque = disponível + o que já está a caminho: é o que
+        # decide se ainda é preciso comprar (não comprar de novo o que já foi
+        # comprado e está chegando).
+        posicao_estoque = estoque_atual + estoque_em_transito
 
         fornecedor_recomendado = escolher_fornecedor_recomendado(fornecedores_sku)
         lead_time_dias = int(fornecedor_recomendado["lead_time_dias"])
@@ -717,10 +738,18 @@ def analisar_skus(
             estoque_minimo = math.ceil(estoque_minimo_bruto)
 
         cobertura_dias = calcular_cobertura(estoque_atual, velocidade_referencia)
+        cobertura_com_transito = calcular_cobertura(posicao_estoque, velocidade_referencia)
         data_ruptura = calcular_data_ruptura(hoje, cobertura_dias)
+        # O trânsito só afasta o risco de ruptura quando chega ANTES dela
+        # (com data informada); sem data, conta para a compra mas não para a urgência.
+        transito_chega_a_tempo = (
+            estoque_em_transito > 0
+            and pd.notna(data_chegada_transito)
+            and (data_ruptura is None or pd.Timestamp(data_chegada_transito) <= data_ruptura)
+        )
         ponto_pedido = calcular_ponto_pedido(velocidade_referencia, lead_time_dias, estoque_minimo)
         quantidade_sugerida = calcular_quantidade_sugerida(
-            estoque_atual=estoque_atual,
+            estoque_atual=posicao_estoque,
             velocidade_referencia=velocidade_referencia,
             ponto_pedido=ponto_pedido,
             estoque_seguranca=estoque_minimo,
@@ -728,9 +757,9 @@ def analisar_skus(
             lead_time_dias=lead_time_dias,
         )
         urgencia = classificar_urgencia(
-            estoque_atual=estoque_atual,
+            estoque_atual=posicao_estoque if transito_chega_a_tempo else estoque_atual,
             velocidade_referencia=velocidade_referencia,
-            cobertura_dias=cobertura_dias,
+            cobertura_dias=cobertura_com_transito if transito_chega_a_tempo else cobertura_dias,
             lead_time_dias=lead_time_dias,
             ponto_pedido=ponto_pedido,
         )
@@ -771,6 +800,14 @@ def analisar_skus(
                 "produto": item_estoque.produto,
                 "categoria": categoria_sku,
                 "estoque_atual": estoque_atual,
+                "estoque_fisico": estoque_fisico,
+                "estoque_reservado": estoque_reservado,
+                "estoque_em_transito": estoque_em_transito,
+                "data_chegada_transito": data_chegada_transito if pd.notna(data_chegada_transito) else None,
+                "posicao_estoque": posicao_estoque,
+                "cobertura_com_transito_dias": cobertura_com_transito,
+                "estoque_full": estoque_full,
+                "estoque_por_deposito": estoque_por_deposito,
                 "estoque_minimo": estoque_minimo,
                 "estoque_minimo_origem": estoque_minimo_origem,
                 "velocidade_7d_total": float(vel_row["velocidade_7d_total"]),

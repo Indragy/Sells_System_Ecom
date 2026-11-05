@@ -379,7 +379,9 @@ def test_quantidade_e_preco_negativos_viram_rejeicao_por_linha():
     assert not any("np." in m for m in motivos)
 
 
-def test_sku_duplicado_em_estoque_mantem_a_primeira_ocorrencia_e_rejeita_a_segunda():
+def test_mesmo_sku_em_depositos_diferentes_soma_o_estoque():
+    # Auditoria 05/11/2026: a regra antiga ficava só com a 1ª linha (50) e
+    # descartava a da Filial — o estoque real deste SKU é 50 + 999.
     estoque = """sku,produto,estoque_atual,estoque_minimo,deposito
 SKU001,Fone Bluetooth,50,5,Central
 SKU001,Fone Bluetooth (duplicado),999,0,Filial
@@ -387,9 +389,21 @@ SKU001,Fone Bluetooth (duplicado),999,0,Filial
     dados = carregar_dados(_bytes(VENDAS_BASE), _bytes(estoque), _bytes(FORNECEDORES_BASE))
 
     assert len(dados.estoque) == 1
-    assert dados.estoque.iloc[0]["estoque_atual"] == 50  # a primeira ocorrência, não a segunda
+    linha = dados.estoque.iloc[0]
+    assert linha["estoque_atual"] == 1049
+    assert linha["estoque_por_deposito"] == {"Central": 50, "Filial": 999}
+    assert dados.linhas_rejeitadas == []
 
-    rejeicoes_sku = [r for r in dados.linhas_rejeitadas if "SKU duplicado" in r["motivo"]]
+
+def test_sku_repetido_no_mesmo_deposito_mantem_a_primeira_e_rejeita_a_segunda():
+    estoque = """sku,produto,estoque_atual,estoque_minimo,deposito
+SKU001,Fone Bluetooth,50,5,Central
+SKU001,Fone Bluetooth (duplicado),999,0,Central
+"""
+    dados = carregar_dados(_bytes(VENDAS_BASE), _bytes(estoque), _bytes(FORNECEDORES_BASE))
+
+    assert dados.estoque.iloc[0]["estoque_atual"] == 50
+    rejeicoes_sku = [r for r in dados.linhas_rejeitadas if "repetido no mesmo depósito" in r["motivo"]]
     assert len(rejeicoes_sku) == 1
     assert rejeicoes_sku[0]["planilha"] == "estoque.csv"
 
@@ -408,7 +422,7 @@ SKU002,Fornecedor XPTO,20,100,10.00,true
     assert len(dados.estoque) == 1
     assert dados.estoque.iloc[0]["sku"] == "SKU001"
     motivos = [r["motivo"] for r in dados.linhas_rejeitadas]
-    assert any("estoque_atual negativo" in m for m in motivos)
+    assert any("estoque negativo" in m for m in motivos)
 
 
 def test_sem_nenhuma_linha_invalida_relatorio_de_rejeicoes_fica_vazio():
