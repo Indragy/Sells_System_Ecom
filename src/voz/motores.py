@@ -125,7 +125,15 @@ def _baixar_kokoro() -> tuple[str, str]:
         destino = os.path.join(pasta, nome)
         if not (os.path.exists(destino) and os.path.getsize(destino) == tamanho):
             parcial = destino + ".baixando"
-            urllib.request.urlretrieve(_URL_KOKORO + nome, parcial)
+            marcos = set()
+
+            def progresso(blocos, tamanho_bloco, total, nome=nome, marcos=marcos):
+                pct = min(100, blocos * tamanho_bloco * 100 // max(total, 1))
+                if pct // 10 not in marcos:  # aparece na janela preta: 0%, 10%... 100%
+                    marcos.add(pct // 10)
+                    print(f"  Baixando a voz do Alfred ({nome}): {pct}%", flush=True)
+
+            urllib.request.urlretrieve(_URL_KOKORO + nome, parcial, progresso)
             if os.path.getsize(parcial) != tamanho:
                 os.remove(parcial)
                 raise OSError(f"download incompleto do modelo de voz ({nome})")
