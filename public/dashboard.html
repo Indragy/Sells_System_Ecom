@@ -3,23 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f5f4f0">
+  <meta name="theme-color" content="#14110F">
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" href="/icon-192.png">
   <link rel="apple-touch-icon" href="/icon-192.png">
-  <title>Alfred — Dashboard</title>
-  <script>try{document.documentElement.dataset.theme=localStorage.getItem('alfred-theme')||'light'}catch(e){document.documentElement.dataset.theme='light'}</script>
+  <title>Alfred — Painel</title>
+  <script>try{document.documentElement.dataset.theme=localStorage.getItem('alfred-theme')||'dark'}catch(e){document.documentElement.dataset.theme='dark'}</script>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap');
-    :root{font-family:Manrope,system-ui,sans-serif;color-scheme:light;--accent-ink:#fff;--bg:#f5f4f0;--surface:#fff;--surface2:#faf9f6;--ink:#232b31;--muted:#738087;--line:#e5e7e4;--accent:#145f59;--accent2:#dbf1e9;--shadow:0 16px 45px rgba(31,49,48,.07);--red:#b94040;--yellow:#946211;--green:#277360;
+    @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,400;9..144,500&display=swap');
+    /* Mesma identidade do chat (public/index.html): tons quentes, Fraunces nos títulos, DM Sans no texto. */
+    :root{font-family:'DM Sans',system-ui,sans-serif;--serif:'Fraunces',Georgia,serif;color-scheme:light;--accent-ink:#FFFDF8;--bg:#F1EBE1;--surface:#FFFDF8;--surface2:#F7F1E8;--ink:#2C2119;--muted:#685A4D;--line:rgba(44,33,25,.16);--accent:#874518;--accent2:#F2E2D1;--shadow:0 16px 45px rgba(44,33,25,.08);--red:#A53F2F;--yellow:#865910;--green:#40582E;
       /* Cores de série validadas (contraste + separação para daltonismo) contra as superfícies do Alfred — ver dataviz skill. Nunca reaproveitar --accent para dados: ele é identidade de marca, não codificação de dado. Slots 1-3 da paleta categórica de referência (azul/laranja/aqua) validam todos os pares em ambos os temas. */
       --serie1:#2a78d6;--serie2:#eb6834;--serie3:#1baf7a}
-    :root[data-theme=dark]{color-scheme:dark;--accent-ink:#0f1a1b;--bg:#121b1d;--surface:#1c292b;--surface2:#233234;--ink:#edf3ef;--muted:#a5b5b3;--line:#354446;--accent:#91dfc3;--accent2:#29483f;--shadow:0 16px 45px rgba(0,0,0,.14);--red:#fa9292;--yellow:#edcb83;--green:#92dbb5;--serie1:#3987e5;--serie2:#d95926;--serie3:#199e70}
-    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-size:14px}button,select{font:inherit;cursor:pointer}a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}:focus-visible{outline:3px solid #e3af64;outline-offset:2px}
+    :root[data-theme=dark]{color-scheme:dark;--accent-ink:#1B120B;--bg:#14110F;--surface:#221D19;--surface2:#1C1815;--ink:#EDE6DA;--muted:#B5A799;--line:rgba(237,230,218,.14);--accent:#EDA66E;--accent2:#35271D;--shadow:0 16px 45px rgba(0,0,0,.25);--red:#F0A393;--yellow:#EAC082;--green:#B4C69F;--serie1:#3987e5;--serie2:#d95926;--serie3:#199e70}
+    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-size:14px}button,select{font:inherit;cursor:pointer}a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
     .top{display:flex;align-items:center;gap:18px;border-bottom:1px solid var(--line);padding:0 32px;height:72px;background:var(--surface);position:sticky;top:0;z-index:2}
     .brand{display:flex;align-items:center;gap:12px;min-width:0}
-    .mark{width:39px;height:39px;border-radius:12px;background:var(--accent);color:var(--surface);display:grid;place-items:center;font-family:Georgia,serif;font-size:26px;font-weight:bold;flex:none}
-    .brand strong{font-size:20px;letter-spacing:-.06em}
+    .mark{width:39px;height:39px;border-radius:12px;background:var(--surface2);border:1px solid var(--line);color:var(--accent);display:grid;place-items:center;font-family:var(--serif);font-size:24px;flex:none}
+    .brand strong{font:500 21px var(--serif)}
     .brand small{display:block;color:var(--muted);font-size:10px;letter-spacing:.08em;text-transform:uppercase;font-weight:800;margin-top:-2px}
     .top-actions{display:flex;gap:7px;margin-left:auto;align-items:center}
     .iconbtn{border:1px solid var(--line);background:var(--surface);color:var(--ink);width:36px;height:36px;border-radius:10px;display:grid;place-items:center;font-size:17px}
@@ -29,13 +30,13 @@
     main{max-width:1200px;margin:0 auto;padding:28px 32px 70px}
     .page-head{margin-bottom:22px}
     .eyebrow{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);font-weight:800}
-    .page-head h1{font-size:24px;letter-spacing:-.045em;margin:5px 0}
+    .page-head h1{font:400 30px/1.2 var(--serif);margin:5px 0}
     .page-head p{color:var(--muted);margin:0;font-size:12px}
     .state{border:1px dashed var(--line);border-radius:18px;background:var(--surface);padding:36px;text-align:center;color:var(--muted);font-size:13px;line-height:1.7}
     .state strong{display:block;color:var(--ink);font-size:15px;margin-bottom:6px}
     section{margin-top:30px}
     .section-title{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:14px}
-    .section-title h2{font-size:16px;letter-spacing:-.03em;margin:0}
+    .section-title h2{font:500 19px var(--serif);margin:0}
     .section-title span{font-size:11px;color:var(--muted)}
     .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
     .kpi{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px}
@@ -77,7 +78,7 @@
 </head>
 <body>
   <header class="top">
-    <div class="brand"><div class="mark" aria-hidden="true">a.</div><div><strong>alfred</strong><small>Dashboard do banco de dados</small></div></div>
+    <div class="brand"><div class="mark" aria-hidden="true">a.</div><div><strong>alfred</strong><small>Painel de vendas e decisões</small></div></div>
     <div class="top-actions">
       <a class="backlink" href="/app">&larr; Chat</a>
       <button class="iconbtn" id="themeButton" aria-label="Alternar tema" title="Alternar tema">&#9789;</button>
@@ -101,7 +102,7 @@
     <div id="content"><div class="state">Carregando dashboard…</div></div>
     <div id="painelDecisoes"></div>
   </main>
-  <div class="tooltip" id="tooltip" role="tooltip"></div>
+  <div class="tooltip" id="tooltip" role="status" aria-live="polite"></div>
 <script src="/auth.js"></script>
 <script>
 (()=>{'use strict';
@@ -436,7 +437,7 @@ async function renderPainelDecisoes(){
     return;
   }
   if(r.status===501){
-    panel.replaceChildren(el('div','state','<strong>Painel ainda não configurado.</strong>Este recurso depende do histórico persistente (Supabase). Configure SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY no servidor para ativá-lo.'));
+    panel.replaceChildren(el('div','state','<strong>Decisões ainda sem dados.</strong>O histórico de vendas ainda não está ativo nesta conta. Envie suas planilhas pelo chat; se a mensagem continuar, fale com o suporte.'));
     return;
   }
   if(!r.ok){
@@ -531,7 +532,7 @@ async function render(){
     const qs=params.toString();
     const r=await fetch('/api/dashboard'+(qs?`?${qs}`:''),{headers:headers()});
     if(r.status===401){content.replaceChildren(el('div','state','<strong>Código de acesso necessário.</strong>Volte ao chat, abra as configurações (⚙) e informe o código de acesso.'));return}
-    if(r.status===501){content.replaceChildren(el('div','state','<strong>Dashboard ainda não configurado.</strong>Este recurso depende do histórico persistente (Supabase). Configure SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY no servidor para ativá-lo.'));return}
+    if(r.status===501){content.replaceChildren(el('div','state','<strong>Painel ainda sem dados.</strong>O histórico de vendas ainda não está ativo nesta conta. Envie suas planilhas pelo chat; se a mensagem continuar, fale com o suporte.'));return}
     if(!r.ok)throw new Error('status '+r.status);
     const data=await r.json();
     content.replaceChildren();

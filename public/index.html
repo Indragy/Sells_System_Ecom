@@ -263,6 +263,16 @@ svg.icon {
 }
 @keyframes blink { 50% { opacity:0; } }
 .prompt-list { display:grid; gap:8px; }
+.guia {
+  margin:0 0 22px; padding:18px 20px; border-radius:var(--radius);
+  background:var(--surface); border:1px solid var(--line-strong);
+}
+.guia h3 { margin:0 0 10px; font:500 18px/1.3 var(--serif); }
+.guia ol { margin:0; padding-left:20px; color:var(--muted); font-size:14.5px; line-height:1.75; }
+.guia li { margin-bottom:6px; }
+.guia b { color:var(--ink); font-weight:600; }
+.guia a { color:var(--accent-text); }
+.guia-acoes { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; margin-top:12px; font-size:14px; }
 .prompt-list .softbtn {
   display:flex; align-items:center; gap:12px;
   padding:15px; background:var(--surface);
@@ -849,6 +859,23 @@ details th,details td,.history th,.history td {
           Alfred está pronto para ajudar a analisar suas planilhas.
         </span>
 
+        <section class="guia" id="guia" aria-labelledby="guiaTitulo" hidden>
+          <h3 id="guiaTitulo">Primeiro acesso: comece em 3 passos</h3>
+          <ol>
+            <li><b>Baixe os modelos</b> e compare com as suas planilhas:
+              <a href="/modelos/vendas.csv" download>vendas</a>,
+              <a href="/modelos/estoque.csv" download>estoque</a> e
+              <a href="/modelos/fornecedores.csv" download>fornecedores</a>.
+              Nomes de coluna parecidos também funcionam.</li>
+            <li><b>Anexe as 3 planilhas</b> no clipe, aqui embaixo (CSV, Excel ou um .zip).</li>
+            <li><b>Pergunte</b> o que quiser, por exemplo: "o que eu preciso comprar esta semana?".</li>
+          </ol>
+          <div class="guia-acoes">
+            <a href="/ajuda" target="_blank" rel="noopener">Ver a ajuda completa</a>
+            <button class="softbtn" type="button" id="guiaFechar">Entendi</button>
+          </div>
+        </section>
+
         <div class="prompt-list">
           <button class="softbtn spotlight" type="button"
             data-prompt="Analise as planilhas e destaque as prioridades de reposição.">
@@ -888,7 +915,7 @@ details th,details td,.history th,.history td {
 
     <footer class="composer">
       <div class="composer-inner">
-        <div class="attachments" id="attachments" aria-label="Arquivos anexados"></div>
+        <div class="attachments" id="attachments" role="group" aria-label="Arquivos anexados"></div>
         <div class="inputbox">
           <button class="attach" id="attachButton" type="button"
             aria-label="Anexar arquivos" title="Anexar até 3 arquivos">
@@ -2307,11 +2334,27 @@ document.addEventListener('visibilitychange',()=>{
 
 updateThemeButton();
 let appIniciado=false;
+/* Primeiro acesso guiado: aparece até a pessoa clicar em "Entendi" ou
+   enviar a primeira mensagem (lembrado por conta, neste navegador). */
+function mostrarGuia(idUsuario) {
+  const chave='alfred-guia-visto:'+(idUsuario||'local');
+  let visto=false;
+  try{visto=localStorage.getItem(chave)==='1'}catch{}
+  const guia=$('#guia');
+  if(!guia||visto||history.length)return;
+  guia.hidden=false;
+  $('#guiaFechar').onclick=()=>{
+    guia.hidden=true;
+    try{localStorage.setItem(chave,'1')}catch{}
+    els.input.focus();
+  };
+}
 function iniciarApp(sessao) {
   if(appIniciado)return;
   appIniciado=true;
   chaveDoUsuario(sessao?.user?.id);
   restoreConversation();
+  if(!CONFIG.demo)mostrarGuia(sessao?.user?.id);
   if(CONFIG.demo&&!context)renderAnalysis(DEMO_ANALYSIS);
   health();
   loadHistory();
