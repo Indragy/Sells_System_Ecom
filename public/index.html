@@ -2177,7 +2177,7 @@ $('#deleteAccountButton').onclick=async()=>{
   try{localStorage.clear()}catch{}
   alert('Sua conta e todos os dados foram excluídos.');
   await window.AlfredAuth?.sair().catch(()=>{});
-  location.replace('/');
+  location.replace('/app');
 };
 $('#billingButton').onclick=async()=>{
   const botao=$('#billingButton');
@@ -2326,7 +2326,7 @@ if(CONFIG.demo||!window.AlfredAuth) {
     /* Logout: nada da conta anterior fica visível neste navegador. */
     aoSair:()=>{
       try{localStorage.removeItem(CONV_KEY);localStorage.removeItem(DECISOES_KEY)}catch{}
-      location.replace('/');
+      location.replace('/app');
     }
   });
 }

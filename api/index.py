@@ -32,6 +32,7 @@ Segurança:
 """
 from __future__ import annotations
 
+import html
 import io
 import json
 import os
@@ -184,13 +185,59 @@ MAX_BYTES_ZIP = 8 * 1024 * 1024  # um .zip pode embutir as 3 planilhas juntas
 EXTENSOES_ACEITAS = (".csv", ".xlsx", ".xls", ".zip")
 
 
-@app.get("/")
-def home() -> FileResponse:
+@app.get("/", response_class=HTMLResponse)
+def inicio(request: Request) -> HTMLResponse:
     # Toda requisição (página e API) passa por esta função no Vercel; a
     # própria FastAPI decide, pelo path, se serve a página ou os endpoints
     # abaixo. Isso evita misturar builds de função Python com build estático
     # no mesmo vercel.json (combinação não suportada pelo Vercel).
+    # "/" é a página de apresentação; o app em si fica em /app.
+    pagina = (PUBLIC_DIR / "inicio.html").read_text(encoding="utf-8")
+    return HTMLResponse(pagina.replace("{{URL_PUBLICA}}", html.escape(_url_publica(request))))
+
+
+@app.get("/app")
+def home() -> FileResponse:
     return FileResponse(PUBLIC_DIR / "index.html")
+
+
+@app.get("/ajuda", response_class=HTMLResponse)
+def ajuda() -> HTMLResponse:
+    return HTMLResponse(renderizar_pagina_legal("ajuda", PUBLIC_DIR))
+
+
+_MODELOS = {"vendas.csv", "estoque.csv", "fornecedores.csv"}
+
+
+@app.get("/modelos/{nome}")
+def modelo_planilha(nome: str) -> FileResponse:
+    if nome not in _MODELOS:  # lista fechada: nunca serve outro arquivo do disco
+        raise HTTPException(status_code=404)
+    return FileResponse(
+        PUBLIC_DIR / "modelos" / nome,
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="modelo-{nome}"'},
+    )
+
+
+@app.get("/og.png")
+def imagem_compartilhamento() -> FileResponse:
+    return FileResponse(PUBLIC_DIR / "og.png", media_type="image/png")
+
+
+@app.get("/robots.txt", response_class=Response)
+def robots(request: Request) -> Response:
+    base = _url_publica(request)
+    conteudo = f"User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /app\nDisallow: /dashboard\nSitemap: {base}/sitemap.xml\n"
+    return Response(conteudo, media_type="text/plain")
+
+
+@app.get("/sitemap.xml", response_class=Response)
+def sitemap(request: Request) -> Response:
+    base = html.escape(_url_publica(request))
+    urls = "".join(f"<url><loc>{base}{caminho}</loc></url>" for caminho in ("/", "/ajuda", "/termos", "/privacidade"))
+    conteudo = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>'
+    return Response(conteudo, media_type="application/xml")
 
 
 @app.get("/dashboard")

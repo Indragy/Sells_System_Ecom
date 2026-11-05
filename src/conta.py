@@ -45,6 +45,10 @@ _PAGINAS = {
         "Política de Privacidade",
         "Como o Alfred trata dados pessoais, com quem compartilha e como exercer seus direitos na LGPD.",
     ),
+    "ajuda": (
+        "Ajuda",
+        "Como preparar as planilhas, perguntas frequentes e contato do suporte do Alfred.",
+    ),
 }
 
 

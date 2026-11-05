@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#14110F">
+<title>Alfred — Inteligência de compras para e-commerce</title>
+<meta name="description" content="O Alfred lê suas planilhas de vendas, estoque e fornecedores e diz o que comprar, quanto e quando — para não faltar produto nem sobrar capital parado.">
+<link rel="canonical" href="{{URL_PUBLICA}}/">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="pt_BR">
+<meta property="og:site_name" content="Alfred">
+<meta property="og:title" content="Alfred — Inteligência de compras para e-commerce">
+<meta property="og:description" content="Saiba o que comprar, quanto e quando. Previsão de demanda, estoque de segurança e capital parado, a partir das suas planilhas.">
+<meta property="og:url" content="{{URL_PUBLICA}}/">
+<meta property="og:image" content="{{URL_PUBLICA}}/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Alfred — inteligência de compras">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23221D19'/%3E%3Ctext x='13' y='46' font-family='Georgia' font-size='46' fill='%23C8793A'%3Ea.%3C/text%3E%3C/svg%3E">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;1,9..144,400&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme:dark;
+  --bg:#14110F; --surface:#221D19; --surface2:#1C1815; --ink:#EDE6DA; --muted:#B5A799;
+  --accent:#C8793A; --accent-text:#EDA66E; --on-accent:#1B120B; --line:rgba(237,230,218,.13);
+  --serif:'Fraunces',Georgia,serif; --sans:'DM Sans',system-ui,sans-serif;
+}
+* { box-sizing:border-box; }
+html { scroll-behavior:smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior:auto; } }
+body { margin:0; background:var(--bg); color:var(--ink); font:17px/1.7 var(--sans); }
+a { color:var(--accent-text); }
+a:focus-visible, button:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+.wrap { max-width:1080px; margin:0 auto; padding:0 16px; }
+header { position:sticky; top:0; z-index:5; background:rgba(20,17,15,.92); backdrop-filter:blur(8px); border-bottom:1px solid var(--line); }
+.topo { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:68px; }
+.marca { display:flex; align-items:center; gap:10px; color:inherit; text-decoration:none; font:500 22px var(--serif); }
+.marca i { display:grid; place-items:center; width:36px; height:36px; border-radius:10px; font-style:normal;
+  background:var(--surface); color:var(--accent-text); border:1px solid var(--line); }
+nav { display:flex; align-items:center; gap:18px; font-size:15px; }
+nav a.link { color:var(--muted); text-decoration:none; }
+nav a.link:hover { color:var(--ink); }
+.botao { display:inline-flex; align-items:center; justify-content:center; min-height:46px; padding:0 22px;
+  border-radius:10px; font-weight:600; text-decoration:none; transition:transform .2s, background .2s; }
+.botao:hover { transform:translateY(-1px); }
+.primario { background:var(--accent); color:var(--on-accent); }
+.secundario { border:1px solid var(--line); color:var(--ink); }
+.hero { padding:88px 0 64px; }
+.selo { display:inline-block; font:500 12px/1 ui-monospace,monospace; letter-spacing:.16em; text-transform:uppercase;
+  color:var(--accent-text); margin-bottom:18px; }
+h1 { font:400 clamp(38px,7vw,68px)/1.06 var(--serif); margin:0 0 22px; max-width:820px; letter-spacing:-.01em; }
+h1 em { color:var(--accent-text); }
+.lead { font-size:clamp(17px,2.2vw,20px); color:var(--muted); max-width:640px; margin:0 0 32px; }
+.acoes { display:flex; flex-wrap:wrap; gap:12px; }
+section { padding:64px 0; border-top:1px solid var(--line); }
+h2 { font:400 clamp(28px,4.5vw,40px)/1.15 var(--serif); margin:0 0 12px; }
+.sub { color:var(--muted); margin:0 0 36px; max-width:640px; }
+.grade { display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); }
+.cartao { background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:22px; }
+.cartao h3 { font:500 19px/1.3 var(--serif); margin:0 0 8px; }
+.cartao p { margin:0; color:var(--muted); font-size:15.5px; }
+.passo { font:500 13px ui-monospace,monospace; color:var(--accent-text); margin-bottom:10px; display:block; }
+.canais { display:flex; flex-wrap:wrap; gap:10px; margin-top:8px; }
+.canais span { border:1px solid var(--line); border-radius:999px; padding:6px 14px; font-size:15px; }
+.final { text-align:center; }
+.final .acoes { justify-content:center; }
+footer { border-top:1px solid var(--line); color:var(--muted); font-size:14px; padding:28px 0 40px; }
+footer .wrap { display:flex; flex-wrap:wrap; gap:14px 22px; justify-content:space-between; }
+footer nav { gap:16px; }
+@media (max-width:620px) { nav a.link { display:none; } .hero { padding:56px 0 40px; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap topo">
+    <a class="marca" href="/"><i aria-hidden="true">a.</i><span>alfred</span></a>
+    <nav aria-label="Principal">
+      <a class="link" href="#como-funciona">Como funciona</a>
+      <a class="link" href="/ajuda">Ajuda</a>
+      <a class="botao secundario" href="/app">Entrar</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="wrap hero">
+    <span class="selo">Inteligência de compras para e-commerce</span>
+    <h1>Saiba o que comprar, <em>quanto</em> e <em>quando</em>.</h1>
+    <p class="lead">O Alfred lê suas planilhas de vendas, estoque e fornecedores e mostra, SKU por SKU, onde vai faltar produto, onde há dinheiro parado e qual pedido fazer — com os números explicados em linguagem simples.</p>
+    <div class="acoes">
+      <a class="botao primario" href="/app">Criar minha conta</a>
+      <a class="botao secundario" href="#como-funciona">Ver como funciona</a>
+    </div>
+  </div>
+
+  <section id="como-funciona" aria-labelledby="t-como">
+    <div class="wrap">
+      <h2 id="t-como">Como funciona</h2>
+      <p class="sub">Sem integração complicada: você exporta as planilhas que já tem e conversa com o Alfred.</p>
+      <div class="grade">
+        <div class="cartao"><span class="passo">1 · Envie</span><h3>As 3 planilhas</h3><p>Vendas, estoque e fornecedores, em CSV ou Excel. Colunas com nomes diferentes são reconhecidas automaticamente.</p></div>
+        <div class="cartao"><span class="passo">2 · Entenda</span><h3>As prioridades</h3><p>O Alfred calcula cobertura, ponto de pedido e estoque de segurança de cada SKU e mostra primeiro o que é urgente.</p></div>
+        <div class="cartao"><span class="passo">3 · Decida</span><h3>O pedido de compra</h3><p>Aceite, ajuste ou recuse cada sugestão. A decisão é sempre sua — o Alfred recomenda e explica o porquê.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="t-recursos">
+    <div class="wrap">
+      <h2 id="t-recursos">O que você recebe</h2>
+      <p class="sub">Todo número vem de cálculo determinístico e testado. A IA só explica e organiza — nunca inventa valores.</p>
+      <div class="grade">
+        <div class="cartao"><h3>Previsão de demanda</h3><p>Considera tendência, sazonalidade, datas comerciais e promoções, com a confiança de cada previsão.</p></div>
+        <div class="cartao"><h3>Estoque de segurança</h3><p>Calculado pelo histórico de cada SKU e pelo prazo do fornecedor — ou o valor que você definir.</p></div>
+        <div class="cartao"><h3>Capital parado</h3><p>Quanto dinheiro está em estoque e quanto está em excesso, para você liberar caixa.</p></div>
+        <div class="cartao"><h3>Prova de resultado</h3><p>Simulação no seu próprio histórico de quanto o Alfred teria evitado em ruptura e excesso.</p></div>
+        <div class="cartao"><h3>Relatórios prontos</h3><p>Plano de compras em PDF, Excel ou CSV, para enviar ao fornecedor ou ao financeiro.</p></div>
+        <div class="cartao"><h3>Linhas com problema</h3><p>Dados inválidos não derrubam a análise: são separados e listados com o motivo.</p></div>
+      </div>
+      <p class="sub" style="margin:28px 0 0">Canais aceitos:</p>
+      <div class="canais" aria-label="Canais de venda aceitos"><span>Mercado Livre</span><span>Shopee</span><span>TikTok Shop</span><span>Amazon</span></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="t-seguro">
+    <div class="wrap">
+      <h2 id="t-seguro">Seus dados, só seus</h2>
+      <div class="grade">
+        <div class="cartao"><h3>Conta individual</h3><p>Cada empresa acessa apenas os próprios dados. Senhas guardadas com criptografia forte.</p></div>
+        <div class="cartao"><h3>LGPD</h3><p>Baixe ou exclua todos os seus dados quando quiser, direto na sua conta.</p></div>
+        <div class="cartao"><h3>Pagamento seguro</h3><p>Assinatura mensal pelo Stripe. Cancele quando quiser, sem falar com ninguém.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="final" aria-labelledby="t-final">
+    <div class="wrap">
+      <h2 id="t-final">Pronto para o próximo pedido?</h2>
+      <p class="sub" style="margin:0 auto 28px">Crie a conta, envie as planilhas e veja as prioridades em minutos.</p>
+      <div class="acoes"><a class="botao primario" href="/app">Criar minha conta</a><a class="botao secundario" href="/ajuda">Tirar dúvidas</a></div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>© Alfred · Inteligência de compras</span>
+    <nav aria-label="Rodapé"><a href="/ajuda">Ajuda</a><a href="/termos">Termos de Uso</a><a href="/privacidade">Privacidade</a></nav>
+  </div>
+</footer>
+</body>
+</html>

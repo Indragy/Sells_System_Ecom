@@ -1,0 +1,63 @@
+<h1>Ajuda</h1>
+<p class="vigencia">Tudo o que você precisa para começar a usar o Alfred.</p>
+
+<div class="caixa">
+  <b>Começando em 3 passos</b>
+  <ol>
+    <li>Crie sua conta em <a href="/app">Entrar</a> e confirme o e-mail.</li>
+    <li>Ative a assinatura (o pagamento é feito pelo Stripe, com cartão).</li>
+    <li>No chat, clique no clipe e envie as 3 planilhas: <b>vendas</b>, <b>estoque</b> e <b>fornecedores</b>. Depois pergunte, por exemplo, "o que eu preciso comprar esta semana?".</li>
+  </ol>
+</div>
+
+<h2>Como preparar as planilhas</h2>
+<p>Aceitamos <b>CSV</b> ou <b>Excel</b> (.xlsx/.xls), até 2 MB cada, ou as 3 juntas num <b>.zip</b>. Os nomes das colunas não precisam ser iguais aos de baixo: o Alfred reconhece variações comuns (por exemplo, "data_venda", "prazo_entrega_dias", "preço de custo"). Baixe um modelo para ver o formato:</p>
+<ul>
+  <li><a href="/modelos/vendas.csv" download>Modelo de vendas (CSV)</a></li>
+  <li><a href="/modelos/estoque.csv" download>Modelo de estoque (CSV)</a></li>
+  <li><a href="/modelos/fornecedores.csv" download>Modelo de fornecedores (CSV)</a></li>
+</ul>
+
+<div class="tabela">
+<table>
+  <thead><tr><th>Planilha</th><th>Obrigatórias</th><th>Opcionais (melhoram a análise)</th></tr></thead>
+  <tbody>
+    <tr><td>Vendas</td><td>data, sku, canal, quantidade, preço unitário</td><td>número do pedido, status do pedido, se estava em promoção</td></tr>
+    <tr><td>Estoque</td><td>sku, produto, estoque atual</td><td>estoque mínimo, depósito, categoria</td></tr>
+    <tr><td>Fornecedores</td><td>sku, fornecedor, prazo de entrega (dias), pedido mínimo, custo unitário</td><td>prazo máximo já visto, se o fornecedor está ativo</td></tr>
+  </tbody>
+</table>
+</div>
+<p>Canais aceitos: Mercado Livre, Shopee, TikTok Shop e Amazon. Use pelo menos 90 dias de vendas para previsões mais confiáveis.</p>
+
+<h2>Perguntas frequentes</h2>
+
+<h3>De onde vêm os números?</h3>
+<p>De cálculos fixos e testados, feitos no servidor a partir das suas planilhas. A inteligência artificial só organiza e explica os resultados em linguagem simples — ela nunca inventa um número.</p>
+
+<h3>O Alfred faz o pedido de compra sozinho?</h3>
+<p>Não. Ele recomenda o que comprar, quanto e de qual fornecedor, e explica o porquê. A decisão e o pedido são sempre seus.</p>
+
+<h3>Uma linha errada na planilha estraga tudo?</h3>
+<p>Não. Linhas com problema (canal desconhecido, valor negativo, SKU repetido) são deixadas de fora e listadas com o motivo no relatório; o resto da planilha é analisado normalmente.</p>
+
+<h3>O que é "estoque de segurança"?</h3>
+<p>Uma reserva para não faltar produto quando a venda sobe ou o fornecedor atrasa. Se você não informar um valor, o Alfred calcula pelo histórico de vendas e pelo prazo do fornecedor. Se informar (mesmo zero), o seu valor é respeitado.</p>
+
+<h3>Posso exportar o plano de compras?</h3>
+<p>Sim, em PDF, Excel (.xlsx) ou CSV, direto da conversa.</p>
+
+<h3>Meus dados ficam visíveis para outras empresas?</h3>
+<p>Nunca. Cada conta acessa apenas os próprios dados. Veja a <a href="/privacidade">Política de Privacidade</a>.</p>
+
+<h3>Como cancelo a assinatura?</h3>
+<p>Em <b>Conta → Gerenciar assinatura</b>. O cancelamento interrompe as próximas cobranças e o acesso continua até o fim do período já pago. Faturas e recibos ficam no mesmo lugar.</p>
+
+<h3>Como baixo ou apago meus dados?</h3>
+<p>Em <b>Conta</b>: "baixar tudo" gera um arquivo com todos os seus dados; "excluir conta" apaga tudo e cancela a assinatura na hora.</p>
+
+<h3>Esqueci minha senha.</h3>
+<p>Na tela de entrada, clique em "Esqueci minha senha" e siga o link enviado para o seu e-mail.</p>
+
+<h2>Ainda com dúvida?</h2>
+<p>Escreva para <a href="mailto:{{EMAIL_SUPORTE}}">{{EMAIL_SUPORTE}}</a>. Se apareceu um erro, envie o <b>código de atendimento</b> mostrado na tela — com ele encontramos o problema mais rápido.</p>

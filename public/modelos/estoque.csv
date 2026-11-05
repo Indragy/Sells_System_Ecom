@@ -1,0 +1,3 @@
+sku,produto,estoque_atual,estoque_minimo,deposito,categoria
+SKU001,Fone Bluetooth,45,,Central,Eletrônicos
+SKU002,Power Bank 10000mAh,12,5,Central,Eletrônicos

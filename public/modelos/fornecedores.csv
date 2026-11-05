@@ -1,0 +1,3 @@
+sku,fornecedor,lead_time_dias,lead_time_maximo_dias,quantidade_minima_pedido,custo_unitario,ativo
+SKU001,Fornecedor Alfa,15,25,50,42.00,sim
+SKU002,Fornecedor Beta,20,30,30,61.50,sim

@@ -116,8 +116,8 @@ def criar_checkout(tenant_id: str, email: str | None, url_base: str) -> str:
         "client_reference_id": tenant_id,
         "metadata": {"tenant_id": tenant_id},
         "subscription_data": {"metadata": {"tenant_id": tenant_id}},
-        "success_url": f"{url_base}/?assinatura=ok",
-        "cancel_url": f"{url_base}/?assinatura=cancelada",
+        "success_url": f"{url_base}/app?assinatura=ok",
+        "cancel_url": f"{url_base}/app?assinatura=cancelada",
         "allow_promotion_codes": True,
         "locale": "pt-BR",
     }
@@ -137,7 +137,7 @@ def criar_portal(tenant_id: str, url_base: str) -> str:
     if not assinatura.get("stripe_customer_id"):
         raise AssinaturaIndisponivel("Esta conta ainda não tem assinatura para gerenciar.")
     stripe = _stripe()
-    sessao = stripe.billing_portal.Session.create(customer=assinatura["stripe_customer_id"], return_url=f"{url_base}/")
+    sessao = stripe.billing_portal.Session.create(customer=assinatura["stripe_customer_id"], return_url=f"{url_base}/app")
     return sessao.url
 
 

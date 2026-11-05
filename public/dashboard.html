@@ -79,7 +79,7 @@
   <header class="top">
     <div class="brand"><div class="mark" aria-hidden="true">a.</div><div><strong>alfred</strong><small>Dashboard do banco de dados</small></div></div>
     <div class="top-actions">
-      <a class="backlink" href="/">&larr; Chat</a>
+      <a class="backlink" href="/app">&larr; Chat</a>
       <button class="iconbtn" id="themeButton" aria-label="Alternar tema" title="Alternar tema">&#9789;</button>
     </div>
   </header>
@@ -570,7 +570,7 @@ function iniciar(){
   if(iniciado)return;
   iniciado=true;render();renderPainelDecisoes();
 }
-if(window.AlfredAuth)AlfredAuth.iniciar({aoEntrar:iniciar,aoSair:()=>location.replace('/')});
+if(window.AlfredAuth)AlfredAuth.iniciar({aoEntrar:iniciar,aoSair:()=>location.replace('/app')});
 else iniciar();
 })();
 </script>

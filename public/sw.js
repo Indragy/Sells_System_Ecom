@@ -1,5 +1,5 @@
-const CACHE_NAME = "alfred-shell-v2";
-const SHELL_URLS = ["/", "/manifest.json", "/icon-192.png", "/icon-512.png"];
+const CACHE_NAME = "alfred-shell-v3";
+const SHELL_URLS = ["/app", "/manifest.json", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

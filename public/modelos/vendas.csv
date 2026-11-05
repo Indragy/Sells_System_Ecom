@@ -1,0 +1,3 @@
+data,id_pedido,sku,canal,quantidade,preco_unitario,status_pedido,em_promocao
+2026-10-01,PED-1001,SKU001,Mercado Livre,2,89.90,Entregue,nao
+2026-10-01,PED-1002,SKU002,Shopee,1,129.00,Entregue,sim

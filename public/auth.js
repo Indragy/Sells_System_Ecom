@@ -152,7 +152,7 @@ async function aguardarLiberacao() {
   for (let tentativa = 0; tentativa < 15; tentativa++) {
     try {
       const r = await fetchOriginal('/api/assinatura', { headers: window.AlfredAuth.headers() });
-      if (r.ok && (await r.json()).liberado) { location.replace('/'); return; }
+      if (r.ok && (await r.json()).liberado) { location.replace('/app'); return; }
     } catch {}
     await new Promise(ok => setTimeout(ok, 2000));
   }
@@ -184,12 +184,12 @@ async function enviar(evento) {
       }
       const { data, error } = await cliente.auth.signUp({
         email, password: senha,
-        options: { emailRedirectTo: location.origin + '/', data: { aceite_termos_em: new Date().toISOString(), versao_termos: '2026-11-03' } }
+        options: { emailRedirectTo: location.origin + '/app', data: { aceite_termos_em: new Date().toISOString(), versao_termos: '2026-11-03' } }
       });
       if (error) throw error;
       if (!data.session) mensagem(`Conta criada. Enviamos um link de confirmação para ${email} — abra-o para entrar.`, 'ok');
     } else if (tela === 'esqueci') {
-      const { error } = await cliente.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/' });
+      const { error } = await cliente.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/app' });
       if (error) throw error;
       mensagem(`Se existir uma conta com ${email}, o link para criar uma senha nova chega em instantes.`, 'ok');
     } else if (tela === 'paywall') {

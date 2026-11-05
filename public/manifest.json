@@ -2,7 +2,7 @@
   "name": "Alfred — Inteligência para compras",
   "short_name": "Alfred",
   "description": "Agente de IA que prioriza e explica decisões de compra — os cálculos são sempre feitos em Python, nunca pela IA.",
-  "start_url": "/",
+  "start_url": "/app",
   "scope": "/",
   "display": "standalone",
   "background_color": "#f5f4f0",
