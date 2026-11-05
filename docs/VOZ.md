@@ -20,8 +20,15 @@ pergunta, como acontece quando você digita.
    .venv-voz/bin/pip install -r requirements.txt -r requirements-voz.txt
    ```
    (No Windows: `.venv-voz\Scripts\pip ...`.) O PyTorch, usado pelo Kokoro,
-   ocupa ~1–2 GB. Na primeira vez que a voz for usada, os modelos (~500 MB)
+   ocupa ~1–2 GB. Na primeira vez que a voz for usada, os modelos (~1 GB)
    são baixados e depois tudo funciona sem internet.
+
+## Qual modelo entende a fala
+
+A pergunta é transcrita com o whisper **small** (bom em português, ~2–4 s
+num notebook comum); só a procura por "Alfred" usa o **base**, mais leve.
+Em computador fraco, `ALFRED_VOZ_MODELO=base` deixa mais rápido (erra mais);
+para acertar ainda mais, `ALFRED_VOZ_MODELO=medium` (mais lento).
 
 ## Usar
 

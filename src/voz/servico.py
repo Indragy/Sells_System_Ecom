@@ -241,10 +241,9 @@ def obter_servico() -> ServicoVoz:
     global _servico
     with _trava_servico:
         if _servico is None:
-            from voz.motores import Falante, Transcritor, criar_detector
+            from voz.motores import MODELO_ATIVACAO, Falante, Transcritor, criar_detector, modelo_pergunta
 
-            transcritor = Transcritor("base")
-            _servico = ServicoVoz(
-                transcritor=transcritor, falante=Falante(), criar_detector=lambda: criar_detector(transcritor)
-            )
+            ativacao = Transcritor(MODELO_ATIVACAO)
+            pergunta = ativacao if modelo_pergunta() == MODELO_ATIVACAO else Transcritor(modelo_pergunta())
+            _servico = ServicoVoz(transcritor=pergunta, falante=Falante(), criar_detector=lambda: criar_detector(ativacao))
         return _servico

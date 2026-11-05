@@ -1,7 +1,10 @@
 """Os três motores de voz, carregados só quando usados pela primeira vez
 (cada um baixa o próprio modelo na 1ª execução e depois funciona offline):
 
-- Transcritor: faster-whisper, modelo "base", português, CPU (int8).
+- Transcritor: faster-whisper, português, CPU (int8). A pergunta usa o modelo
+  "small" (acerta bem mais em português, ~2–4 s); a procura por "Alfred", que
+  roda a cada meio segundo, usa o "base" (rápido). ALFRED_VOZ_MODELO troca o
+  da pergunta (ex.: "base" em computador fraco, "medium" para mais acerto).
 - Falante: Kokoro, voz pt-br, 24 kHz.
 - Detectores da palavra "Alfred":
     * DetectorOpenWakeWord: modelo próprio treinado para "Alfred" (arquivo
@@ -23,6 +26,11 @@ import numpy as np
 
 TAXA_MICROFONE = 16_000  # whisper e openWakeWord trabalham em 16 kHz
 TAXA_KOKORO = 24_000
+MODELO_ATIVACAO = "base"
+
+
+def modelo_pergunta() -> str:
+    return os.environ.get("ALFRED_VOZ_MODELO", "small").strip() or "small"
 
 
 def _normalizar(texto: str) -> str:

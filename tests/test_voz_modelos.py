@@ -1,4 +1,4 @@
-"""Voz com os modelos DE VERDADE (faster-whisper base + Kokoro pt-br).
+"""Voz com os modelos DE VERDADE (faster-whisper base/small + Kokoro pt-br).
 
 Pulado automaticamente quando as bibliotecas de voz não estão instaladas
 (requirements-voz.txt, Python 3.10–3.11). As falas são geradas pelo Kokoro e
@@ -26,7 +26,7 @@ from voz.servico import BLOCO_AMOSTRAS, ServicoVoz  # noqa: E402
 
 @pytest.fixture(scope="module")
 def motores():
-    return Transcritor("base"), Falante()
+    return Transcritor("base"), Falante(), Transcritor("small")
 
 
 def _para_16k(audio: np.ndarray) -> np.ndarray:
@@ -40,7 +40,7 @@ def _em_blocos(audio: np.ndarray) -> list[np.ndarray]:
 
 
 def test_kokoro_fala_em_portugues_e_o_whisper_entende(motores):
-    transcritor, falante = motores
+    transcritor, falante, _ = motores
     audio = falante.sintetizar("Quantas unidades do fone de ouvido eu devo comprar?", "pf_dora")
     assert len(audio) / TAXA_KOKORO > 1.0
     texto = transcritor.transcrever(_para_16k(audio)).lower()
@@ -48,7 +48,7 @@ def test_kokoro_fala_em_portugues_e_o_whisper_entende(motores):
 
 
 def test_detector_dispara_com_alfred_e_nao_com_outra_frase(motores):
-    transcritor, falante = motores
+    transcritor, falante, _ = motores
     silencio = np.zeros(TAXA_MICROFONE, dtype=np.float32)
 
     def roda(frase: str) -> bool:
@@ -63,7 +63,7 @@ def test_detector_dispara_com_alfred_e_nao_com_outra_frase(motores):
 @pytest.mark.parametrize("pico", [None, 0.05], ids=["volume_normal", "microfone_baixo"])
 def test_ponta_a_ponta_alfred_e_a_pergunta_viram_texto_no_chat(motores, tmp_path, monkeypatch, pico):
     monkeypatch.setenv("ALFRED_VOZ_CONFIG", str(tmp_path / "voz.json"))
-    transcritor, falante = motores
+    transcritor, falante, pergunta = motores  # como em produção: base acha "Alfred", small transcreve
     silencio = np.zeros(TAXA_MICROFONE, dtype=np.float32)
     fala = _para_16k(falante.sintetizar("Alfred, o que eu preciso comprar esta semana?", "pf_dora"))
     if pico:  # mesmo volume medido num notebook real (pico 0.053 falando normalmente)
@@ -93,7 +93,7 @@ def test_ponta_a_ponta_alfred_e_a_pergunta_viram_texto_no_chat(motores, tmp_path
             pass
 
     servico = ServicoVoz(
-        transcritor=transcritor,
+        transcritor=pergunta,
         falante=falante,
         criar_detector=lambda: DetectorWhisper(transcritor),
         criar_microfone=Microfone,
@@ -113,5 +113,5 @@ def test_ponta_a_ponta_alfred_e_a_pergunta_viram_texto_no_chat(motores, tmp_path
             transcrito = evento["texto"]
     servico.parar_escuta()
     assert transcrito is not None
-    assert "comprar" in transcrito.lower()
+    assert "preciso comprar esta semana" in transcrito.lower(), transcrito
     assert not transcrito.lower().startswith("alfred")  # a chamada não entra na pergunta
