@@ -25,7 +25,7 @@ import numpy as np
 from registro import registrar
 from voz import config as config_voz
 from voz.motores import TAXA_KOKORO, TAXA_MICROFONE, remover_chamada
-from voz.texto_falado import limpar_para_fala
+from voz.texto_falado import dividir_em_frases, limpar_para_fala
 
 BLOCO_AMOSTRAS = 1280  # 80 ms a 16 kHz (tamanho que o openWakeWord espera)
 SILENCIO_PARA_FIM_S = 1.0
@@ -108,6 +108,7 @@ class ServicoVoz:
         self._assinantes: list[queue.Queue] = []
         self._trava = threading.Lock()
         self._falando = threading.Event()
+        self._parar_fala = threading.Event()
         self._parar_escuta = threading.Event()
         self._thread_escuta: threading.Thread | None = None
         self.estado = "parado"
@@ -264,13 +265,39 @@ class ServicoVoz:
         return True
 
     def _falar(self, texto: str, voz: str) -> None:
+        """Gera e toca frase por frase: a 1ª frase começa a tocar em poucos
+        segundos e as seguintes são geradas enquanto ela toca. Num processador
+        lento, gerar a resposta inteira antes de falar levava mais de 1 minuto."""
         self._falando.set()
+        self._parar_fala.clear()
         estado_anterior = self.estado
         self._mudar_estado("falando")
+        prontas: queue.Queue = queue.Queue(maxsize=2)
+        fim = object()
+
+        def gerar():
+            try:
+                for frase in dividir_em_frases(texto):
+                    if self._parar_fala.is_set():
+                        break
+                    audio = self.falante.sintetizar(frase, voz)
+                    if audio.size:
+                        prontas.put(audio)
+            except Exception as exc:  # noqa: BLE001 — avisado na tela
+                prontas.put(exc)
+            finally:
+                prontas.put(fim)
+
+        threading.Thread(target=gerar, name="alfred-voz-gera", daemon=True).start()
         try:
-            audio = self.falante.sintetizar(texto, voz)
-            if audio.size:
-                self.alto_falante.tocar(audio, TAXA_KOKORO)
+            while True:
+                item = prontas.get()
+                if item is fim:
+                    break
+                if isinstance(item, Exception):
+                    raise item
+                if not self._parar_fala.is_set():
+                    self.alto_falante.tocar(item, TAXA_KOKORO)
         except Exception as exc:
             registrar("erro", "voz_fala_falhou", excecao=exc)
             self._emitir({"tipo": "erro", "mensagem": "Não consegui falar a resposta agora."})
@@ -279,7 +306,20 @@ class ServicoVoz:
             self._falando.clear()
             self._mudar_estado("aguardando" if self._thread_escuta and estado_anterior != "parado" else "parado")
 
+    def preaquecer(self) -> None:
+        """Carrega (e na 1ª vez baixa) os modelos das opções ligadas, para a 1ª
+        pergunta/resposta não esperar por isso. Erros só vão para o registro."""
+        config = config_voz.carregar()
+        try:
+            if config.resposta:
+                self.falante.sintetizar("Pronto.", config.voz)
+            if config.entrada:
+                self.transcritor.transcrever(np.zeros(TAXA_MICROFONE // 2, dtype=np.float32))
+        except Exception as exc:  # noqa: BLE001
+            registrar("aviso", "voz_preaquecer_falhou", excecao=exc)
+
     def parar_fala(self) -> None:
+        self._parar_fala.set()
         self.alto_falante.parar()
 
 

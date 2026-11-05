@@ -34,3 +34,16 @@ def limpar_para_fala(markdown: str, limite: int = LIMITE_CARACTERES) -> str:
         texto = (corte[: fim_frase + 1] if fim_frase > limite // 3 else corte.rsplit(" ", 1)[0] + "...")
         texto += " O restante está no chat."
     return texto
+
+
+def dividir_em_frases(texto: str, minimo: int = 25) -> list[str]:
+    """Quebra o texto falado em frases (junta as muito curtas com a seguinte),
+    para gerar e tocar uma de cada vez."""
+    pedacos = [p.strip() for p in re.split(r"(?<=[.!?;:])\s+", texto or "") if p.strip()]
+    frases: list[str] = []
+    for pedaco in pedacos:
+        if frases and len(frases[-1]) < minimo:
+            frases[-1] = f"{frases[-1]} {pedaco}"
+        else:
+            frases.append(pedaco)
+    return frases

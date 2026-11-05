@@ -279,6 +279,66 @@ def test_fala_usa_texto_limpo_e_a_voz_escolhida_e_pausa_a_escuta():
     assert _esperar(lambda: not servico._falando.is_set())
 
 
+def test_fala_frase_por_frase_comeca_antes_de_gerar_tudo():
+    from voz.texto_falado import dividir_em_frases
+
+    assert dividir_em_frases("Ok. O Power Bank está crítico. Compre 30 unidades! E o fone?") == [
+        "Ok. O Power Bank está crítico.",
+        "Compre 30 unidades! E o fone?",
+    ]
+
+    class FalanteLento(_FalanteFalso):
+        def sintetizar(self, texto, voz):
+            time.sleep(0.2)
+            return super().sintetizar(texto, voz)
+
+    tocadas = []
+
+    class AltoFalante(_AltoFalanteFalso):
+        def tocar(self, audio, taxa):
+            tocadas.append(len(falante.textos))  # quantas frases já tinham sido geradas
+            super().tocar(audio, taxa)
+
+    falante, alto = FalanteLento(), AltoFalante()
+    servico = ServicoVoz(
+        transcritor=_TranscritorFalso([]), falante=falante, criar_detector=lambda: _DetectorFalso(1),
+        criar_microfone=lambda: _MicrofoneFalso([]), alto_falante=alto,
+    )
+    frases = ["Primeira frase da resposta.", "Segunda frase da resposta.", "Terceira frase da resposta.", "Quarta."]
+    servico.falar(" ".join(frases))
+    assert _esperar(lambda: len(tocadas) == 3) and _esperar(lambda: not servico._falando.is_set())
+    assert tocadas[0] < 3  # começou a tocar antes de gerar todas
+
+
+def test_parar_interrompe_as_frases_seguintes():
+    class AltoFalanteDemorado(_AltoFalanteFalso):
+        def tocar(self, audio, taxa):
+            time.sleep(0.3)
+            self.tocou.set()
+
+    falante, alto = _FalanteFalso(), AltoFalanteDemorado()
+    servico = ServicoVoz(
+        transcritor=_TranscritorFalso([]), falante=falante, criar_detector=lambda: _DetectorFalso(1),
+        criar_microfone=lambda: _MicrofoneFalso([]), alto_falante=alto,
+    )
+    servico.falar(" ".join(f"Esta é a frase número {i} da resposta." for i in range(10)))
+    assert alto.tocou.wait(3)
+    servico.parar_fala()
+    assert _esperar(lambda: not servico._falando.is_set())
+    assert len(falante.textos) < 10
+
+
+def test_preaquecer_carrega_so_o_que_esta_ligado():
+    config_voz.atualizar({"resposta": True, "voz": "pf_dora"})
+    falante, transcritor = _FalanteFalso(), _TranscritorFalso([])
+    servico = ServicoVoz(
+        transcritor=transcritor, falante=falante, criar_detector=lambda: _DetectorFalso(1),
+        criar_microfone=lambda: _MicrofoneFalso([]), alto_falante=_AltoFalanteFalso(),
+    )
+    servico.preaquecer()
+    assert falante.textos == [("Pronto.", "pf_dora")] and transcritor.chamadas == 0
+
+
 def test_texto_sem_nada_para_falar_nao_toca_nada():
     falante = _FalanteFalso()
     servico = ServicoVoz(

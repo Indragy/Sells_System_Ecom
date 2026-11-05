@@ -497,6 +497,7 @@ def _iniciar_voz() -> None:
 
     try:
         obter_servico().aplicar_config()
+        obter_servico().preaquecer()
     except Exception as exc:  # voz com problema nunca impede o Alfred de abrir
         registrar("erro", "voz_inicio_falhou", excecao=exc)
 
