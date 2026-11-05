@@ -9,11 +9,12 @@ pergunta, como acontece quando você digita.
 
 1. **Python 3.11** (3.10 também serve; 3.12+ ainda não é suportado pelo
    openWakeWord/Kokoro).
-2. **espeak-ng** (pronúncia em português do Kokoro):
-   - Windows: instalador `.msi` em github.com/espeak-ng/espeak-ng/releases
-   - macOS: `brew install espeak-ng`
-   - Linux: `sudo apt install espeak-ng libportaudio2`
-3. Na pasta do Alfred:
+2. Nada mais para instalar à parte: o Kokoro já traz o espeak-ng (pronúncia
+   em português) embutido. No Linux, instale só `libportaudio2` (microfone).
+   **No Windows, o jeito mais fácil:** dois cliques em `instalar-voz-windows.bat`
+   e depois em `iniciar-alfred-windows.bat` (pede a chave da Anthropic uma vez
+   e abre o navegador sozinho).
+3. Ou, pelo terminal, na pasta do Alfred:
    ```
    python3.11 -m venv .venv-voz
    .venv-voz/bin/pip install -r requirements.txt -r requirements-voz.txt

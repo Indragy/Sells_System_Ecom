@@ -7,6 +7,6 @@ computador onde o servidor roda (sounddevice).
 Só é carregado quando ALFRED_VOZ=1 — a versão publicada na nuvem nunca
 importa estas bibliotecas (pesadas) nem acessa áudio. Dependências em
 requirements-voz.txt; requer Python 3.10–3.11 (limite do openWakeWord e do
-Kokoro) e o programa espeak-ng instalado (licença GPL-3.0, usado pelo
+Kokoro); o Kokoro traz o espeak-ng embutido (licença GPL-3.0, usado pelo
 Kokoro para a pronúncia em português).
 """
