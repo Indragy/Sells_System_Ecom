@@ -18,6 +18,19 @@ if errorlevel 1 (
   exit /b 1
 )
 
+rem Caminho de pasta comprido estoura o limite de 260 letras do Windows (o torch
+rem tem arquivos muito fundos). Pasta curta OU "caminhos longos" ligado resolve.
+py -3.11 -c "import os,sys,winreg as w;sys.exit(0 if len(os.getcwd())<=60 or w.QueryValueEx(w.OpenKey(w.HKEY_LOCAL_MACHINE,r'SYSTEM\CurrentControlSet\Control\FileSystem'),'LongPathsEnabled')[0]==1 else 1)" >nul 2>&1
+if errorlevel 1 (
+  echo  [PROBLEMA] O caminho desta pasta e comprido demais para o Windows:
+  echo  %CD%
+  echo  Mova a pasta para um lugar curto, por exemplo C:\Users\%USERNAME%\Alfred,
+  echo  e de dois cliques neste arquivo de novo.
+  echo.
+  pause
+  exit /b 1
+)
+
 if not exist ".venv-voz\Scripts\python.exe" (
   echo  Criando a pasta de instalacao...
   py -3.11 -m venv .venv-voz
