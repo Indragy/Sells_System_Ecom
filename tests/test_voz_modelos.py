@@ -60,11 +60,16 @@ def test_detector_dispara_com_alfred_e_nao_com_outra_frase(motores):
     assert roda("Bom dia, tudo bem com você?") is False
 
 
-def test_ponta_a_ponta_alfred_e_a_pergunta_viram_texto_no_chat(motores, tmp_path, monkeypatch):
+@pytest.mark.parametrize("pico", [None, 0.05], ids=["volume_normal", "microfone_baixo"])
+def test_ponta_a_ponta_alfred_e_a_pergunta_viram_texto_no_chat(motores, tmp_path, monkeypatch, pico):
     monkeypatch.setenv("ALFRED_VOZ_CONFIG", str(tmp_path / "voz.json"))
     transcritor, falante = motores
     silencio = np.zeros(TAXA_MICROFONE, dtype=np.float32)
     fala = _para_16k(falante.sintetizar("Alfred, o que eu preciso comprar esta semana?", "pf_dora"))
+    if pico:  # mesmo volume medido num notebook real (pico 0.053 falando normalmente)
+        fala = fala / np.abs(fala).max() * pico
+        fala = fala + np.random.default_rng(0).normal(0, 0.001, len(fala)).astype(np.float32)
+        silencio = np.random.default_rng(1).normal(0, 0.001, TAXA_MICROFONE).astype(np.float32)
     blocos = _em_blocos(np.concatenate([silencio, fala, silencio, silencio]))
 
     class Microfone:

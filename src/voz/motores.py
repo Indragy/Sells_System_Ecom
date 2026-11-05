@@ -106,7 +106,7 @@ class DetectorWhisper:
 
     JANELA_S = 2.0
     PASSO_S = 0.5
-    LIMIAR_ENERGIA = 0.01
+    LIMIAR_ENERGIA = 0.004  # microfone de notebook com fala normal chega a ~0.006
 
     def __init__(self, transcritor: Transcritor):
         self._transcritor = transcritor

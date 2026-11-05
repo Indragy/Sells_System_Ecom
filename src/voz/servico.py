@@ -29,7 +29,7 @@ from voz.texto_falado import limpar_para_fala
 BLOCO_AMOSTRAS = 1280  # 80 ms a 16 kHz (tamanho que o openWakeWord espera)
 SILENCIO_PARA_FIM_S = 1.0
 GRAVACAO_MAXIMA_S = 15.0
-LIMIAR_FALA = 0.015
+LIMIAR_FALA = 0.006  # microfones baixos (pico ~0.05) ficavam abaixo de 0.015
 
 
 class MicrofoneSounddevice:
