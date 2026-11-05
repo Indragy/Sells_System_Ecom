@@ -14,6 +14,7 @@ Microfone e alto-falante são injetáveis (testes rodam sem áudio real).
 """
 from __future__ import annotations
 
+import collections
 import queue
 import threading
 import time
@@ -29,7 +30,17 @@ from voz.texto_falado import limpar_para_fala
 BLOCO_AMOSTRAS = 1280  # 80 ms a 16 kHz (tamanho que o openWakeWord espera)
 SILENCIO_PARA_FIM_S = 1.0
 GRAVACAO_MAXIMA_S = 15.0
-LIMIAR_FALA = 0.006  # microfones baixos (pico ~0.05) ficavam abaixo de 0.015
+LIMIAR_FALA = 0.006  # mínimo; microfones baixos (pico ~0.05) ficavam abaixo de 0.015
+# Fala = volume bem acima do barulho de fundo da sala (ventilador, chiado),
+# medido continuamente. Sem isso, num notebook barulhento o Alfred achava que
+# a pessoa nunca parava de falar e transcrevia ruído o tempo todo.
+FATOR_SOBRE_RUIDO = 1.6  # ruído de fundo é constante; fala baixa chega a ~2x o ruído
+BLOCOS_PARA_MEDIR_RUIDO = 75  # ~6 s
+MAX_BLOCOS_ATRASADOS = 6  # ~0,5 s: além disso, pula o áudio velho e volta ao tempo real
+
+
+def _volume(bloco: np.ndarray) -> float:
+    return float(np.sqrt(np.mean(bloco**2))) if len(bloco) else 0.0
 
 
 class MicrofoneSounddevice:
@@ -57,6 +68,15 @@ class MicrofoneSounddevice:
     def descartar_pendentes(self) -> None:
         while not self._fila.empty():
             self._fila.get_nowait()
+
+    def pendentes(self) -> list[np.ndarray]:
+        """Blocos que já chegaram e ainda não foram lidos (sem esperar)."""
+        saida = []
+        while True:
+            try:
+                saida.append(self._fila.get_nowait())
+            except queue.Empty:
+                return saida
 
     def fechar(self) -> None:
         self._fluxo.stop()
@@ -91,6 +111,19 @@ class ServicoVoz:
         self._parar_escuta = threading.Event()
         self._thread_escuta: threading.Thread | None = None
         self.estado = "parado"
+        self._volumes = collections.deque(maxlen=BLOCOS_PARA_MEDIR_RUIDO)
+
+    # --- barulho de fundo --------------------------------------------------------
+    def _registrar_volume(self, bloco: np.ndarray) -> None:
+        self._volumes.append(_volume(bloco))
+
+    def limiar_fala(self) -> float:
+        """Volume a partir do qual conta como fala: o maior entre o mínimo fixo e
+        1,6x o barulho de fundo (os 20% de trechos mais baixos dos últimos ~6 s)."""
+        if len(self._volumes) < 10:
+            return LIMIAR_FALA
+        ruido = float(np.percentile(np.fromiter(self._volumes, dtype=np.float32), 20))
+        return max(LIMIAR_FALA, ruido * FATOR_SOBRE_RUIDO)
 
     # --- eventos para a tela (Server-Sent Events) ---------------------------
     def assinar(self) -> queue.Queue:
@@ -155,10 +188,27 @@ class ServicoVoz:
                 bloco = microfone.ler()
                 if bloco is None:
                     continue
+                blocos = [bloco] + (microfone.pendentes() if hasattr(microfone, "pendentes") else [])
+                for b in blocos:
+                    self._registrar_volume(b)
                 if self._falando.is_set():
                     detector.reiniciar()
                     continue
-                if detector.processar(bloco):
+                if hasattr(detector, "limiar_energia"):
+                    detector.limiar_energia = self.limiar_fala()
+                # Processador atrasado: o áudio velho só entra no histórico do
+                # detector; "Alfred" é procurado no trecho mais recente.
+                if len(blocos) > MAX_BLOCOS_ATRASADOS and hasattr(detector, "alimentar"):
+                    for b in blocos[:-1]:
+                        detector.alimentar(b)
+                    ouviu = detector.processar(blocos[-1])
+                else:
+                    ouviu = False
+                    for b in blocos:
+                        if detector.processar(b):
+                            ouviu = True
+                            break
+                if ouviu:
                     self._atender(microfone, getattr(detector, "ultima_janela", None))
                     detector.reiniciar()
                     microfone.descartar_pendentes()
@@ -189,12 +239,13 @@ class ServicoVoz:
         falou = False
         inicio = time.monotonic()
         duracao_bloco = BLOCO_AMOSTRAS / TAXA_MICROFONE
+        limiar = self.limiar_fala()
         while time.monotonic() - inicio < GRAVACAO_MAXIMA_S and not self._parar_escuta.is_set():
             bloco = microfone.ler(timeout=1.0)
             if bloco is None:
                 break
             blocos.append(bloco)
-            if float(np.sqrt(np.mean(bloco**2))) >= LIMIAR_FALA:
+            if _volume(bloco) >= limiar:
                 falou, silencio = True, 0.0
             else:
                 silencio += duracao_bloco

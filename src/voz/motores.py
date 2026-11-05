@@ -68,6 +68,10 @@ def remover_chamada(texto: str) -> str:
     return texto.strip()[:1].upper() + texto.strip()[1:]
 
 
+DICA_ALFRED = "Alfred,"
+GANHO_MAXIMO = 40.0  # não transforma silêncio em ruído alto
+
+
 class Transcritor:
     def __init__(self, modelo: str = "base"):
         self._nome = modelo
@@ -78,14 +82,26 @@ class Transcritor:
         if self._modelo is None:
             from faster_whisper import WhisperModel
 
-            self._modelo = WhisperModel(self._nome, device="cpu", compute_type="int8")
+            self._modelo = WhisperModel(
+                self._nome, device="cpu", compute_type="int8", cpu_threads=max(1, os.cpu_count() or 4)
+            )
         return self._modelo
 
-    def transcrever(self, audio: np.ndarray) -> str:
-        """`audio`: float32 mono 16 kHz."""
+    def transcrever(self, audio: np.ndarray, dica: str | None = DICA_ALFRED) -> str:
+        """`audio`: float32 mono 16 kHz.
+
+        Duas ajudas medidas com microfone de notebook (pico ~0.05) e barulho de
+        fundo: o volume é normalizado antes (o whisper erra mais com áudio
+        baixo) e o modelo é avisado de que "Alfred" pode aparecer. Sem elas,
+        "Alfred" virava "ao preço"/"ao prédio" e a ativação acertava 5 de 18
+        frases; com elas, 18 de 18, sem alarme falso em ruído puro."""
+        audio = audio.astype(np.float32)
+        pico = float(np.abs(audio).max()) if audio.size else 0.0
+        if pico > 1e-4:
+            audio = audio * min(0.6 / pico, GANHO_MAXIMO)
         with self._trava:
             segmentos, _ = self._carregar().transcribe(
-                audio.astype(np.float32), language="pt", vad_filter=True, beam_size=1
+                audio, language="pt", vad_filter=True, beam_size=1, initial_prompt=dica
             )
             return " ".join(s.text.strip() for s in segmentos).strip()
 
@@ -109,8 +125,8 @@ class Falante:
 
 
 class DetectorWhisper:
-    """Procura "Alfred" nos últimos ~2 s de áudio, só quando há som (economiza
-    processador em silêncio)."""
+    """Procura "Alfred" nos últimos ~2 s de áudio, só quando há som acima do
+    barulho de fundo (economiza processador em silêncio e com ventilador)."""
 
     JANELA_S = 2.0
     PASSO_S = 0.5
@@ -120,6 +136,8 @@ class DetectorWhisper:
         self._transcritor = transcritor
         self._buffer = np.zeros(0, dtype=np.float32)
         self._desde_ultima = 0
+        # Ajustado pelo serviço conforme o barulho de fundo medido na sala.
+        self.limiar_energia = self.LIMIAR_ENERGIA
         # Áudio em que "Alfred" foi ouvido: pode já trazer o começo da pergunta.
         self.ultima_janela = np.zeros(0, dtype=np.float32)
 
@@ -127,17 +145,23 @@ class DetectorWhisper:
         self._buffer = np.zeros(0, dtype=np.float32)
         self._desde_ultima = 0
 
-    def processar(self, bloco: np.ndarray) -> bool:
+    def alimentar(self, bloco: np.ndarray) -> None:
+        """Guarda o áudio sem procurar "Alfred" (usado para alcançar o tempo
+        real quando o processador ficou para trás)."""
         janela = int(self.JANELA_S * TAXA_MICROFONE)
         self._buffer = np.concatenate([self._buffer, bloco])[-janela:]
         self._desde_ultima += len(bloco)
+
+    def processar(self, bloco: np.ndarray) -> bool:
+        janela = int(self.JANELA_S * TAXA_MICROFONE)
+        self.alimentar(bloco)
         if self._desde_ultima < self.PASSO_S * TAXA_MICROFONE or len(self._buffer) < janela // 2:
             return False
         self._desde_ultima = 0
         # Volume do trecho de 80 ms mais alto da janela (não a média dos 2 s:
         # um "Alfred" curto cercado de silêncio ficaria abaixo do limite).
         trechos = self._buffer[: len(self._buffer) // 1280 * 1280].reshape(-1, 1280)
-        if trechos.size == 0 or float(np.sqrt((trechos**2).mean(axis=1)).max()) < self.LIMIAR_ENERGIA:
+        if trechos.size == 0 or float(np.sqrt((trechos**2).mean(axis=1)).max()) < self.limiar_energia:
             return False
         if contem_alfred(self._transcritor.transcrever(self._buffer)):
             self.ultima_janela = self._buffer.copy()
