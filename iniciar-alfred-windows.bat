@@ -3,9 +3,10 @@ chcp 65001 >nul
 title Alfred
 cd /d "%~dp0"
 
-if not exist ".venv-voz\Scripts\python.exe" (
-  echo  O Alfred ainda nao foi instalado. De dois cliques em
-  echo  "instalar-voz-windows.bat" primeiro.
+if not exist ".venv-voz\instalacao-concluida.txt" (
+  echo  A instalacao ainda nao terminou. Espere a janela do instalador
+  echo  mostrar "Pronto!" ou, se ela ja fechou, de dois cliques em
+  echo  "instalar-voz-windows.bat" de novo.
   pause
   exit /b 1
 )
@@ -27,4 +28,6 @@ echo.
 start "" cmd /c "timeout /t 6 >nul & start http://127.0.0.1:8000/app"
 cd api
 "..\.venv-voz\Scripts\python.exe" -m uvicorn index:app --host 127.0.0.1 --port 8000
+echo.
+echo  [PROBLEMA] O Alfred parou. Tire um print desta janela e mande para o Claude.
 pause

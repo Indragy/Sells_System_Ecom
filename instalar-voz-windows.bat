@@ -35,6 +35,7 @@ if errorlevel 1 (
   exit /b 1
 )
 
+echo ok> ".venv-voz\instalacao-concluida.txt"
 echo.
 echo  ============================================
 echo   Pronto! Agora de dois cliques em
