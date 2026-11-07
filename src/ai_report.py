@@ -414,8 +414,15 @@ MAX_RODADAS_TOOL_USE = 4  # evita loop infinito se o modelo insistir em chamar f
 
 def _serializar(valor: Any) -> Any:
     """Converte tipos do pandas/numpy para tipos nativos serializáveis em JSON."""
-    if valor is None:
+    if valor is None or valor is pd.NaT:
         return None
+    if isinstance(valor, (dict, list, tuple)):
+        return valor
+    try:
+        if pd.isna(valor):  # NaT, NaN, pd.NA — produto sem venda não tem data de ruptura
+            return None
+    except (TypeError, ValueError):
+        pass
     if isinstance(valor, (pd.Timestamp,)):
         return valor.date().isoformat()
     if isinstance(valor, float) and math.isnan(valor):

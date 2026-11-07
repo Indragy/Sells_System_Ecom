@@ -90,13 +90,32 @@ def test_erro_inesperado_nunca_mostra_detalhe_interno(monkeypatch, capsys):
 
 
 def test_falha_da_ia_nao_mostra_a_excecao_ao_cliente(monkeypatch):
+    import anthropic
+    import httpx
+
     def ia_quebrada(*_a, **_k):
-        raise RuntimeError("invalid x-api-key sk-ant-123")
+        raise anthropic.APIConnectionError(
+            message="invalid x-api-key sk-ant-123", request=httpx.Request("POST", "https://api.anthropic.com")
+        )
 
     monkeypatch.setattr(index, "gerar_resposta_chat", ia_quebrada)
     resposta = _cliente().post("/api/chat", data={"message": "oi"})
     assert resposta.status_code == 502
+    assert "inteligência artificial não respondeu" in resposta.json()["erro"]
     assert "sk-ant" not in resposta.text and "x-api-key" not in resposta.text
+
+
+def test_erro_interno_do_alfred_nao_e_apresentado_como_falha_da_ia(monkeypatch):
+    # 07/11/2026: um erro do próprio Alfred (data vazia no pacote) aparecia
+    # como "a IA não respondeu" e escondia a causa real.
+    def preparo_quebrado(*_a, **_k):
+        raise TypeError("Object of type NaTType is not JSON serializable segredo123")
+
+    monkeypatch.setattr(index, "gerar_resposta_chat", preparo_quebrado)
+    resposta = _cliente().post("/api/chat", data={"message": "oi"})
+    assert resposta.status_code == 500
+    assert "não é a IA" in resposta.json()["erro"]
+    assert "segredo123" not in resposta.text and "NaTType" not in resposta.text
 
 
 def test_recurso_indisponivel_nao_mostra_nome_de_variavel_interna():

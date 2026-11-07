@@ -786,12 +786,27 @@ async def chat(
         reply, documentos, periodo_solicitado, payload = gerar_resposta_chat(
             message, payload, arquivos_novos, historico
         )
-    except Exception as exc:  # erro de API da Anthropic (chave inválida, rate limit, etc.)
+    except Exception as exc:
         # O detalhe vai só para o registro do servidor; o cliente recebe uma
         # mensagem clara, sem nome de exceção, chave ou endereço interno.
-        registrar("erro", "ia_falhou", excecao=exc, usuario=usuario.id)
+        # Só culpa a IA quando o erro veio dela de fato (rede, chave, limite,
+        # tempo esgotado): um erro do próprio Alfred ao preparar os dados
+        # aparecia como "a IA não respondeu" e escondia a causa real.
+        import anthropic
+
+        if isinstance(exc, anthropic.APIError):
+            registrar("erro", "ia_falhou", excecao=exc, usuario=usuario.id)
+            return JSONResponse(
+                {"erro": "A inteligência artificial não respondeu agora. Tente de novo em instantes."},
+                status_code=502,
+            )
+        registrar("erro", "chat_erro_interno", excecao=exc, usuario=usuario.id)
         return JSONResponse(
-            {"erro": "A inteligência artificial não respondeu agora. Tente de novo em instantes."}, status_code=502
+            {
+                "erro": "O Alfred encontrou um erro ao preparar a análise destas planilhas (não é a IA). "
+                "O detalhe ficou registrado na janela do Alfred; envie um print dela ao suporte."
+            },
+            status_code=500,
         )
     # payload pode ter sido atualizado aqui (ex.: a IA chamou a ferramenta
     # ajustar_teto_orcamento) — reatribuído de propósito, para o

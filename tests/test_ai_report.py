@@ -777,3 +777,47 @@ def test_executar_ferramenta_chat_informar_promocao_planejada_aplica_e_retorna_p
     sku = next(s for s in payload_atualizado["skus"] if s["sku"] == "SKU_X")
     assert sku["promocao_planejada_ativa"] is True
     assert "ativada" in texto
+
+
+# --- Regressão (07/11/2026): produto sem venda derrubava o chat -------------------------------
+# Sem venda não há data de ruptura (NaT). O NaT chegava ao json.dumps do
+# pacote enviado à IA, a montagem quebrava ANTES de chamar a IA, e o usuário
+# via "A inteligência artificial não respondeu agora" — com qualquer planilha
+# real que tivesse um produto parado.
+def test_payload_com_produto_sem_venda_vira_json_e_chega_a_ia(monkeypatch):
+    import json
+    import types
+
+    import anthropic
+
+    import ai_report
+
+    from analysis import analisar_skus
+    from ingest import carregar_dados
+
+    raiz = Path(__file__).resolve().parent.parent / "data"
+    dados = carregar_dados(raiz / "vendas.csv", raiz / "estoque.csv", raiz / "fornecedores.csv")
+    resultado = analisar_skus(dados.vendas, dados.estoque, dados.fornecedores)
+    assert resultado.resumo["data_estimada_ruptura"].isna().any(), "os dados de exemplo precisam ter SKU sem venda"
+
+    payload = ai_report.montar_payload(resultado, dados.vendas["data"].max() + pd.Timedelta(days=1))
+    json.dumps(payload)  # não pode levantar TypeError (NaT)
+    sem_venda = [s for s in payload["skus"] if s["data_estimada_ruptura"] is None]
+    assert sem_venda, "SKU sem venda deve ir com data_estimada_ruptura = None"
+
+    enviados = []
+
+    class _Mensagens:
+        def create(self, **kw):
+            enviados.append(kw)
+            bloco = types.SimpleNamespace(type="text", text='{"gerar_documentos": false, "resposta": "ok"}')
+            return types.SimpleNamespace(content=[bloco], stop_reason="end_turn")
+
+    class _Cliente:
+        def __init__(self, **kw):
+            self.messages = _Mensagens()
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-teste")
+    monkeypatch.setattr(anthropic, "Anthropic", _Cliente)
+    ai_report.gerar_resposta_chat("Preciso do relatório completo", payload, arquivos_novos=True)
+    assert len(enviados) == 1
