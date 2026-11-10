@@ -147,6 +147,24 @@ def test_xlsx_com_titulo_acima_do_cabecalho():
     assert len(dados.vendas) == 30
 
 
+def test_pedido_duplicado_conta_uma_vez_e_avisa():
+    texto = _vendas_csv()
+    corpo = texto.splitlines()[1:]
+    dados = _carregar(texto + "\n".join(corpo) + "\n")
+    assert len(dados.vendas) == 30
+    assert any("duplic" in a.lower() for a in dados.avisos)
+    rej = [r for r in dados.linhas_rejeitadas if "duplic" in r["motivo"].lower()]
+    assert len(rej) == 30
+
+
+def test_pedido_com_varios_skus_nao_e_duplicado():
+    texto = "data,id_pedido,sku,canal,quantidade,preco_unitario\n"
+    texto += "2026-10-30,P1,A,Mercado Livre,1,50\n2026-10-30,P1,B,Mercado Livre,1,50\n"
+    dados = _carregar(texto)
+    assert len(dados.vendas) == 2
+    assert not any("duplic" in a.lower() for a in dados.avisos)
+
+
 def test_avisos_de_vendas_usam_o_nome_real_do_arquivo():
     texto = _vendas_csv().replace("Entregue", "Cancelado", 1)
     dados = _carregar(texto, nomes=("export_ml_outubro.csv", "estoque.csv", "fornecedores.csv"))

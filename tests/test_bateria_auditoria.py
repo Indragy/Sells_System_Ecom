@@ -20,7 +20,7 @@ _spec.loader.exec_module(bateria)
 
 # Casos ainda em correção (xfail estrito: quando passar a funcionar, o teste
 # acusa XPASS e o id tem de sair desta lista — ela só pode encolher).
-PENDENTES: set[str] = {"T15", "T19"}
+PENDENTES: set[str] = {"T19"}
 
 
 def _parametros():

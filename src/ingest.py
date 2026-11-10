@@ -894,6 +894,37 @@ def ler_vendas_completa(
     mascara_invalida = mascara_canal_invalido | mascara_qtd_negativa | mascara_preco_negativo
     df = df.loc[~mascara_invalida].reset_index(drop=True)
 
+    # Pedido repetido (mesmo id_pedido + SKU — típico de juntar dois exports
+    # que se sobrepõem) conta UMA vez: fica a última ocorrência (o status mais
+    # recente do pedido) e as outras viram rejeição com aviso. O mesmo
+    # id_pedido com SKUs diferentes é um pedido com vários itens — normal.
+    if "id_pedido" in df.columns:
+        ids = df["id_pedido"].astype("string").str.strip()
+        com_id = ids.notna() & (ids != "")
+        chave = pd.DataFrame({"id": ids, "sku": df["sku"]})
+        duplicada = com_id & chave.duplicated(keep="last")
+        if duplicada.any():
+            ultima_linha = {
+                (i, k): n for i, k, n in zip(ids[com_id], df.loc[com_id, "sku"], df.loc[com_id, COLUNA_LINHA])
+            }
+            _registrar_rejeicoes(
+                df,
+                duplicada,
+                nome_planilha,
+                lambda linha: (
+                    f"pedido duplicado: id_pedido {str(linha['id_pedido']).strip()!r} com SKU {linha['sku']!r} "
+                    f"também está na linha {ultima_linha[(str(linha['id_pedido']).strip(), linha['sku'])]} "
+                    "(contado uma vez só)"
+                ),
+                rejeicoes,
+            )
+            if avisos is not None:
+                avisos.append(
+                    f"{nome_planilha}: {int(duplicada.sum())} linha(s) de pedido duplicado (mesmo id_pedido e SKU) "
+                    "contada(s) uma vez só — ficou a última ocorrência de cada pedido."
+                )
+            df = df.loc[~duplicada].reset_index(drop=True)
+
     df["status_normalizado"] = _status_normalizado(df)
     df.attrs["nome_planilha"] = nome_planilha
     return df.drop(columns=[COLUNA_LINHA], errors="ignore")
