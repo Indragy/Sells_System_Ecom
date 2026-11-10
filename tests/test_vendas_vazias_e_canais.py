@@ -85,3 +85,13 @@ def test_vendas_com_data_no_futuro_sao_analisadas_com_aviso():
     dados = carregar_dados(_arquivo(vendas, "vendas.csv"), _arquivo(ESTOQUE, "estoque.csv"), _arquivo(FORN, "fornecedores.csv"))
     assert len(dados.vendas) == 28
     assert any("futuro" in a for a in dados.avisos)
+
+
+def test_sem_id_pedido_linhas_identicas_sao_mantidas_mas_avisadas():
+    vendas = _vendas(["Shopee"])
+    corpo = vendas.split("\n", 1)[1]
+    dados = carregar_dados(_arquivo(vendas + corpo.splitlines()[0] + "\n" + corpo.splitlines()[1] + "\n", "vendas.csv"),
+                           _arquivo(ESTOQUE, "estoque.csv"), _arquivo(FORN, "fornecedores.csv"))
+    assert len(dados.vendas) == 30  # sem número do pedido não dá para saber se é repetição
+    aviso = next(a for a in dados.avisos if "idêntica" in a)
+    assert "2 linha(s)" in aviso and "id_pedido" in aviso

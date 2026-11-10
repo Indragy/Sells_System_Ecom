@@ -961,6 +961,18 @@ def ler_vendas_completa(
     mascara_invalida = mascara_canal_invalido | mascara_qtd_negativa | mascara_preco_negativo
     df = df.loc[~mascara_invalida].reset_index(drop=True)
 
+    # Sem número do pedido não dá para separar repetição de duas vendas
+    # iguais no mesmo dia: conta as duas, mas avisa (auditoria 10/11/2026).
+    if "id_pedido" not in df.columns and avisos is not None:
+        colunas_dado = [c for c in df.columns if c != COLUNA_LINHA]
+        repetidas = int(df.duplicated(subset=colunas_dado, keep="first").sum())
+        if repetidas:
+            avisos.append(
+                f"{nome_planilha}: {repetidas} linha(s) idêntica(s) a outra (mesma data, SKU, canal, quantidade e "
+                "preço). Sem a coluna id_pedido o Alfred não sabe se é exportação repetida ou duas vendas iguais, "
+                "e contou todas — se for repetição, a venda média está inflada; inclua id_pedido na planilha."
+            )
+
     # Pedido repetido (mesmo id_pedido + SKU — típico de juntar dois exports
     # que se sobrepõem) conta UMA vez: fica a última ocorrência (o status mais
     # recente do pedido) e as outras viram rejeição com aviso. O mesmo
