@@ -1,41 +1,75 @@
-# Alfred — Agente de Compras (MVP)
+# Alfred — Agente de Compras
 
-**Alfred** é o agente de IA para o setor de compras de um e-commerce que
-vende no Mercado Livre e na Shopee, com estoque compartilhado entre os dois
-canais e compra de múltiplos fornecedores.
+**Alfred** é um agente de IA para o setor de compras de e-commerces que
+vendem em vários canais (Mercado Livre, Shopee, Amazon, TikTok Shop e site
+próprio) com estoque compartilhado, Full/FBA e vários fornecedores.
 
-O sistema analisa vendas, estoque e fornecedores e gera um **relatório em
-markdown** com sugestões de compra por SKU. **O sistema nunca compra
-sozinho** — ele apenas recomenda; a decisão final é sempre de uma pessoa.
+Ele lê três planilhas (vendas, estoque e fornecedores), calcula o que
+comprar, de quem e quanto, e entrega um plano de compras com alertas e a
+rastreabilidade de cada número. **O Alfred nunca compra sozinho** — só
+recomenda; a decisão é sempre de uma pessoa.
 
-Todos os cálculos numéricos (velocidade de venda, cobertura de estoque,
-ponto de pedido, quantidade sugerida, margem por fornecedor) são feitos em
-Python puro com pandas (`src/analysis.py`). O papel da IA (`src/ai_report.py`)
-é apenas priorizar, justificar e redigir o relatório final — o prompt
-enviado ao modelo deixa isso explícito e proíbe recalcular qualquer número.
+**Fronteira código × IA.** Todo cálculo (venda média, cobertura, ponto de
+pedido, quantidade, fornecedor, margem) é Python determinístico
+(`src/analysis.py`). A IA (Anthropic) só prioriza, alerta e redige, e cada
+número, data ou código de produto que ela escreve é conferido contra os
+dados antes de aparecer (`src/validador_ia.py`); se não bater, sai a versão
+calculada. Sem a IA (fora do ar, sem chave ou teto de gasto do dia), o
+Alfred entrega o plano só com as contas.
+
+Documentos de referência: operação e falhas (`docs/OPERACAO.md`),
+desempenho (`docs/DESEMPENHO.md`), plano de saída de fornecedores
+(`docs/PLANO_DE_SAIDA.md`), decisões de arquitetura (`docs/adr/`),
+licenças (`LICENSE`, rascunho; `docs/LICENCAS_TERCEIROS.md`).
 
 ## Estrutura do projeto
 
 ```
-/data           vendas.csv, estoque.csv, fornecedores.csv (dados fictícios)
-/scripts        generate_data.py — gera os dados fictícios de forma reprodutível
+/api/index.py        monta o app FastAPI (valida configuração, proteções, rotas)
 /src
-  ingest.py     lê e valida as 3 planilhas (colunas obrigatórias e tipos)
-  analysis.py   calcula velocidade, cobertura, ponto de pedido, qtd sugerida, margem
-  ai_report.py  monta o payload JSON, o prompt de chat e chama a API da
-                Anthropic (ou gera mock); também monta os 3 documentos
-                markdown separados usados pelo chat
-  historico.py  histórico persistente de pedidos (opcional, via Supabase) e
-                motor de agregação por período (janelas móveis e calendário)
-  chat_logs.py  registro leve de conversas do chat (opcional, via Supabase),
-                para melhoria retroativa do prompt a partir de dados reais
-  main.py       CLI que roda o pipeline completo (relatório único)
-/api/index.py   API FastAPI: serve o chat web e os endpoints /api/chat e /api/report
-/public/index.html Interface de chat (estilo Claude) servida pela API
-/public/dashboard.html Dashboard agregado do histórico de pedidos e uso do chat (rota /dashboard)
-/tests          testes pytest para analysis.py
-/output         relatórios gerados pela CLI (relatorio_compras_<data>.md)
+  rotas/             rotas HTTP por assunto (chat, análises/exportação, conta, histórico, páginas, voz)
+  fontes/            FonteDeDados: planilhas (em produção) e base dos adaptadores de marketplace
+  ingest.py          leitura e validação das planilhas (rejeição por linha, cabeçalho, ";", duplicados)
+  analysis.py        regras de compra (cobertura, ponto de pedido, MOQ/caixa, Full por canal, fornecedor)
+  forecast.py        previsão de demanda (com teto e piso na média de 30 dias)
+  payload_analise.py pacote de dados da análise e ajustes do chat (teto de orçamento, promoção)
+  documentos.py      documentos markdown montados em Python (plano, alertas, rastreabilidade)
+  ia_prompts.py      textos enviados à IA (dados marcados como não confiáveis)
+  ai_report.py       conversa com a IA: tempo limite, conferência, custo, falha
+  validador_ia.py    conferência de números/datas/SKUs do texto da IA, frase a frase
+  contexto_assinado.py  assinatura da análise guardada no navegador
+  cota_ia.py         teto diário de gasto com IA por empresa
+  config_ia.py       modelo, tempos, retentativas e preços (custo estimado)
+  auth.py, assinatura.py, conta.py, protecao.py, registro.py  login, Stripe, LGPD, proteções, registro
+/supabase/migrations banco do zero (testado por scripts/testar_migracoes.sh)
+/tests               ~600 testes (pytest), incluindo a bateria T01–T21 da auditoria e teste de carga
+/avaliacao           bateria com gabarito do auditor e relatórios
+/alfred-saas, /alfred-mcp  fora do produto (ver docs/adr/0001-nucleo-unico.md)
 ```
+
+## Instalação do zero
+
+1. **Python 3.11** e as dependências:
+   ```bash
+   python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+   pip install -r requirements-dev.txt
+   ```
+2. **Testes** (devem passar todos):
+   ```bash
+   python -m pytest -q -p no:cacheprovider tests
+   ruff check .
+   ```
+3. **Rodar no seu computador, sem login** (modo local — só atende este computador):
+   ```bash
+   ALFRED_MODO_LOCAL=1 uvicorn api.index:app --port 8000
+   ```
+   Abra http://127.0.0.1:8000/app e envie as planilhas de `data/`.
+4. **Banco (Supabase)**: aplique as migrações de `supabase/migrations/` em
+   ordem (no painel SQL do Supabase ou `supabase db push`). Para conferir num
+   Postgres vazio: `scripts/testar_migracoes.sh`.
+5. **Produção**: configure as variáveis de `.env.example` (login, Stripe,
+   dados da empresa para Termos/Privacidade, IA). Sem login configurado o
+   Alfred se recusa a subir fora do modo local.
 
 ## 1. Instalar dependências
 
@@ -116,9 +150,11 @@ Use `python src/main.py --help` para ver todas as opções.
 pytest tests/ -v
 ```
 
-Os testes cobrem os principais casos de `analysis.py`: SKU sem vendas
-recentes, SKU com estoque zerado, SKU com múltiplos fornecedores e SKU com
-estoque suficiente para os próximos 60 dias.
+São cerca de 600 testes: regras de compra (bateria T01–T21 com gabarito do
+auditor), importação de planilhas reais, conferência do texto da IA,
+segurança (login, isolamento por empresa, Stripe, limites), operação (tempo,
+falha da IA) e um teste de carga com 5.000 SKUs. O CI roda tudo com
+cobertura mínima de 85%, ruff, o banco do zero e o npm audit.
 
 ## Interface de chat (web), sem terminal
 
@@ -324,8 +360,8 @@ Usando o mesmo Supabase do histórico de pedidos (`SUPABASE_URL`/
 registro de **metadados** na tabela `chat_logs` (`src/chat_logs.py`): o modo
 (`anthropic`/`mock`), se gerou documentos, se a pergunta pediu um período do
 histórico, e o timestamp. **Nunca grava o texto da pergunta, o texto da
-resposta, o conteúdo das planilhas nem o payload de análise** — por ser um
-sistema demonstrativo, o escopo é deliberadamente mínimo: só o que o
+resposta, o conteúdo das planilhas nem o payload de análise** — por
+minimização de dados (LGPD), o escopo é deliberadamente mínimo: só o que o
 dashboard realmente usa para as estatísticas de uso, nada de reter o teor de
 conversas que ninguém vai revisar. RLS habilitado, mesmo padrão das outras
 tabelas: só a `service_role` acessa.
