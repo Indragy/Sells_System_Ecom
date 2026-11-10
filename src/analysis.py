@@ -321,21 +321,32 @@ def selecionar_fornecedor(fornecedores_sku: pd.DataFrame, cobertura_dias: float 
                 custo_total_unitario=custo_total_unitario(unico),
             )
 
-    tabela = fornecedores_sku.copy()
-    custo = tabela["custo_unitario"].astype(float)
-    impostos = tabela["impostos_percentual"].astype(float) if "impostos_percentual" in tabela else 0.0
-    frete = tabela["frete_unitario"].astype(float) if "frete_unitario" in tabela else 0.0
-    tabela["_custo_total"] = custo * (1 + impostos / 100) + frete
+    # Contas em listas Python simples (não em DataFrame): o SKU tem poucos
+    # fornecedores e esta função roda uma vez por SKU — com 5.000 SKUs, a
+    # versão em pandas era metade do tempo da análise (ver tests/test_carga.py).
+    registros = fornecedores_sku.to_dict("records")
+    for posicao, r in enumerate(registros):
+        impostos = float(r.get("impostos_percentual", 0.0) or 0.0)
+        frete = float(r.get("frete_unitario", 0.0) or 0.0)
+        r["_custo_total"] = float(r["custo_unitario"]) * (1 + impostos / 100) + frete
+        r["_posicao"] = posicao
+
+    def _linha(r: dict) -> pd.Series:
+        return fornecedores_sku.iloc[r["_posicao"]]
+
+    def _mais_rapido(lista: list[dict]) -> dict:
+        return sorted(lista, key=lambda r: (r["lead_time_dias"], r["_custo_total"]))[0]
+
     descartados: list[dict] = []
+    ativos = [r for r in registros if bool(r["ativo"])]
+    for r in registros:
+        if not bool(r["ativo"]):
+            descartados.append({"fornecedor": str(r["fornecedor"]), "motivo": "fornecedor inativo"})
 
-    ativos = tabela[tabela["ativo"].astype(bool)]
-    for _, linha in tabela[~tabela["ativo"].astype(bool)].iterrows():
-        descartados.append({"fornecedor": str(linha["fornecedor"]), "motivo": "fornecedor inativo"})
-
-    if ativos.empty:
-        referencia = tabela.sort_values(["lead_time_dias", "_custo_total"]).iloc[0]
+    if not ativos:
+        referencia = _mais_rapido(registros)
         return SelecaoFornecedor(
-            linha=referencia,
+            linha=_linha(referencia),
             nome=None,
             viavel=False,
             alerta=(
@@ -349,25 +360,25 @@ def selecionar_fornecedor(fornecedores_sku: pd.DataFrame, cobertura_dias: float 
     if cobertura_dias is None:
         viaveis = ativos
     else:
-        mascara_a_tempo = ativos["lead_time_dias"] <= cobertura_dias
-        viaveis = ativos[mascara_a_tempo]
-        for _, linha in ativos[~mascara_a_tempo].iterrows():
-            descartados.append(
-                {
-                    "fornecedor": str(linha["fornecedor"]),
-                    "motivo": (
-                        f"chega em {int(linha['lead_time_dias'])} dias, depois da ruptura prevista "
-                        f"em {_formatar_dias(cobertura_dias)} dias"
-                    ),
-                }
-            )
+        viaveis = [r for r in ativos if r["lead_time_dias"] <= cobertura_dias]
+        for r in ativos:
+            if not r["lead_time_dias"] <= cobertura_dias:
+                descartados.append(
+                    {
+                        "fornecedor": str(r["fornecedor"]),
+                        "motivo": (
+                            f"chega em {int(r['lead_time_dias'])} dias, depois da ruptura prevista "
+                            f"em {_formatar_dias(cobertura_dias)} dias"
+                        ),
+                    }
+                )
 
-    if viaveis.empty:
-        mais_rapido = ativos.sort_values(["lead_time_dias", "_custo_total"]).iloc[0]
+    if not viaveis:
+        mais_rapido = _mais_rapido(ativos)
         descartados = [d for d in descartados if d["fornecedor"] != str(mais_rapido["fornecedor"])]
         falta = int(mais_rapido["lead_time_dias"]) - (cobertura_dias or 0)
         return SelecaoFornecedor(
-            linha=mais_rapido,
+            linha=_linha(mais_rapido),
             nome=str(mais_rapido["fornecedor"]),
             viavel=False,
             alerta=(
@@ -380,20 +391,20 @@ def selecionar_fornecedor(fornecedores_sku: pd.DataFrame, cobertura_dias: float 
             custo_total_unitario=float(mais_rapido["_custo_total"]),
         )
 
-    escolhido = viaveis.sort_values(["_custo_total", "lead_time_dias"]).iloc[0]
-    for _, linha in viaveis.iterrows():
-        if linha["fornecedor"] != escolhido["fornecedor"]:
+    escolhido = sorted(viaveis, key=lambda r: (r["_custo_total"], r["lead_time_dias"]))[0]
+    for r in viaveis:
+        if r["fornecedor"] != escolhido["fornecedor"]:
             descartados.append(
                 {
-                    "fornecedor": str(linha["fornecedor"]),
+                    "fornecedor": str(r["fornecedor"]),
                     "motivo": (
-                        f"custo total R$ {linha['_custo_total']:.2f}/un, maior que "
+                        f"custo total R$ {r['_custo_total']:.2f}/un, maior que "
                         f"R$ {escolhido['_custo_total']:.2f}/un do escolhido"
                     ),
                 }
             )
     return SelecaoFornecedor(
-        linha=escolhido,
+        linha=_linha(escolhido),
         nome=str(escolhido["fornecedor"]),
         viavel=True,
         alerta=None,
