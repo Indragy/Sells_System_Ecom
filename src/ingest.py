@@ -431,6 +431,12 @@ SINONIMOS_ESTOQUE: dict[str, set[str]] = {
         "a_caminho",
         "pedido_em_aberto",
         "compra_em_transito",
+        "unidades_em_transito",
+        "quantidade_em_transito",
+        "qtd_transito",
+        "transito_unidades",
+        "em_transito_unidades",
+        "estoque_transito",
     },
     "data_chegada_transito": {
         "data_chegada_transito",
@@ -1115,6 +1121,17 @@ def ler_estoque(
 
     _validar_colunas(df, ESTOQUE_COLUNAS, nome_planilha)
     df = _converter_tipos(df, ESTOQUE_COLUNAS, nome_planilha, rejeicoes)
+
+    # Coluna que parece ser de estoque em trânsito, mas com nome que o Alfred
+    # não reconhece: avisa em vez de ignorar em silêncio (a compra sairia em
+    # dobro — auditoria de 10/11/2026).
+    if "em_transito" not in df.columns and avisos is not None:
+        parecidas = [c for c in df.columns if "transit" in _normalizar_nome(str(c))]
+        if parecidas:
+            avisos.append(
+                f"{nome_planilha}: coluna(s) {parecidas} parece(m) ser estoque em trânsito, mas o nome não foi "
+                "reconhecido e foi ignorado — renomeie para 'em_transito' para o Alfred descontar da compra."
+            )
 
     for coluna in ("reservado", "em_transito"):
         if coluna in df.columns:
