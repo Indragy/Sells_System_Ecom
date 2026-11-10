@@ -211,7 +211,7 @@ def processar_webhook(corpo: bytes, cabecalho_assinatura: str | None) -> str:
         )
         # Só depois de conferida a assinatura o corpo é lido.
         evento = json.loads(corpo)
-    except (ValueError, UnicodeDecodeError, stripe.error.SignatureVerificationError) as exc:
+    except (ValueError, UnicodeDecodeError, stripe.SignatureVerificationError) as exc:
         raise WebhookInvalido("Assinatura do webhook inválida.") from exc
 
     tipo = evento["type"]
