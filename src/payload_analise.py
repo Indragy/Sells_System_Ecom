@@ -296,7 +296,9 @@ def _recalcular_campos_dependentes_de_velocidade(sku: dict, hoje: pd.Timestamp) 
     como conta nova), só que operando direto no dict já serializado em vez
     de reprocessar vendas/estoque/fornecedores do zero. Muta `sku` no lugar."""
     velocidade = sku["velocidade_referencia"]
-    estoque_atual = sku["estoque_atual"]
+    # Estoque que entra na conta (sem o Full que não atende os outros canais).
+    dados_conta = (sku.get("rastreabilidade") or {}).get("dados") or {}
+    estoque_atual = dados_conta.get("estoque_disponivel", sku["estoque_atual"])
     em_transito = int(sku.get("estoque_em_transito") or 0)
     posicao = estoque_atual + em_transito
 

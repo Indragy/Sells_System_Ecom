@@ -681,6 +681,47 @@ class DecisaoCompra:
     rastreabilidade: dict
 
 
+def _estoque_aproveitavel_com_full(
+    disponivel_total: int,
+    full_por_canal: dict | None,
+    vendas_sku: pd.DataFrame,
+    hoje: pd.Timestamp,
+    velocidade: float,
+    horizonte_dias: int,
+) -> tuple[int, int | None, str | None]:
+    """(estoque que entra na conta, unidades do Full aproveitadas, alerta).
+
+    O Full de um canal só atende esse canal: dele conta no máximo a venda
+    prevista do canal no horizonte da compra (venda do SKU × participação do
+    canal nos últimos 30 dias). O resto não cobre os outros canais."""
+    if not isinstance(full_por_canal, dict) or not full_por_canal:
+        return disponivel_total, None, None
+    full_total = sum(int(v) for v in full_por_canal.values())
+    recentes = vendas_sku.loc[vendas_sku["data"] > hoje - pd.Timedelta(days=30)] if not vendas_sku.empty else vendas_sku
+    por_canal = recentes.groupby("canal")["quantidade"].sum() if not recentes.empty else pd.Series(dtype=float)
+    total_recente = float(por_canal.sum())
+    aproveitado = 0
+    sobras = []
+    for canal, qtd_full in full_por_canal.items():
+        participacao = float(por_canal.get(canal, 0.0)) / total_recente if total_recente > 0 else 0.0
+        uso = min(int(qtd_full), math.floor(velocidade * participacao * horizonte_dias + _TOLERANCIA_CONTA))
+        aproveitado += uso
+        if qtd_full - uso > 0:
+            sobras.append((canal, int(qtd_full), int(qtd_full) - uso))
+    compartilhado = max(disponivel_total - full_total, 0)
+    alerta = None
+    if sobras:
+        partes = "; ".join(
+            f"{q} un no Full do {c}, das quais {s} não serão vendidas por ele em {horizonte_dias} dias"
+            for c, q, s in sobras
+        )
+        alerta = (
+            f"Estoque no Full só atende o próprio canal: {partes}. Essas unidades não cobrem os outros canais, "
+            "por isso não entraram na conta da compra (considere transferir de volta ou rever o envio ao Full)."
+        )
+    return compartilhado + aproveitado, aproveitado, alerta
+
+
 def decidir_compra(
     *,
     velocidade_referencia: float,
@@ -700,6 +741,7 @@ def decidir_compra(
     alerta_fornecedor: str | None,
     descartados: list[dict],
     prazo_pagamento_dias: int = 0,
+    estoque_full_aproveitado: int | None = None,
 ) -> DecisaoCompra:
     """Decisão de compra de UM SKU — a única implementação, usada pela análise
     e pelos recálculos do chat (promoção planejada). Devolve também a
@@ -766,6 +808,7 @@ def decidir_compra(
             "multiplo_caixa": multiplo,
             "custo_total_unitario": round(float(custo_total_unitario), 4),
             "prazo_pagamento_dias": int(prazo_pagamento_dias or 0),
+            "estoque_full_aproveitado": estoque_full_aproveitado,
         },
         "calculo": {
             "ponto_pedido": round(ponto_pedido, 4),
@@ -1139,6 +1182,20 @@ def analisar_skus(
         if previsao_ajustada_pelo_piso:
             velocidade_referencia = piso_previsao
 
+        # Full (auditoria independente de 10/11/2026): o estoque de um Full só
+        # atende o canal dele. Conta até o que esse canal vende no horizonte
+        # da compra; o excesso não cobre os outros canais.
+        estoque_total_disponivel = estoque_atual
+        estoque_atual, estoque_full_aproveitado, alerta_full = _estoque_aproveitavel_com_full(
+            estoque_total_disponivel,
+            getattr(item_estoque, "estoque_full_por_canal", None),
+            vendas_sku,
+            hoje,
+            velocidade_referencia,
+            max(HORIZONTE_COBERTURA_ALVO_DIAS, int(fornecedores_sku["lead_time_dias"].max())),
+        )
+        posicao_estoque = estoque_atual + estoque_em_transito
+
         # Fornecedor (item 3 da auditoria): escolhido DEPOIS da previsão,
         # porque descartar quem chega depois da ruptura depende da cobertura.
         cobertura_para_fornecedor = calcular_cobertura(estoque_atual, velocidade_referencia)
@@ -1209,6 +1266,7 @@ def analisar_skus(
             alerta_fornecedor=selecao.alerta,
             descartados=selecao.descartados,
             prazo_pagamento_dias=int(fornecedor_recomendado.get("prazo_pagamento_dias", 0) or 0),
+            estoque_full_aproveitado=estoque_full_aproveitado,
         )
         ponto_pedido = decisao.ponto_pedido
         quantidade_sugerida = decisao.quantidade_sugerida
@@ -1253,10 +1311,10 @@ def analisar_skus(
         if custo_estoque is not None and pd.notna(custo_estoque) and custo_estoque > 0:
             # Custo que a empresa pagou (planilha de estoque) — mais fiel para o
             # dinheiro parado do que o preço de hoje do fornecedor.
-            valor_em_estoque_reais = estoque_atual * float(custo_estoque)
+            valor_em_estoque_reais = estoque_total_disponivel * float(custo_estoque)
             origem_custo_estoque = "planilha de estoque"
         else:
-            valor_em_estoque_reais = estoque_atual * float(fornecedor_recomendado["custo_unitario"])
+            valor_em_estoque_reais = estoque_total_disponivel * float(fornecedor_recomendado["custo_unitario"])
             origem_custo_estoque = "fornecedor"
         valor_em_excesso_reais = valor_em_estoque_reais if urgencia == "Excesso" else 0.0
 
@@ -1264,6 +1322,8 @@ def analisar_skus(
         alertas_sku: list[str] = []
         if selecao.alerta:
             alertas_sku.append(selecao.alerta)
+        if alerta_full:
+            alertas_sku.append(alerta_full)
         n_ativos = int(fornecedores_sku["ativo"].astype(bool).sum())
         if classe_abc_sku == "A" and n_ativos <= 1:
             alertas_sku.append(
@@ -1296,7 +1356,7 @@ def analisar_skus(
                 "alertas": alertas_sku,
                 "produto": item_estoque.produto,
                 "categoria": categoria_sku,
-                "estoque_atual": estoque_atual,
+                "estoque_atual": estoque_total_disponivel,
                 "estoque_fisico": estoque_fisico,
                 "estoque_reservado": estoque_reservado,
                 "estoque_em_transito": estoque_em_transito,

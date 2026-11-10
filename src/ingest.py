@@ -1060,6 +1060,33 @@ def _e_deposito_full(deposito: object, tipo: object) -> bool:
     return any(re.search(rf"\b{p}\b", texto) for p in _PALAVRAS_FULL)
 
 
+def _full_por_canal(grupo: pd.DataFrame) -> dict[str, int]:
+    resultado: dict[str, int] = {}
+    tipos = grupo["tipo_deposito"] if "tipo_deposito" in grupo.columns else [None] * len(grupo)
+    for e_full, deposito, tipo, qtd in zip(
+        grupo["_full"], grupo["deposito"], tipos, grupo["estoque_atual"], strict=True
+    ):
+        if e_full:
+            canal = _canal_do_full(deposito, tipo)
+            resultado[canal] = resultado.get(canal, 0) + int(qtd)
+    return resultado
+
+
+def _canal_do_full(deposito: object, tipo: object) -> str:
+    """Canal que um depósito de fulfillment atende, pelo nome. "Full" sozinho
+    é o nome do serviço do Mercado Livre, por isso é o padrão."""
+    texto = _normalizar_nome(f"{deposito or ''} {tipo or ''}")
+    if "shopee" in texto:
+        return "Shopee"
+    if "amazon" in texto or re.search(r"(^|[^a-z])fba([^a-z]|$)", texto):
+        return "Amazon"
+    if "magalu" in texto or "magazine" in texto:
+        return "Magalu"
+    if "tiktok" in texto:
+        return "TikTok Shop"
+    return "Mercado Livre"
+
+
 def _custo_medio_ponderado(grupo: pd.DataFrame) -> float | None:
     """Custo médio do SKU entre os depósitos, ponderado pela quantidade de
     cada um (sem quantidade, média simples). None se não houver custo."""
@@ -1120,6 +1147,7 @@ def _agregar_estoque_por_sku(df: pd.DataFrame, nome_planilha: str, avisos: list[
                 "estoque_em_transito": int(grupo["em_transito"].sum()),
                 "data_chegada_transito": chegadas.min() if not chegadas.empty else pd.NaT,
                 "estoque_full": int(grupo.loc[grupo["_full"], "estoque_atual"].sum()),
+                "estoque_full_por_canal": _full_por_canal(grupo),
                 "estoque_por_deposito": por_deposito,
                 "estoque_minimo": int(minimos.sum()) if not minimos.empty else pd.NA,
                 "custo_medio_estoque": _custo_medio_ponderado(grupo),
@@ -1136,6 +1164,7 @@ def _agregar_estoque_por_sku(df: pd.DataFrame, nome_planilha: str, avisos: list[
         "estoque_em_transito",
         "data_chegada_transito",
         "estoque_full",
+        "estoque_full_por_canal",
         "estoque_por_deposito",
         "estoque_minimo",
         "custo_medio_estoque",
