@@ -173,7 +173,6 @@ def test_alta_sustentada_usa_a_tendencia_como_piso():
 
 
 # --------------------------------------------------------------- data dos dados
-@pendente
 def test_relatorio_usa_a_data_da_ultima_venda_e_avisa_dados_velhos():
     import ai_report
 

@@ -713,6 +713,9 @@ class ResultadoAnalise:
     # Datas fortes (Black Friday, Natal, Dia das Mães...) que caem dentro do
     # horizonte de compra — o pedido feito hoje precisa chegar antes delas.
     eventos_proximos: list[dict] = field(default_factory=list)
+    # Data da venda mais recente recebida (None sem vendas): é a data "dos
+    # dados", mostrada no relatório no lugar da data de hoje.
+    data_ultima_venda: pd.Timestamp | None = None
 
 
 # Colunas de `resumo`, na ordem em que são montadas em `analisar_skus` —
@@ -1153,6 +1156,7 @@ def analisar_skus(
         comparativo_fornecedores=comparativos,
         financeiro=financeiro,
         eventos_proximos=eventos_proximos,
+        data_ultima_venda=(vendas["data"].max().normalize() if not vendas.empty else None),
     )
 
 

@@ -49,6 +49,7 @@ MAX_TOKENS_CHAT = 1500
 # e explícito, uma conexão travada falha rápido e cai no tratamento de erro
 # que já existe (ver api/index.py, resposta 502).
 TIMEOUT_SEGUNDOS_CHAT = 45.0
+DIAS_DADOS_VELHOS_PADRAO = 7  # acima disso o relatório avisa que os dados estão velhos
 TIMEOUT_SEGUNDOS_RELATORIO = 90.0
 
 DIR_CONHECIMENTO = Path(__file__).resolve().parent.parent / "data" / "conhecimento"
@@ -450,8 +451,32 @@ def montar_payload(resultado: ResultadoAnalise, hoje: pd.Timestamp) -> dict:
 
     financeiro_serializado = {chave: _serializar(valor) for chave, valor in resultado.financeiro.items()}
 
+    # Data dos dados (item 8 da auditoria): a da venda mais recente recebida,
+    # nunca a data de hoje — um relatório com "referência: hoje" sobre
+    # planilha de 2 meses atrás passa por atual. `hoje` é a data real em que o
+    # relatório é gerado, usada só para medir a idade dos dados.
+    ultima_venda = getattr(resultado, "data_ultima_venda", None)
+    alertas_dados: list[str] = []
+    dias_desde_ultima_venda = None
+    if ultima_venda is not None and not pd.isna(ultima_venda):
+        data_referencia = pd.Timestamp(ultima_venda).date().isoformat()
+        dias_desde_ultima_venda = max(int((hoje.normalize() - pd.Timestamp(ultima_venda).normalize()).days), 0)
+        limite = int(os.environ.get("ALFRED_DIAS_DADOS_VELHOS", DIAS_DADOS_VELHOS_PADRAO))
+        if dias_desde_ultima_venda > limite:
+            alertas_dados.append(
+                f"Dados desatualizados: a venda mais recente da planilha é de {data_referencia}, "
+                f"{dias_desde_ultima_venda} dias atrás. Atualize vendas e estoque antes de fechar o pedido."
+            )
+    else:
+        data_referencia = hoje.date().isoformat()
+        alertas_dados.append("Sem vendas na planilha: não há data de referência dos dados.")
+
     return {
-        "data_referencia": hoje.date().isoformat(),
+        "data_referencia": data_referencia,
+        "data_geracao": hoje.date().isoformat(),
+        "dias_desde_ultima_venda": dias_desde_ultima_venda,
+        "alertas_dados": alertas_dados,
+        "eventos_proximos": list(getattr(resultado, "eventos_proximos", []) or []),
         "total_skus_analisados": len(skus),
         "skus": skus,
         "financeiro": financeiro_serializado,

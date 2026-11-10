@@ -729,7 +729,9 @@ async def chat(
             hoje=hoje,
             eventos_comerciais=EVENTOS_COMERCIAIS,
         )
-        payload = montar_payload(resultado, hoje)
+        # `hoje` da análise = dia seguinte à última venda (as contas olham para
+        # os dados); a idade dos dados é medida contra a data real de hoje.
+        payload = montar_payload(resultado, pd.Timestamp.today().normalize())
         payload["linhas_rejeitadas"] = dados_carregados.linhas_rejeitadas
         arquivos_novos = True
         avisos_ingestao = dados_carregados.avisos
