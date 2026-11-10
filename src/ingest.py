@@ -1380,6 +1380,14 @@ def carregar_dados(
         attrs = dict(estoque.attrs)
         estoque = estoque.loc[~estoque["sku"].isin(sem_fornecedor)].reset_index(drop=True)
         estoque.attrs.update(attrs)
+        if estoque.empty:
+            # Nenhum produto sobrou para analisar: dizer por quê, em vez de
+            # devolver uma análise vazia ("De 0 SKUs...").
+            motivos_forn = sorted({r["motivo"] for r in rejeicoes if r["planilha"] == nome_forn})[:3]
+            detalhe = f" Linhas de fornecedor recusadas: {'; '.join(motivos_forn)}." if motivos_forn else ""
+            raise SchemaError(
+                f"{nome_forn}: nenhum produto do estoque tem fornecedor válido, então não há o que analisar.{detalhe}"
+            )
     skus_estoque = set(estoque["sku"])
 
     # analysis.analisar_skus percorre o estoque (não as vendas) para decidir

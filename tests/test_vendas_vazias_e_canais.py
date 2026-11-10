@@ -95,3 +95,15 @@ def test_sem_id_pedido_linhas_identicas_sao_mantidas_mas_avisadas():
     assert len(dados.vendas) == 30  # sem número do pedido não dá para saber se é repetição
     aviso = next(a for a in dados.avisos if "idêntica" in a)
     assert "2 linha(s)" in aviso and "id_pedido" in aviso
+
+
+def test_nenhum_produto_com_fornecedor_valido_responde_mensagem_clara():
+    forn_invalido = FORN.replace(",15,10,", ",0,10,")  # prazo de entrega 0: linha rejeitada
+    with pytest.raises(SchemaError, match="nenhum produto"):
+        carregar_dados(_arquivo(_vendas(["Shopee"]), "vendas.csv"), _arquivo(ESTOQUE, "estoque.csv"),
+                       _arquivo(forn_invalido, "fornecedores.csv"))
+    arqs = [("files", (n, c.encode(), "text/csv")) for n, c in
+            (("vendas.csv", _vendas(["Shopee"])), ("estoque.csv", ESTOQUE), ("fornecedores.csv", forn_invalido))]
+    r = TestClient(index.app, raise_server_exceptions=False).post("/api/chat", data={"message": "analise"}, files=arqs)
+    assert r.status_code == 200 and "nenhum produto" in r.json()["reply"]
+    assert "prazo" in r.json()["reply"] or "lead_time" in r.json()["reply"]
