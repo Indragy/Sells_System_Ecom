@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Testes, cobertura e ruff (Python 3.11)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Instalar dependências
+        run: pip install -r requirements-dev.txt
+      - name: Ruff (zero erros)
+        run: ruff check .
+      - name: Formatação de src/ e api/
+        run: ruff format --check src api
+      - name: Testes com cobertura mínima de 85%
+        env:
+          ALFRED_LIMITE_CARGA_SEGUNDOS: "90"  # máquina do CI é mais lenta que a de referência
+        run: python -m pytest -q -p no:cacheprovider tests --cov=src --cov=api --cov-report=term --cov-fail-under=85
+
+  alfred-mcp:
+    name: alfred-mcp (npm audit, build e teste)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: alfred-mcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: alfred-mcp/package-lock.json
+      - run: npm ci --ignore-scripts
+      - name: npm audit (nenhuma vulnerabilidade alta)
+        run: npm audit --audit-level=high
+      - run: npm run build
+      - run: npm run testar
