@@ -190,7 +190,11 @@ def validar_texto(texto: str, payload: dict | None, extras: list[str] | None = N
     for conhecido in sorted(skus_conhecidos, key=len, reverse=True):
         restante = re.sub(re.escape(conhecido), " ", restante, flags=re.IGNORECASE)
 
-    # 2) datas dd/mm/aaaa
+    # 2) datas aaaa-mm-dd e dd/mm/aaaa
+    for m in _PADRAO_ISO.finditer(restante):
+        if not (_datas_em(m.group(0)) & permitidos.datas):
+            numeros_invalidos.append(m.group(0))
+    restante = _PADRAO_ISO.sub(" ", restante)
     for m in _PADRAO_DATA.finditer(restante):
         dia, mes, ano = m.groups()
         if ano is None:

@@ -1226,6 +1226,14 @@ def _justificativa(sku: dict, hoje: pd.Timestamp | None = None) -> str:
     return f"{base} {fatores}" if fatores else base
 
 
+def _texto_cobertura(cobertura_dias: float | None) -> str:
+    """Produto sem venda no período tem cobertura vazia (None): não é um
+    número de dias, é "sem venda" — antes isso derrubava o relatório."""
+    if cobertura_dias is None:
+        return "sem venda no período, cobertura indefinida"
+    return f"{cobertura_dias:.0f} dias de cobertura"
+
+
 def _gerar_relatorio_mock(payload: dict) -> str:
     """Gera um markdown básico diretamente a partir dos dados, sem chamar
     nenhuma API. Usado quando ANTHROPIC_API_KEY não está definida."""
@@ -1315,7 +1323,7 @@ def _gerar_relatorio_mock(payload: dict) -> str:
     if excesso:
         linhas.append(
             f"- **Excesso de estoque ({len(excesso)})**: "
-            + ", ".join(f"{s['sku']} ({s['produto']}, {s['cobertura_dias']:.0f} dias de cobertura)" for s in excesso)
+            + ", ".join(f"{s['sku']} ({s['produto']}, {_texto_cobertura(s['cobertura_dias'])})" for s in excesso)
         )
     if sem_giro:
         linhas.append(

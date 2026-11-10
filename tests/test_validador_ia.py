@@ -113,3 +113,9 @@ def test_relatorio_da_ia_com_numero_inventado_cai_no_deterministico(monkeypatch)
     monkeypatch.setattr(ai_report, "_criar_cliente", lambda timeout, **_: _cliente_falso("## Resumo\nCompre 98765 unidades."))
     texto = ai_report._gerar_relatorio_via_anthropic(payload, "modelo-teste")
     assert "98765" not in texto and "descartada" in texto
+
+
+def test_data_iso_conferida():
+    assert validar_texto("Ruptura em 2026-11-13.", PAYLOAD).ok
+    r = validar_texto("Ruptura em 2026-12-25.", PAYLOAD)
+    assert not r.ok and r.numeros_invalidos == ["2026-12-25"]

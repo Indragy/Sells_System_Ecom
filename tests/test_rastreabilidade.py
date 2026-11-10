@@ -108,3 +108,13 @@ def test_plano_de_compras_mostra_os_alertas_de_cada_sku():
     for alerta in res.resumo.iloc[0]["alertas"]:
         assert alerta in doc
     assert validar_texto(doc[doc.index("## Alertas"):], payload).ok
+
+
+def test_relatorio_sem_ia_nao_quebra_com_produto_parado():
+    # Falha 10 da auditoria de 05/11: produto sem venda tem cobertura vazia (None).
+    res, _, _ = rodar(vendas_constantes("Z2", 3), [estoque_linha("Z1", 50), estoque_linha("Z2", 10)],
+                      [forn_linha("Z1"), forn_linha("Z2")])
+    payload = ai_report.montar_payload(res, HOJE)
+    texto = ai_report._gerar_relatorio_mock(payload)
+    assert "Z1" in texto and "sem venda" in texto
+    assert validar_texto(texto, payload).ok
