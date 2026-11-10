@@ -7,6 +7,13 @@ on:
 permissions:
   contents: read
 
+# Duas execuções na mesma branch disputavam a máquina e o teste de
+# desempenho (limite fixo de tempo) falhava sem motivo real: a mais antiga
+# é cancelada quando chega um push novo.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   python:
     name: Testes, cobertura e ruff (Python 3.11)
