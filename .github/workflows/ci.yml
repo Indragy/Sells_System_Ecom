@@ -26,8 +26,6 @@ jobs:
       - name: Formatação de src/ e api/
         run: ruff format --check src api
       - name: Testes com cobertura mínima de 85%
-        env:
-          ALFRED_LIMITE_CARGA_SEGUNDOS: "90"  # máquina do CI é mais lenta que a de referência
         run: python -m pytest -q -p no:cacheprovider tests --cov=src --cov=api --cov-report=term --cov-fail-under=85
 
   alfred-mcp:
