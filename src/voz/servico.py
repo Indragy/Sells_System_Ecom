@@ -12,6 +12,7 @@ pausa — o Alfred não se ativa com a própria voz.
 
 Microfone e alto-falante são injetáveis (testes rodam sem áudio real).
 """
+
 from __future__ import annotations
 
 import collections
@@ -178,7 +179,7 @@ class ServicoVoz:
         try:
             microfone = self.criar_microfone()
             detector = self.criar_detector()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 — falha aqui é registrada e nunca derruba o fluxo principal
             registrar("erro", "voz_microfone_indisponivel", excecao=exc)
             self._emitir({"tipo": "erro", "mensagem": "Não consegui abrir o microfone deste computador."})
             self._mudar_estado("parado")
@@ -215,7 +216,7 @@ class ServicoVoz:
                     microfone.descartar_pendentes()
                     if not self._parar_escuta.is_set():
                         self._mudar_estado("aguardando")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 — falha aqui é registrada e nunca derruba o fluxo principal
             registrar("erro", "voz_escuta_falhou", excecao=exc)
             self._emitir({"tipo": "erro", "mensagem": "A escuta por voz parou por um erro. Desligue e ligue de novo."})
         finally:
@@ -298,7 +299,7 @@ class ServicoVoz:
                     raise item
                 if not self._parar_fala.is_set():
                     self.alto_falante.tocar(item, TAXA_KOKORO)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 — falha aqui é registrada e nunca derruba o fluxo principal
             registrar("erro", "voz_fala_falhou", excecao=exc)
             self._emitir({"tipo": "erro", "mensagem": "Não consegui falar a resposta agora."})
         finally:
@@ -336,5 +337,7 @@ def obter_servico() -> ServicoVoz:
 
             ativacao = Transcritor(MODELO_ATIVACAO)
             pergunta = ativacao if modelo_pergunta() == MODELO_ATIVACAO else Transcritor(modelo_pergunta())
-            _servico = ServicoVoz(transcritor=pergunta, falante=Falante(), criar_detector=lambda: criar_detector(ativacao))
+            _servico = ServicoVoz(
+                transcritor=pergunta, falante=Falante(), criar_detector=lambda: criar_detector(ativacao)
+            )
         return _servico

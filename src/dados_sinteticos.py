@@ -9,6 +9,7 @@ conhecido, rupturas censuradas, SKUs intermitentes e lançamentos), para:
 
 Nada aqui é dado real. Reprodutível por `seed`.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -152,19 +153,41 @@ def gerar_historico_sintetico(
             registrar = existe & ((vendido > 0) | ruptura)
             for t in np.flatnonzero(registrar):
                 linhas_vendas.append(
-                    (datas[t], sku, "Shopee" if t % 2 else "Mercado Livre", vendido[t],
-                     round(preco * (0.8 if em_promo[t] else 1.0), 2), bool(em_promo[t]), bool(ruptura[t]))
+                    (
+                        datas[t],
+                        sku,
+                        "Shopee" if t % 2 else "Mercado Livre",
+                        vendido[t],
+                        round(preco * (0.8 if em_promo[t] else 1.0), 2),
+                        bool(em_promo[t]),
+                        bool(ruptura[t]),
+                    )
                 )
             for t in np.flatnonzero(existe):
                 linhas_demanda.append((datas[t], sku, demanda[t]))
 
             lead_time = int(rng.integers(5, 31))
-            estoque.append({"sku": sku, "produto": f"{nome_cat} {i}", "estoque_atual": int(nivel * 30),
-                            "estoque_minimo": pd.NA, "deposito": "Central", "categoria": nome_cat})
-            fornecedores.append({"sku": sku, "fornecedor": f"Fornecedor {nome_cat}", "lead_time_dias": lead_time,
-                                 "lead_time_maximo_dias": lead_time + int(rng.integers(0, 8)),
-                                 "quantidade_minima_pedido": int(rng.integers(1, 30)),
-                                 "custo_unitario": round(preco * 0.55, 2), "ativo": True})
+            estoque.append(
+                {
+                    "sku": sku,
+                    "produto": f"{nome_cat} {i}",
+                    "estoque_atual": int(nivel * 30),
+                    "estoque_minimo": pd.NA,
+                    "deposito": "Central",
+                    "categoria": nome_cat,
+                }
+            )
+            fornecedores.append(
+                {
+                    "sku": sku,
+                    "fornecedor": f"Fornecedor {nome_cat}",
+                    "lead_time_dias": lead_time,
+                    "lead_time_maximo_dias": lead_time + int(rng.integers(0, 8)),
+                    "quantidade_minima_pedido": int(rng.integers(1, 30)),
+                    "custo_unitario": round(preco * 0.55, 2),
+                    "ativo": True,
+                }
+            )
             verdade["skus"][sku] = {
                 "categoria": nome_cat,
                 "nivel": nivel,

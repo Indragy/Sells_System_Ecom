@@ -1,5 +1,6 @@
 """As duas opções de voz (entrada e resposta) e a voz escolhida, salvas num
 arquivo JSON no computador do usuário — ficam valendo entre reinícios."""
+
 from __future__ import annotations
 
 import json

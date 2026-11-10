@@ -10,10 +10,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "api"))
 
+import index  # noqa: E402
 import pytest
 from fastapi.testclient import TestClient
 
-import index  # noqa: E402
 import protecao  # noqa: E402
 
 NAVEGADOR = {"Accept": "text/html,application/xhtml+xml"}

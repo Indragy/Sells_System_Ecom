@@ -84,7 +84,7 @@ def gerar_vendas(rng: np.random.Generator) -> pd.DataFrame:
     for sku, _produto, ml_mean, shopee_mean, preco, _perfil in CATALOGO:
         for canal, media in (("Mercado Livre", ml_mean), ("Shopee", shopee_mean)):
             vendas_dia = rng.poisson(lam=media, size=len(datas))
-            for data, qtd in zip(datas, vendas_dia):
+            for data, qtd in zip(datas, vendas_dia, strict=False):
                 if qtd <= 0:
                     continue
                 variacao_preco = rng.normal(loc=1.0, scale=0.03)

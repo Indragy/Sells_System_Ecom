@@ -30,17 +30,17 @@ Segurança:
     se recusa a subir sem as chaves do Supabase configuradas.
   - Erros inesperados nunca retornam o traceback ao cliente.
 """
+
 from __future__ import annotations
 
 import html
 import io
 import json
 import os
-import time
 import re
 import sys
+import time
 from pathlib import Path
-from typing import Optional
 
 import pandas as pd
 from fastapi import Body, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
@@ -50,7 +50,6 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 PUBLIC_DIR = ROOT_DIR / "public"
 sys.path.insert(0, str(ROOT_DIR / "src"))
 
-from config_ia import ORCAMENTO_SEGUNDOS_PEDIDO  # noqa: E402
 from ai_report import (  # noqa: E402
     _construir_doc_backtest,
     _construir_doc_backtest_comparativo,
@@ -65,20 +64,6 @@ from ai_report import (  # noqa: E402
     montar_payload_backtest_comparativo,
 )
 from analysis import analisar_skus  # noqa: E402
-from forecast import carregar_calendario_comercial  # noqa: E402
-from chat_logs import obter_estatisticas, registrar_interacao  # noqa: E402
-from historico import (  # noqa: E402
-    HistoricoIndisponivel,
-    buscar_historico_completo,
-    calcular_metricas_periodo,
-    consultar_periodo,
-    filtrar_por_data,
-    listar_periodos_disponiveis,
-    serie_mensal,
-    upsert_pedidos,
-)
-from registro import registrar  # noqa: E402
-from protecao import instalar as instalar_protecao  # noqa: E402
 from assinatura import (  # noqa: E402
     AssinaturaIndisponivel,
     WebhookInvalido,
@@ -88,12 +73,6 @@ from assinatura import (  # noqa: E402
     processar_webhook,
     resumo_publico,
 )
-from conta import (  # noqa: E402
-    VARIAVEIS_EMPRESA,
-    excluir_conta,
-    exportar_dados,
-    renderizar_pagina_legal,
-)
 from auth import (  # noqa: E402
     AuthIndisponivel,
     NaoAutenticado,
@@ -102,14 +81,15 @@ from auth import (  # noqa: E402
     esquecer_token,
     obter_usuario,
 )
-from ingest import (  # noqa: E402
-    SchemaError,
-    carregar_dados,
-    extrair_arquivos_zip,
-    identificar_planilha_por_conteudo,
-    ler_vendas_completa,
-)
 from backtest import executar_backtest, executar_backtest_comparativo  # noqa: E402
+from chat_logs import obter_estatisticas, registrar_interacao  # noqa: E402
+from config_ia import ORCAMENTO_SEGUNDOS_PEDIDO  # noqa: E402
+from conta import (  # noqa: E402
+    VARIAVEIS_EMPRESA,
+    excluir_conta,
+    exportar_dados,
+    renderizar_pagina_legal,
+)
 from decisoes import (  # noqa: E402
     DecisaoInvalida,
     fechar_resultado_decisoes,
@@ -123,6 +103,26 @@ from exportacao import (  # noqa: E402
     gerar_xlsx_backtest_comparativo,
     gerar_xlsx_plano_compras,
 )
+from forecast import carregar_calendario_comercial  # noqa: E402
+from historico import (  # noqa: E402
+    HistoricoIndisponivel,
+    buscar_historico_completo,
+    calcular_metricas_periodo,
+    consultar_periodo,
+    filtrar_por_data,
+    listar_periodos_disponiveis,
+    serie_mensal,
+    upsert_pedidos,
+)
+from ingest import (  # noqa: E402
+    SchemaError,
+    carregar_dados,
+    extrair_arquivos_zip,
+    identificar_planilha_por_conteudo,
+    ler_vendas_completa,
+)
+from protecao import instalar as instalar_protecao  # noqa: E402
+from registro import registrar  # noqa: E402
 
 # Calendário comercial (Fase 2, item 1.5): lido uma única vez na importação
 # do módulo, igual a `ai_report._carregar_conhecimento_dominio` — arquivo
@@ -230,7 +230,9 @@ def imagem_compartilhamento() -> FileResponse:
 @app.get("/robots.txt", response_class=Response)
 def robots(request: Request) -> Response:
     base = _url_publica(request)
-    conteudo = f"User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /app\nDisallow: /dashboard\nSitemap: {base}/sitemap.xml\n"
+    conteudo = (
+        f"User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /app\nDisallow: /dashboard\nSitemap: {base}/sitemap.xml\n"
+    )
     return Response(conteudo, media_type="text/plain")
 
 
@@ -285,7 +287,7 @@ def config() -> dict:
 
 
 @app.post("/api/logout")
-def logout(authorization: Optional[str] = Header(default=None)) -> dict:
+def logout(authorization: str | None = Header(default=None)) -> dict:
     """O logout de verdade (revogar a sessão) é feito pelo navegador no
     Supabase Auth; aqui só esquecemos o token do cache local de validação,
     para ele parar de valer neste servidor imediatamente."""
@@ -304,7 +306,7 @@ def privacidade() -> HTMLResponse:
 
 
 @app.get("/api/conta/exportar")
-def conta_exportar(authorization: Optional[str] = Header(default=None)) -> Response:
+def conta_exportar(authorization: str | None = Header(default=None)) -> Response:
     """Portabilidade/acesso (LGPD art. 18): todos os dados da empresa do
     usuário num JSON. Só exige login — não depende de assinatura ativa."""
     usuario = _usuario_autenticado(authorization)
@@ -320,7 +322,7 @@ def conta_exportar(authorization: Optional[str] = Header(default=None)) -> Respo
 
 
 @app.post("/api/conta/excluir")
-def conta_excluir(corpo: dict = Body(default={}), authorization: Optional[str] = Header(default=None)) -> dict:
+def conta_excluir(corpo: dict = Body(default={}), authorization: str | None = Header(default=None)) -> dict:
     """Eliminação (LGPD art. 18): apaga todos os dados da empresa, cancela a
     assinatura e remove o login. Exige {"confirmacao": "EXCLUIR"}."""
     usuario = _usuario_autenticado(authorization)
@@ -340,7 +342,7 @@ def conta_excluir(corpo: dict = Body(default={}), authorization: Optional[str] =
 
 
 @app.get("/api/assinatura")
-def assinatura_atual(authorization: Optional[str] = Header(default=None)) -> dict:
+def assinatura_atual(authorization: str | None = Header(default=None)) -> dict:
     usuario = _usuario_autenticado(authorization)
     try:
         return resumo_publico(usuario.tenant_id)
@@ -349,7 +351,7 @@ def assinatura_atual(authorization: Optional[str] = Header(default=None)) -> dic
 
 
 @app.post("/api/assinatura/checkout")
-def assinatura_checkout(request: Request, authorization: Optional[str] = Header(default=None)) -> dict:
+def assinatura_checkout(request: Request, authorization: str | None = Header(default=None)) -> dict:
     usuario = _usuario_autenticado(authorization)
     try:
         return {"url": criar_checkout(usuario.tenant_id, usuario.email, _url_publica(request))}
@@ -359,7 +361,7 @@ def assinatura_checkout(request: Request, authorization: Optional[str] = Header(
 
 
 @app.post("/api/assinatura/portal")
-def assinatura_portal(request: Request, authorization: Optional[str] = Header(default=None)) -> dict:
+def assinatura_portal(request: Request, authorization: str | None = Header(default=None)) -> dict:
     usuario = _usuario_autenticado(authorization)
     try:
         return {"url": criar_portal(usuario.tenant_id, _url_publica(request))}
@@ -500,7 +502,7 @@ def _iniciar_voz() -> None:
     try:
         obter_servico().aplicar_config()
         obter_servico().preaquecer()
-    except Exception as exc:  # voz com problema nunca impede o Alfred de abrir
+    except Exception as exc:  # noqa: BLE001 — voz com problema nunca impede o Alfred de abrir
         registrar("erro", "voz_inicio_falhou", excecao=exc)
 
 
@@ -525,7 +527,7 @@ def _indisponivel(exc: Exception) -> HTTPException:
     )
 
 
-def _usuario_autenticado(authorization: Optional[str]) -> Usuario:
+def _usuario_autenticado(authorization: str | None) -> Usuario:
     """Dono da requisição (ver src/auth.py). 401 sem sessão válida, 503 se o
     serviço de login não responder — nunca deixa passar sem usuário."""
     try:
@@ -549,7 +551,7 @@ _MENSAGENS_PAYWALL = {
 }
 
 
-def _usuario_assinante(authorization: Optional[str]) -> Usuario:
+def _usuario_assinante(authorization: str | None) -> Usuario:
     """Usuário logado E com assinatura ativa (ou em teste grátis). 402 com o
     motivo e o caminho para resolver quando não tem — nunca libera por
     padrão se não conseguir confirmar o pagamento (503)."""
@@ -558,10 +560,14 @@ def _usuario_assinante(authorization: Optional[str]) -> Usuario:
         liberado, motivo = acesso_liberado(usuario.tenant_id)
     except (AssinaturaIndisponivel, HistoricoIndisponivel) as exc:
         registrar("erro", "assinatura_indisponivel", excecao=exc, usuario=usuario.id)
-        raise HTTPException(status_code=503, detail="Não consegui confirmar sua assinatura agora. Tente de novo.") from exc
+        raise HTTPException(
+            status_code=503, detail="Não consegui confirmar sua assinatura agora. Tente de novo."
+        ) from exc
     except Exception as exc:
         registrar("erro", "assinatura_erro_inesperado", excecao=exc, usuario=usuario.id)
-        raise HTTPException(status_code=503, detail="Não consegui confirmar sua assinatura agora. Tente de novo.") from exc
+        raise HTTPException(
+            status_code=503, detail="Não consegui confirmar sua assinatura agora. Tente de novo."
+        ) from exc
     if not liberado:
         raise HTTPException(status_code=402, detail={"codigo": motivo, "mensagem": _MENSAGENS_PAYWALL[motivo]})
     return usuario
@@ -583,8 +589,7 @@ def _validar_uploads(arquivos: list[UploadFile]) -> None:
         if not nome.endswith(EXTENSOES_ACEITAS):
             raise HTTPException(
                 status_code=400,
-                detail=f"Arquivo '{arquivo.filename}' não é um formato aceito "
-                f"({', '.join(EXTENSOES_ACEITAS)}).",
+                detail=f"Arquivo '{arquivo.filename}' não é um formato aceito ({', '.join(EXTENSOES_ACEITAS)}).",
             )
 
 
@@ -639,7 +644,7 @@ async def chat(
     files: list[UploadFile] = File(default=[]),
     history: str = Form("[]"),
     analysis_context: str = Form("null"),
-    authorization: Optional[str] = Header(default=None),
+    authorization: str | None = Header(default=None),
 ) -> JSONResponse:
     # Orçamento de tempo do pedido (item 15): conta desde a chegada, inclui
     # ler as planilhas e calcular; a IA só recebe o que sobra, com margem de
@@ -652,7 +657,7 @@ async def chat(
     modo = "anthropic" if os.environ.get("ANTHROPIC_API_KEY") else "mock"
 
     arquivos_validos = [f for f in files if f is not None and f.filename]
-    payload: Optional[dict] = contexto_anterior
+    payload: dict | None = contexto_anterior
     arquivos_novos = False
     avisos_ingestao: list[str] = []
 
@@ -759,7 +764,7 @@ async def chat(
             upsert_pedidos(vendas_completa, custos_por_sku=custos_por_sku, tenant_id=usuario.tenant_id)
         except HistoricoIndisponivel:
             pass
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 — falha aqui é registrada e nunca derruba o fluxo principal
             # Best-effort de verdade: nunca quebra o chat. Mas um "pass" cego
             # aqui é o que deixou o histórico vazio por dias sem ninguém notar
             # (ver commit da correção do bug de NaN) — ao menos loga pro
@@ -795,7 +800,7 @@ async def chat(
         reply, documentos, periodo_solicitado, payload = gerar_resposta_chat(
             message, payload, arquivos_novos, historico, uso=uso_ia, prazo=prazo_ia
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 — falha aqui é registrada e nunca derruba o fluxo principal
         # O detalhe vai só para o registro do servidor; o cliente recebe uma
         # mensagem clara, sem nome de exceção, chave ou endereço interno.
         # Só culpa a IA quando o erro veio dela de fato (rede, chave, limite,
@@ -846,7 +851,11 @@ async def chat(
             )
 
     if avisos_ingestao:
-        nota = "_Observação: para ler suas planilhas, assumi automaticamente: " + "; ".join(a.rstrip(".") for a in avisos_ingestao) + "._"
+        nota = (
+            "_Observação: para ler suas planilhas, assumi automaticamente: "
+            + "; ".join(a.rstrip(".") for a in avisos_ingestao)
+            + "._"
+        )
         reply = f"{reply}\n\n{nota}"
 
     # Registro leve de USO do chat — só metadados (modo, se gerou documento,
@@ -863,7 +872,7 @@ async def chat(
         )
     except HistoricoIndisponivel:
         pass
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 — falha aqui é registrada e nunca derruba o fluxo principal
         registrar("aviso", "chat_logs_falhou", excecao=exc, usuario=usuario.id)
 
     # Tokens e custo estimado desta execução (item 14): no registro do
@@ -886,7 +895,7 @@ async def chat(
 async def backtest(
     files: list[UploadFile] = File(default=[]),
     janela_dias: int = Form(90),
-    authorization: Optional[str] = Header(default=None),
+    authorization: str | None = Header(default=None),
 ) -> JSONResponse:
     """Roda o backtest (src/backtest.py) sobre as 3 planilhas enviadas:
     estima em R$ quanto o Alfred teria evitado em ruptura e em capital
@@ -898,7 +907,7 @@ async def backtest(
     backtest.PREMISSAS_BACKTEST) — nunca um R$ sem o contexto de como foi
     calculado.
     """
-    usuario = _usuario_assinante(authorization)
+    _usuario = _usuario_assinante(authorization)
 
     arquivos_validos = [f for f in files if f is not None and f.filename]
     if not arquivos_validos:
@@ -919,7 +928,9 @@ async def backtest(
             try:
                 conteudos.update(extrair_arquivos_zip(dados, MAX_BYTES_POR_ARQUIVO))
             except SchemaError as exc:
-                return JSONResponse({"erro": f"Não consegui ler o arquivo '{arquivo.filename}': {exc}"}, status_code=400)
+                return JSONResponse(
+                    {"erro": f"Não consegui ler o arquivo '{arquivo.filename}': {exc}"}, status_code=400
+                )
         else:
             if len(dados) > MAX_BYTES_POR_ARQUIVO:
                 raise HTTPException(
@@ -970,7 +981,7 @@ async def backtest_comparativo(
     files: list[UploadFile] = File(default=[]),
     janela_dias: int = Form(180),
     passo_dias: int = Form(7),
-    authorization: Optional[str] = Header(default=None),
+    authorization: str | None = Header(default=None),
 ) -> JSONResponse:
     """Roda o backtest comparativo em janela deslizante (Parte 2 da Fase 2,
     `backtest.executar_backtest_comparativo`) sobre as 3 planilhas
@@ -982,7 +993,7 @@ async def backtest_comparativo(
     `backtest.PREMISSAS_BACKTEST_COMPARATIVO`) e os casos em que o método
     novo perdeu — nunca escondidos (critério de aprovação 2.6 do plano da
     Fase 2)."""
-    usuario = _usuario_assinante(authorization)
+    _usuario = _usuario_assinante(authorization)
 
     arquivos_validos = [f for f in files if f is not None and f.filename]
     if not arquivos_validos:
@@ -1003,7 +1014,9 @@ async def backtest_comparativo(
             try:
                 conteudos.update(extrair_arquivos_zip(dados, MAX_BYTES_POR_ARQUIVO))
             except SchemaError as exc:
-                return JSONResponse({"erro": f"Não consegui ler o arquivo '{arquivo.filename}': {exc}"}, status_code=400)
+                return JSONResponse(
+                    {"erro": f"Não consegui ler o arquivo '{arquivo.filename}': {exc}"}, status_code=400
+                )
         else:
             if len(dados) > MAX_BYTES_POR_ARQUIVO:
                 raise HTTPException(
@@ -1061,7 +1074,7 @@ _MEDIA_TYPE_POR_FORMATO = {
 @app.post("/api/exportar")
 async def exportar(
     corpo: dict = Body(...),
-    authorization: Optional[str] = Header(default=None),
+    authorization: str | None = Header(default=None),
 ) -> Response:
     """Exporta em PDF, XLSX ou CSV (ver src/exportacao.py) um documento ou
     plano de compras que o chat já gerou — reaproveita o `payload`/
@@ -1100,9 +1113,7 @@ async def exportar(
     else:
         payload = corpo.get("analysis_context")
         if not payload:
-            raise HTTPException(
-                status_code=400, detail="'analysis_context' é obrigatório para exportar em XLSX/CSV."
-            )
+            raise HTTPException(status_code=400, detail="'analysis_context' é obrigatório para exportar em XLSX/CSV.")
         if not isinstance(payload, dict):
             raise HTTPException(status_code=400, detail="'analysis_context' deve ser um objeto.")
         tipo = corpo.get("tipo") or "plano_de_compras"
@@ -1129,7 +1140,8 @@ async def exportar(
             registrar("aviso", "exportar_planilha_falhou", excecao=exc, formato=formato, usuario=usuario.id)
             raise HTTPException(
                 status_code=400,
-                detail="Não consegui montar a planilha a partir destes dados — gere a análise de novo e tente outra vez.",
+                detail="Não consegui montar a planilha a partir destes dados — "
+                "gere a análise de novo e tente outra vez.",
             ) from exc
 
     return Response(
@@ -1140,7 +1152,7 @@ async def exportar(
 
 
 @app.get("/api/report")
-def report(authorization: Optional[str] = Header(default=None)) -> JSONResponse:
+def report(authorization: str | None = Header(default=None)) -> JSONResponse:
     """Endpoint legado: gera o relatório único (mesmo formato da CLI)."""
     usuario = _usuario_assinante(authorization)
 
@@ -1160,7 +1172,7 @@ def report(authorization: Optional[str] = Header(default=None)) -> JSONResponse:
 
     try:
         markdown = gerar_relatorio_markdown(resultado, hoje)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 — falha aqui é registrada e nunca derruba o fluxo principal
         registrar("erro", "relatorio_ia_falhou", excecao=exc, usuario=usuario.id)
         return JSONResponse(
             {"erro": "A inteligência artificial não respondeu agora. Tente de novo em instantes."}, status_code=502
@@ -1176,9 +1188,7 @@ def report(authorization: Optional[str] = Header(default=None)) -> JSONResponse:
 
 
 @app.get("/api/historico/{nome_periodo}")
-def historico_periodo(
-    nome_periodo: str, authorization: Optional[str] = Header(default=None)
-) -> JSONResponse:
+def historico_periodo(nome_periodo: str, authorization: str | None = Header(default=None)) -> JSONResponse:
     """Consulta o histórico persistente de pedidos por período nomeado (ex.:
     mes_atual, trimestre_anterior, ultimos_90_dias — ver /api/historico para a
     lista completa). Requer SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY
@@ -1209,18 +1219,16 @@ def historico_periodo(
 
 
 @app.get("/api/historico")
-def historico_periodos_disponiveis(
-    authorization: Optional[str] = Header(default=None)
-) -> JSONResponse:
-    usuario = _usuario_assinante(authorization)
+def historico_periodos_disponiveis(authorization: str | None = Header(default=None)) -> JSONResponse:
+    _usuario = _usuario_assinante(authorization)
     return JSONResponse({"periodos_disponiveis": listar_periodos_disponiveis()})
 
 
 @app.get("/api/dashboard")
 def dashboard_dados(
-    desde: Optional[str] = None,
-    ate: Optional[str] = None,
-    authorization: Optional[str] = Header(default=None),
+    desde: str | None = None,
+    ate: str | None = None,
+    authorization: str | None = Header(default=None),
 ) -> JSONResponse:
     """Métricas agregadas para o dashboard do banco de dados: visão geral do
     histórico de pedidos, série mensal (para o gráfico de tendência) e
@@ -1266,9 +1274,7 @@ def dashboard_dados(
             inicio_serie = desde_ts if desde_ts is not None else pedidos_periodo["data"].min()
             meses_no_intervalo = max(
                 1,
-                (referencia_serie.year - inicio_serie.year) * 12
-                + (referencia_serie.month - inicio_serie.month)
-                + 1,
+                (referencia_serie.year - inicio_serie.year) * 12 + (referencia_serie.month - inicio_serie.month) + 1,
             )
             serie = serie_mensal(pedidos_periodo, meses=meses_no_intervalo, referencia=referencia_serie)
         else:
@@ -1294,7 +1300,7 @@ def dashboard_dados(
 @app.post("/api/decisoes")
 async def registrar_decisoes_endpoint(
     corpo: dict = Body(...),
-    authorization: Optional[str] = Header(default=None),
+    authorization: str | None = Header(default=None),
 ) -> JSONResponse:
     """Registra a decisão do comprador sobre uma ou mais sugestões do
     Alfred (Parte 3 da Fase 2, ver src/decisoes.py): cada item de
@@ -1330,7 +1336,7 @@ async def registrar_decisoes_endpoint(
 async def fechar_resultado_decisoes_endpoint(
     files: list[UploadFile] = File(default=[]),
     periodo_minimo_dias: int = Form(1),
-    authorization: Optional[str] = Header(default=None),
+    authorization: str | None = Header(default=None),
 ) -> JSONResponse:
     """Fecha o ciclo das decisões já registradas (Parte 3 da Fase 2, item
     3.4): a partir das 3 planilhas enviadas AGORA (a venda já registrada e
@@ -1361,7 +1367,9 @@ async def fechar_resultado_decisoes_endpoint(
             try:
                 conteudos.update(extrair_arquivos_zip(dados, MAX_BYTES_POR_ARQUIVO))
             except SchemaError as exc:
-                return JSONResponse({"erro": f"Não consegui ler o arquivo '{arquivo.filename}': {exc}"}, status_code=400)
+                return JSONResponse(
+                    {"erro": f"Não consegui ler o arquivo '{arquivo.filename}': {exc}"}, status_code=400
+                )
         else:
             if len(dados) > MAX_BYTES_POR_ARQUIVO:
                 raise HTTPException(
@@ -1389,11 +1397,17 @@ async def fechar_resultado_decisoes_endpoint(
         return JSONResponse({"erro": f"As planilhas enviadas têm um problema de formato: {exc}"}, status_code=400)
 
     hoje = dados_carregados.vendas["data"].max() + pd.Timedelta(days=1)
-    estoque_atual_por_sku = dict(zip(dados_carregados.estoque["sku"], dados_carregados.estoque["estoque_atual"]))
+    estoque_atual_por_sku = dict(
+        zip(dados_carregados.estoque["sku"], dados_carregados.estoque["estoque_atual"], strict=False)
+    )
 
     try:
         resultado = fechar_resultado_decisoes(
-            dados_carregados.vendas, estoque_atual_por_sku, hoje, periodo_minimo_dias=periodo_minimo_dias, tenant_id=usuario.tenant_id
+            dados_carregados.vendas,
+            estoque_atual_por_sku,
+            hoje,
+            periodo_minimo_dias=periodo_minimo_dias,
+            tenant_id=usuario.tenant_id,
         )
     except HistoricoIndisponivel as exc:
         raise _indisponivel(exc) from exc
@@ -1404,7 +1418,7 @@ async def fechar_resultado_decisoes_endpoint(
 
 
 @app.get("/api/decisoes/painel")
-def painel_decisoes(authorization: Optional[str] = Header(default=None)) -> JSONResponse:
+def painel_decisoes(authorization: str | None = Header(default=None)) -> JSONResponse:
     """Painel simples de aprendizado (Parte 3 da Fase 2, item 3.5): taxa de
     aceitação por categoria e por motivo, e o erro de previsão realizado
     nas decisões já fechadas (ver /api/decisoes/resultado), separado entre

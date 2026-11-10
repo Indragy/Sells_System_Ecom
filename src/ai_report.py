@@ -12,6 +12,7 @@ Modo mock: se a variável de ambiente ANTHROPIC_API_KEY não estiver definida,
 dados (sem chamar nenhuma API), para permitir testar o pipeline de ponta a
 ponta sem gastar créditos.
 """
+
 from __future__ import annotations
 
 import copy
@@ -38,16 +39,16 @@ from analysis import (
     classificar_saude_compra,
     classificar_urgencia,
 )
-from historico import PERIODOS_NOMEADOS
 from config_ia import (
     MAX_RETENTATIVAS_IA,
     TIMEOUT_SEGUNDOS_CHAT,
     TIMEOUT_SEGUNDOS_RELATORIO,
     modelo_configurado,
-    planejar_chamada,
     novo_registro_uso,
+    planejar_chamada,
     somar_uso,
 )
+from historico import PERIODOS_NOMEADOS
 from validador_ia import validar_texto
 
 logger = logging.getLogger("alfred.ia")
@@ -341,7 +342,7 @@ FERRAMENTAS_CHAT = [
                     "type": "number",
                     "description": (
                         "Percentual do faturamento projetado que a compra não deve ultrapassar "
-                        "(0 a 100). Ex.: para \"não passe de 30%\", use 30."
+                        '(0 a 100). Ex.: para "não passe de 30%", use 30.'
                     ),
                 }
             },
@@ -378,7 +379,8 @@ FERRAMENTAS_CHAT = [
                 },
                 "taxa_fixa_canal": {
                     "type": "number",
-                    "description": "Taxa fixa do canal + frete grátis obrigatório, em R$ por unidade. 0 se não informado.",
+                    "description": "Taxa fixa do canal + frete grátis obrigatório, "
+                    "em R$ por unidade. 0 se não informado.",
                 },
                 "embalagem_reais": {
                     "type": "number",
@@ -386,7 +388,8 @@ FERRAMENTAS_CHAT = [
                 },
                 "frete_entrada_percentual": {
                     "type": "number",
-                    "description": "Frete de entrada (comprando do fornecedor), em % sobre o custo. 0 se não informado.",
+                    "description": "Frete de entrada (comprando do fornecedor), "
+                    "em % sobre o custo. 0 se não informado.",
                 },
                 "impostos_compra_percentual": {
                     "type": "number",
@@ -404,8 +407,8 @@ FERRAMENTAS_CHAT = [
             "intenção — o efeito (lift) já foi estimado em Python a partir do histórico de vendas "
             "em dias com/sem promoção; você NUNCA estima esse efeito sozinho, nem chuta um "
             "percentual. Chame esta ferramenta sempre que o usuário mencionar uma promoção futura, "
-            "planejada ou cancelada para um SKU/categoria (ex.: \"vou colocar o SKU123 em promoção "
-            "semana que vem\", \"cancela a promoção da categoria Eletrônicos\"). Se não houver dado "
+            'planejada ou cancelada para um SKU/categoria (ex.: "vou colocar o SKU123 em promoção '
+            'semana que vem", "cancela a promoção da categoria Eletrônicos"). Se não houver dado '
             "histórico suficiente para estimar o efeito, a ferramenta avisa isso — nesse caso, "
             "explique ao usuário que a previsão não foi ajustada por falta de dado, sem inventar "
             "um número."
@@ -419,7 +422,8 @@ FERRAMENTAS_CHAT = [
                 },
                 "ativar": {
                     "type": "boolean",
-                    "description": "true para marcar a promoção como planejada (aplica o lift à previsão); false para cancelar/desativar.",
+                    "description": "true para marcar a promoção como planejada (aplica o lift à previsão); "
+                    "false para cancelar/desativar.",
                 },
             },
             "required": ["sku_ou_categoria", "ativar"],
@@ -538,7 +542,7 @@ def _construir_doc_backtest(payload: dict) -> str:
     linhas = [
         f"# Backtest — últimos {payload.get('janela_dias', 0)} dias (referência: {payload.get('data_referencia')})",
         "",
-        "_Estimativa, não um valor medido/realizado — ver \"Premissas\" no final deste "
+        '_Estimativa, não um valor medido/realizado — ver "Premissas" no final deste '
         "relatório antes de usar estes números numa decisão._",
         "",
         f"- R$ evitado em ruptura (lucro não perdido): **{_formatar_moeda(payload.get('r_evitado_ruptura_reais'))}**",
@@ -628,7 +632,7 @@ def _construir_doc_backtest_comparativo(payload: dict) -> str:
         f"# Backtest Comparativo — janela de {payload.get('janela_dias', 0)} dias, "
         f"checkpoints a cada {payload.get('passo_dias', 0)} dias (referência: {payload.get('data_referencia')})",
         "",
-        "_Estimativa, não um valor medido/realizado — ver \"Premissas\" no final deste "
+        '_Estimativa, não um valor medido/realizado — ver "Premissas" no final deste '
         "relatório antes de usar estes números numa decisão._",
         "",
         f"**Método vencedor na métrica de negócio: {rotulo_vencedor}.**",
@@ -651,7 +655,9 @@ def _construir_doc_backtest_comparativo(payload: dict) -> str:
     linhas.append("## Por Categoria")
     linhas.append("")
     if por_categoria:
-        linhas.append("| Categoria | SKUs | WAPE Baseline | WAPE Novo | R$ Negócio Baseline | R$ Negócio Novo | Vencedor |")
+        linhas.append(
+            "| Categoria | SKUs | WAPE Baseline | WAPE Novo | R$ Negócio Baseline | R$ Negócio Novo | Vencedor |"
+        )
         linhas.append("|---|---|---|---|---|---|---|")
         for c in por_categoria:
             linhas.append(
@@ -672,11 +678,7 @@ def _construir_doc_backtest_comparativo(payload: dict) -> str:
     linhas.append("")
 
     perderam = sorted(
-        (
-            s
-            for s in por_sku
-            if s.get("r_negocio_total_novo", 0.0) < s.get("r_negocio_total_baseline", 0.0)
-        ),
+        (s for s in por_sku if s.get("r_negocio_total_novo", 0.0) < s.get("r_negocio_total_baseline", 0.0)),
         key=lambda s: s.get("r_negocio_total_baseline", 0.0) - s.get("r_negocio_total_novo", 0.0),
         reverse=True,
     )
@@ -955,11 +957,7 @@ def aplicar_promocao_planejada(payload: dict, sku_ou_categoria: str, ativar: boo
     hoje = pd.Timestamp(payload["data_referencia"])
     skus = payload.get("skus") or []
     alvo = (sku_ou_categoria or "").strip().lower()
-    afetados = [
-        s
-        for s in skus
-        if s.get("sku", "").lower() == alvo or (s.get("categoria") or "").lower() == alvo
-    ]
+    afetados = [s for s in skus if s.get("sku", "").lower() == alvo or (s.get("categoria") or "").lower() == alvo]
     if not afetados:
         return payload, f'Não encontrei nenhum SKU ou categoria "{sku_ou_categoria}" no plano atual.'
 
@@ -1103,8 +1101,18 @@ def _formatar_percentual(valor: float) -> str:
 
 
 NOMES_MES_PT = {
-    1: "janeiro", 2: "fevereiro", 3: "março", 4: "abril", 5: "maio", 6: "junho",
-    7: "julho", 8: "agosto", 9: "setembro", 10: "outubro", 11: "novembro", 12: "dezembro",
+    1: "janeiro",
+    2: "fevereiro",
+    3: "março",
+    4: "abril",
+    5: "maio",
+    6: "junho",
+    7: "julho",
+    8: "agosto",
+    9: "setembro",
+    10: "outubro",
+    11: "novembro",
+    12: "dezembro",
 }
 
 
@@ -1124,7 +1132,10 @@ def _frase_fatores_previsao(sku: dict, hoje: pd.Timestamp | None = None) -> str 
         return None
 
     if sku.get("metodo_previsao") == "croston_sba":
-        return f"Demanda intermitente (poucos dias de venda) — previsão de {_formatar_numero_pt(previsao)}/dia pelo método Croston/SBA."
+        return (
+            f"Demanda intermitente (poucos dias de venda) — previsão de {_formatar_numero_pt(previsao)}/dia "
+            "pelo método Croston/SBA."
+        )
 
     partes = []
     demanda_base = fatores.get("demanda_base")
@@ -1246,7 +1257,10 @@ def _gerar_relatorio_mock(payload: dict) -> str:
     linhas.append("## Lista Priorizada de Compras")
     linhas.append("")
     if a_comprar:
-        linhas.append("| SKU | Produto | Quantidade Sugerida | Fornecedor Recomendado | Custo Estimado | Urgência | Justificativa |")
+        linhas.append(
+            "| SKU | Produto | Quantidade Sugerida | Fornecedor Recomendado "
+            "| Custo Estimado | Urgência | Justificativa |"
+        )
         linhas.append("|---|---|---|---|---|---|---|")
         for s in a_comprar:
             linhas.append(
@@ -1270,8 +1284,7 @@ def _gerar_relatorio_mock(payload: dict) -> str:
         for s in criticos:
             data_ruptura = s.get("data_estimada_ruptura") or "indeterminada (estoque já zerado)"
             linhas.append(
-                f"- **{s['sku']} — {s['produto']}**: ruptura estimada em {data_ruptura}. "
-                f"{_justificativa(s, hoje)}"
+                f"- **{s['sku']} — {s['produto']}**: ruptura estimada em {data_ruptura}. {_justificativa(s, hoje)}"
             )
             if s.get("tem_multiplos_fornecedores") and s.get("comparativo_fornecedores"):
                 comparativo = s["comparativo_fornecedores"]
@@ -1280,7 +1293,8 @@ def _gerar_relatorio_mock(payload: dict) -> str:
                     f"lead time {f['lead_time_dias']}d, margem "
                     f"{f['margem_percentual'] * 100:.1f}%)"
                     if f.get("margem_percentual") is not None
-                    else f"{f['fornecedor']} (custo {_formatar_moeda(f['custo_unitario'])}, lead time {f['lead_time_dias']}d)"
+                    else f"{f['fornecedor']} (custo {_formatar_moeda(f['custo_unitario'])}, "
+                    f"lead time {f['lead_time_dias']}d)"
                     for f in comparativo
                 ]
                 linhas.append(f"  - Fornecedores disponíveis: {'; '.join(partes)}.")
@@ -1298,7 +1312,9 @@ def _gerar_relatorio_mock(payload: dict) -> str:
             + ", ".join(f"{s['sku']} ({s['produto']}, {s['cobertura_dias']:.0f} dias de cobertura)" for s in excesso)
         )
     if sem_giro:
-        linhas.append(f"- **Sem giro ({len(sem_giro)})**: " + ", ".join(f"{s['sku']} ({s['produto']})" for s in sem_giro))
+        linhas.append(
+            f"- **Sem giro ({len(sem_giro)})**: " + ", ".join(f"{s['sku']} ({s['produto']})" for s in sem_giro)
+        )
     if not (ok or excesso or sem_giro):
         linhas.append("Todos os SKUs precisam de alguma ação no momento.")
     linhas.append("")
@@ -1361,9 +1377,7 @@ def _construir_doc_vendas(payload: dict) -> str:
     linhas.append("")
     destaques = skus[:3]
     linhas.append("## Destaques")
-    linhas.append(
-        "Maior velocidade de venda: " + ", ".join(f"{s['sku']} ({s['produto']})" for s in destaques) + "."
-    )
+    linhas.append("Maior velocidade de venda: " + ", ".join(f"{s['sku']} ({s['produto']})" for s in destaques) + ".")
     sem_venda = [s for s in skus if s["velocidade_referencia"] == 0]
     if sem_venda:
         linhas.append("")
@@ -1429,8 +1443,7 @@ def _secao_saude_financeira(financeiro: dict) -> list[str]:
         f"**{_formatar_moeda(financeiro.get('faturamento_total_periodo'))}**",
         f"- Faturamento projetado para os próximos {horizonte} dias (no ritmo atual de vendas): "
         f"**{_formatar_moeda(financeiro.get('faturamento_projetado_horizonte'))}**",
-        f"- Desembolso imediato necessário para fechar todos os pedidos sugeridos: "
-        f"**{_formatar_moeda(custo_bruto)}**",
+        f"- Desembolso imediato necessário para fechar todos os pedidos sugeridos: **{_formatar_moeda(custo_bruto)}**",
     ]
 
     if custo_mensalizado is not None and custo_bruto is not None and abs(custo_mensalizado - custo_bruto) > 0.01:
@@ -1442,7 +1455,9 @@ def _secao_saude_financeira(financeiro: dict) -> list[str]:
             "mês de faturamento (o que exageraria o risco)."
         )
 
-    linhas.append(f"- Saldo projetado após as compras: **{_formatar_moeda(financeiro.get('saldo_projetado_apos_compras'))}**")
+    linhas.append(
+        f"- Saldo projetado após as compras: **{_formatar_moeda(financeiro.get('saldo_projetado_apos_compras'))}**"
+    )
 
     capital_total = financeiro.get("capital_total_imobilizado_reais")
     capital_excesso = financeiro.get("capital_em_excesso_reais")
@@ -1451,7 +1466,7 @@ def _secao_saude_financeira(financeiro: dict) -> list[str]:
         if capital_excesso:
             linhas.append(
                 f"  - Desse total, **{_formatar_moeda(capital_excesso)}** está parado em itens sem giro "
-                "(\"Excesso\") — ver seção \"Capital Parado\" abaixo."
+                '("Excesso") — ver seção "Capital Parado" abaixo.'
             )
 
     if percentual is not None:
@@ -1471,7 +1486,7 @@ def _secao_saude_financeira(financeiro: dict) -> list[str]:
             "fornecedor) duram vários meses, o impacto mensal ainda ultrapassa o faturamento "
             "projetado. Isso costuma acontecer quando vários SKUs estão críticos ao mesmo tempo, "
             "ou o faturamento do período é baixo. Considere priorizar primeiro os itens "
-            "\"Crítico\" da tabela abaixo, negociar prazo de pagamento com fornecedores, ou "
+            '"Crítico" da tabela abaixo, negociar prazo de pagamento com fornecedores, ou '
             "revisar se todas as quantidades sugeridas realmente precisam ser compradas de uma vez."
         )
     elif custo_mensalizado is not None and custo_bruto is not None and custo_mensalizado < custo_bruto:
@@ -1490,11 +1505,12 @@ def _secao_saude_financeira(financeiro: dict) -> list[str]:
             n_adiados = financeiro.get("n_skus_adiados_por_orcamento", 0)
             valor_adiado = financeiro.get("valor_adiado_por_orcamento", 0.0)
             linhas.append(
-                f"- **Plano ajustado ao teto de {_formatar_percentual(teto)}% do faturamento que você definiu.** Sem esse "
+                f"- **Plano ajustado ao teto de {_formatar_percentual(teto)}% do faturamento "
+                "que você definiu.** Sem esse "
                 f"teto, o plano completo comprometeria "
                 f"{f'{percentual_antes:.1f}%' if percentual_antes is not None else 'mais'} do faturamento "
                 f"projetado. Pra caber no limite, **{n_adiados} SKU(s)** foram adiados desta rodada "
-                f"(ver seção \"Adiado por Orçamento\" abaixo) — valor adiado: "
+                f'(ver seção "Adiado por Orçamento" abaixo) — valor adiado: '
                 f"**{_formatar_moeda(valor_adiado)}**. Nenhum SKU teve a quantidade reduzida pela "
                 "metade: ou a compra inteira entra no plano, ou fica pra próxima rodada."
             )
@@ -1514,8 +1530,7 @@ def _construir_doc_compras(payload: dict) -> str:
     linhas = [
         f"# Plano de Compras — {payload['data_referencia']}",
         "",
-        "_Números calculados em Python. Este sistema apenas recomenda — nenhuma compra "
-        "é feita automaticamente._",
+        "_Números calculados em Python. Este sistema apenas recomenda — nenhuma compra é feita automaticamente._",
         "",
         f"- SKUs em risco crítico de ruptura: **{len(criticos)}**",
         f"- Custo total estimado das compras sugeridas: **{_formatar_moeda(custo_total)}**",
@@ -1530,12 +1545,14 @@ def _construir_doc_compras(payload: dict) -> str:
     )
     if a_comprar:
         linhas.append(
-            "| SKU | Produto | Quantidade Sugerida | Fornecedor Recomendado | Custo Estimado | Urgência | Previsão (confiança) | Justificativa |"
+            "| SKU | Produto | Quantidade Sugerida | Fornecedor Recomendado "
+            "| Custo Estimado | Urgência | Previsão (confiança) | Justificativa |"
         )
         linhas.append("|---|---|---|---|---|---|---|---|")
         for s in a_comprar:
             linhas.append(
-                "| {sku} | {produto} | {qtd} | {fornecedor} | {custo} | {urgencia} | {previsao} | {justificativa} |".format(
+                "| {sku} | {produto} | {qtd} | {fornecedor} | {custo} "
+                "| {urgencia} | {previsao} | {justificativa} |".format(
                     sku=s["sku"],
                     produto=s["produto"],
                     qtd=s["quantidade_sugerida"],
@@ -1595,7 +1612,9 @@ def _construir_doc_compras(payload: dict) -> str:
     if criticos:
         for s in criticos:
             data_ruptura = s.get("data_estimada_ruptura") or "indeterminada (estoque já zerado)"
-            linhas.append(f"- **{s['sku']} — {s['produto']}**: ruptura estimada em {data_ruptura}. {_justificativa(s, hoje)}")
+            linhas.append(
+                f"- **{s['sku']} — {s['produto']}**: ruptura estimada em {data_ruptura}. {_justificativa(s, hoje)}"
+            )
             if s.get("dentro_do_orcamento") is False:
                 linhas.append(
                     "  - **Atenção**: mesmo sendo crítico, esse SKU foi adiado por causa do teto de "
@@ -1603,7 +1622,8 @@ def _construir_doc_compras(payload: dict) -> str:
                 )
             if s.get("tem_multiplos_fornecedores") and s.get("comparativo_fornecedores"):
                 partes = [
-                    f"{f['fornecedor']} (custo {_formatar_moeda(f['custo_unitario'])}, lead time {f['lead_time_dias']}d)"
+                    f"{f['fornecedor']} (custo {_formatar_moeda(f['custo_unitario'])}, "
+                    f"lead time {f['lead_time_dias']}d)"
                     for f in s["comparativo_fornecedores"]
                 ]
                 linhas.append(f"  - Fornecedores disponíveis: {'; '.join(partes)}.")
@@ -1661,8 +1681,7 @@ def _resumo_curto(payload: dict) -> str:
     if percentual is not None:
         rotulo = CLASSIFICACAO_SAUDE_COMPRA_LABELS.get(financeiro.get("classificacao_saude_compra"), "")
         frase += (
-            f" O impacto mensal das compras sugeridas representa {percentual:.1f}% do faturamento "
-            f"projetado ({rotulo})."
+            f" O impacto mensal das compras sugeridas representa {percentual:.1f}% do faturamento projetado ({rotulo})."
         )
     return frase
 
@@ -1715,9 +1734,7 @@ def construir_resposta_historico(periodo_dados: dict) -> str:
 
     por_canal = periodo_dados.get("por_canal") or {}
     if por_canal:
-        partes_canal = [
-            f"{canal}: {_formatar_moeda(dados.get('faturamento'))}" for canal, dados in por_canal.items()
-        ]
+        partes_canal = [f"{canal}: {_formatar_moeda(dados.get('faturamento'))}" for canal, dados in por_canal.items()]
         linhas.append(f"- Por canal: {', '.join(partes_canal)}.")
 
     return "\n".join(linhas)
@@ -1800,9 +1817,7 @@ def _construir_documentos(payload: dict) -> dict[str, str]:
     }
 
 
-def _resposta_mock(
-    mensagem: str, payload: dict | None, arquivos_novos: bool
-) -> tuple[str, dict[str, str], str | None]:
+def _resposta_mock(mensagem: str, payload: dict | None, arquivos_novos: bool) -> tuple[str, dict[str, str], str | None]:
     periodo_solicitado = _detectar_periodo_mock(mensagem)
     if periodo_solicitado is not None:
         return (
@@ -1871,10 +1886,7 @@ def _montar_conteudo_usuario(mensagem: str, payload: dict | None, arquivos_novos
 # o modelo devolveu texto vazio ou em branco — raro, mas acontece. Sem isso,
 # o usuário via uma bolha de chat completamente vazia, sem nenhuma pista do
 # que houve, obrigando a perguntar "funcionou?" de novo.
-_RESPOSTA_VAZIA_FALLBACK = (
-    "Não consegui gerar uma resposta dessa vez. Pode reformular a pergunta "
-    "ou tentar de novo?"
-)
+_RESPOSTA_VAZIA_FALLBACK = "Não consegui gerar uma resposta dessa vez. Pode reformular a pergunta ou tentar de novo?"
 
 
 def _parsear_decisao_chat(texto: str) -> tuple[bool, str | None, str]:
@@ -1969,9 +1981,7 @@ def _criar_cliente(timeout: float, max_retries: int | None = None):
     (ver src/config_ia.py)."""
     import anthropic
 
-    return anthropic.Anthropic(
-        timeout=timeout, max_retries=MAX_RETENTATIVAS_IA if max_retries is None else max_retries
-    )
+    return anthropic.Anthropic(timeout=timeout, max_retries=MAX_RETENTATIVAS_IA if max_retries is None else max_retries)
 
 
 def _textos_do_historico(historico: list[dict] | None) -> list[str]:
@@ -2003,7 +2013,11 @@ def _conferir_resposta_ia(
     if resultado.ok:
         return reply
     logger.warning("Resposta da IA descartada: itens que não batem com os dados: %s", resultado.resumo())
-    base = _resumo_curto(payload) if payload and payload.get("skus") is not None and "total_skus_analisados" in payload else ""
+    base = (
+        _resumo_curto(payload)
+        if payload and payload.get("skus") is not None and "total_skus_analisados" in payload
+        else ""
+    )
     return (
         "Conferi a resposta da IA contra os seus dados e ela trouxe "
         f"{len(resultado.numeros_invalidos) + len(resultado.skus_invalidos)} valor(es) que não batem com eles. "
@@ -2015,8 +2029,7 @@ def _conferir_resposta_ia(
 def _resposta_sem_ia(mensagem: str, payload: dict, exc: Exception) -> tuple[str, dict[str, str], None, dict]:
     tempo = "demorou demais para responder" if "Timeout" in type(exc).__name__ else "não respondeu agora"
     reply = (
-        f"A IA {tempo}, então esta resposta tem só as contas do Alfred (nada escrito pela IA): "
-        f"{_resumo_curto(payload)}"
+        f"A IA {tempo}, então esta resposta tem só as contas do Alfred (nada escrito pela IA): {_resumo_curto(payload)}"
     )
     documentos = _construir_documentos(payload) if _pede_analise(mensagem) else {}
     if documentos:
@@ -2089,8 +2102,10 @@ def gerar_resposta_chat(
     for _ in range(MAX_RODADAS_TOOL_USE):
         # `prazo` (relógio monotônico) = fim do orçamento de tempo do pedido
         # (api/index.py). Cada chamada usa só o tempo que ainda sobra.
-        plano = (TIMEOUT_SEGUNDOS_CHAT, None) if prazo is None else planejar_chamada(
-            prazo - time.monotonic(), TIMEOUT_SEGUNDOS_CHAT
+        plano = (
+            (TIMEOUT_SEGUNDOS_CHAT, None)
+            if prazo is None
+            else planejar_chamada(prazo - time.monotonic(), TIMEOUT_SEGUNDOS_CHAT)
         )
         if plano is None:
             registro_uso["ia_falhou"] = True

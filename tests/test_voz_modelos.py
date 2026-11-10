@@ -124,7 +124,8 @@ def test_notebook_lento_e_barulhento_responde_em_tempo_real(motores, tmp_path, m
     monkeypatch.setenv("ALFRED_VOZ_CONFIG", str(tmp_path / "voz.json"))
     base, falante, pergunta = motores
     rng = np.random.default_rng(2)
-    ruido = lambda n: rng.normal(0, 0.007, n).astype(np.float32)  # chiado acima do antigo limite fixo (0.006)
+    def ruido(n):  # chiado acima do antigo limite fixo (0.006)
+        return rng.normal(0, 0.007, n).astype(np.float32)
     fala = _para_16k(falante.sintetizar("Alfred, o que eu preciso comprar esta semana?", "pm_alex"))
     fala = fala / np.abs(fala).max() * 0.05
     audio = np.concatenate([ruido(6 * TAXA_MICROFONE), fala + ruido(len(fala)), ruido(8 * TAXA_MICROFONE)])

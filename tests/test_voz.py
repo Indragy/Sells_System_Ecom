@@ -12,11 +12,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "api"))
 
+import index  # noqa: E402
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-import index  # noqa: E402
 from voz import config as config_voz  # noqa: E402
 from voz import servico as servico_mod  # noqa: E402
 from voz.motores import DetectorWhisper, contem_alfred, remover_chamada  # noqa: E402

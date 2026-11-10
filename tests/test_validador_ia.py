@@ -89,6 +89,7 @@ def test_chat_mantem_resposta_correta(monkeypatch):
 
 def _payload_real():
     import pandas as pd
+
     from analysis import analisar_skus
     from ingest import carregar_dados
 

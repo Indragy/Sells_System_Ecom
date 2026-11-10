@@ -17,12 +17,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "api"))
 
+import index  # noqa: E402
 import pytest
 from fastapi.testclient import TestClient
 
 import assinatura  # noqa: E402
 import auth  # noqa: E402
-import index  # noqa: E402
 
 SEGREDO = "whsec_teste_segredo"
 TOKENS = {"token-a": "empresa-a", "token-b": "empresa-b"}

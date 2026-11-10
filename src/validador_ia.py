@@ -12,6 +12,7 @@ mas citado no lugar errado (ex.: a quantidade de um SKU atribuída a outro).
 Para isso os documentos com as tabelas são sempre montados em Python, nunca
 pela IA.
 """
+
 from __future__ import annotations
 
 import bisect
@@ -143,7 +144,9 @@ def _contagens_do_payload(payload: dict, permitidos: _Permitidos) -> None:
                 contagem[s[chave]] = contagem.get(s[chave], 0) + 1
         for n in contagem.values():
             permitidos.adicionar_numero(float(n))
-    permitidos.adicionar_numero(float(sum(1 for s in skus if isinstance(s, dict) and (s.get("quantidade_sugerida") or 0) > 0)))
+    permitidos.adicionar_numero(
+        float(sum(1 for s in skus if isinstance(s, dict) and (s.get("quantidade_sugerida") or 0) > 0))
+    )
     for n in (0, 1, 2, 3):  # "um", "dois", "três documentos" — sem peso de decisão
         permitidos.adicionar_numero(float(n))
 
@@ -206,5 +209,8 @@ def validar_texto(texto: str, payload: dict | None, extras: list[str] | None = N
         if not any(_proximo(v * fator, ordenados, tolerancia) for v in _interpretacoes(bruto)):
             numeros_invalidos.append(bruto)
 
-    return ResultadoValidacao(ok=not numeros_invalidos and not skus_invalidos,
-                              numeros_invalidos=numeros_invalidos, skus_invalidos=skus_invalidos)
+    return ResultadoValidacao(
+        ok=not numeros_invalidos and not skus_invalidos,
+        numeros_invalidos=numeros_invalidos,
+        skus_invalidos=skus_invalidos,
+    )

@@ -14,6 +14,7 @@
       "Alfred" transcrevendo trechos curtos com o mesmo whisper — funciona
       em português sem treino, ao custo de mais processamento.
 """
+
 from __future__ import annotations
 
 import difflib
@@ -133,7 +134,7 @@ def _baixar_kokoro() -> tuple[str, str]:
                     marcos.add(pct // 10)
                     print(f"  Baixando a voz do Alfred ({nome}): {pct}%", flush=True)
 
-            urllib.request.urlretrieve(_URL_KOKORO + nome, parcial, progresso)
+            urllib.request.urlretrieve(_URL_KOKORO + nome, parcial, progresso)  # noqa: S310 — URL vem da configuração do servidor (https), nunca do usuário
             if os.path.getsize(parcial) != tamanho:
                 os.remove(parcial)
                 raise OSError(f"download incompleto do modelo de voz ({nome})")

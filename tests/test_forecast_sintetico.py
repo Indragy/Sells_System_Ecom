@@ -29,7 +29,7 @@ def cenario():
     dados = gerar_historico_sintetico(n_skus_por_categoria=6, dias=800, seed=42)
     corte = dados.hoje - pd.Timedelta(days=30)
     vendas = dados.vendas[dados.vendas["data"] < corte]
-    categorias = dict(zip(dados.estoque["sku"], dados.estoque["categoria"]))
+    categorias = dict(zip(dados.estoque["sku"], dados.estoque["categoria"], strict=False))
     eventos = f.carregar_calendario_comercial(RAIZ / "data" / "calendario_comercial.json")
     contexto = f.calcular_contexto_previsao(vendas, categorias, corte, eventos)
     previsoes = {

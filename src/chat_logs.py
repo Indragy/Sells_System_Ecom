@@ -15,6 +15,7 @@ NUNCA o texto da pergunta, da resposta, o conteúdo das planilhas ou o
 payload de análise. Não existe motivo para reter o teor de uma conversa que
 ninguém vai revisar; o que o dashboard usa é só a contagem por categoria.
 """
+
 from __future__ import annotations
 
 from historico import HistoricoIndisponivel, _obter_client

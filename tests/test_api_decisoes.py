@@ -12,9 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "api"))
 
 import pytest
 from fastapi.testclient import TestClient
+from index import app  # noqa: E402
 
 import decisoes  # noqa: E402
-from index import app  # noqa: E402
 
 VENDAS_CSV_LINHAS = ["data,sku,canal,quantidade,preco_unitario"]
 for _i in range(40):

@@ -19,7 +19,6 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from forecast import (  # noqa: E402
-    ContextoPrevisao,
     EventoComercial,
     calcular_contexto_previsao,
     calcular_demanda_base,

@@ -15,6 +15,7 @@ reforçado explicitamente no prompt enviado ao modelo.
 Este módulo não lê arquivos nem chama APIs externas: recebe os DataFrames já
 validados por `ingest.py` e devolve DataFrames/estruturas com os resultados.
 """
+
 from __future__ import annotations
 
 import math
@@ -219,10 +220,10 @@ def calcular_velocidade_vendas(vendas: pd.DataFrame, hoje: pd.Timestamp) -> pd.D
             df[f"velocidade_{janela}d_{canal_sufixo}"] = df.index.map(qtd_por_sku).fillna(0.0)
 
     pesos_soma = sum(PESOS_VELOCIDADE_REFERENCIA.values())
-    df["velocidade_referencia"] = sum(
-        df[f"velocidade_{janela}d_total"] * peso
-        for janela, peso in PESOS_VELOCIDADE_REFERENCIA.items()
-    ) / pesos_soma
+    df["velocidade_referencia"] = (
+        sum(df[f"velocidade_{janela}d_total"] * peso for janela, peso in PESOS_VELOCIDADE_REFERENCIA.items())
+        / pesos_soma
+    )
 
     return df
 
@@ -530,7 +531,9 @@ def calcular_taxas_venda_por_sku(vendas: pd.DataFrame, taxas_canais: dict[str, d
     if vendas.empty:
         return pd.DataFrame(columns=colunas)
     df = vendas[["sku", "canal", "quantidade", "preco_unitario"]].copy()
-    explicitas = [c for c in ("taxa_marketplace", "comissao_percentual", "tarifa_fixa", "frete_vendedor") if c in vendas]
+    explicitas = [
+        c for c in ("taxa_marketplace", "comissao_percentual", "tarifa_fixa", "frete_vendedor") if c in vendas
+    ]
     tem_explicita = pd.Series(False, index=df.index)
     taxa_explicita = pd.Series(0.0, index=df.index)
     for coluna in explicitas:
@@ -552,7 +555,9 @@ def calcular_taxas_venda_por_sku(vendas: pd.DataFrame, taxas_canais: dict[str, d
         )
 
     taxa_config = pd.Series(
-        [_taxa_config(c, p) for c, p in zip(df["canal"], df["preco_unitario"])], index=df.index, dtype="float64"
+        [_taxa_config(c, p) for c, p in zip(df["canal"], df["preco_unitario"], strict=False)],
+        index=df.index,
+        dtype="float64",
     )
     df["taxa"] = taxa_explicita.where(tem_explicita, taxa_config)
     df["conhecida"] = df["taxa"].notna()
@@ -855,11 +860,9 @@ def analisar_skus(
     # como os testes) pode não ter a coluna — nesse caso ninguém herda
     # fator sazonal de categoria, só da loja (ver `forecast.escolher_fator_sazonal`).
     categoria_por_sku = (
-        dict(zip(estoque["sku"], estoque["categoria"])) if "categoria" in estoque.columns else {}
+        dict(zip(estoque["sku"], estoque["categoria"], strict=False)) if "categoria" in estoque.columns else {}
     )
-    contexto_previsao = forecast.calcular_contexto_previsao(
-        vendas, categoria_por_sku, hoje, eventos_comerciais or []
-    )
+    contexto_previsao = forecast.calcular_contexto_previsao(vendas, categoria_por_sku, hoje, eventos_comerciais or [])
     series_diarias_por_sku = forecast.construir_series_diarias_por_sku(vendas, hoje)
 
     linhas = []
@@ -871,8 +874,10 @@ def analisar_skus(
         if fornecedores_sku is None or fornecedores_sku.empty:
             raise ValueError(f"SKU {sku} não possui fornecedor cadastrado.")
 
-        vel_row = velocidades.loc[sku] if sku in velocidades.index else pd.Series(
-            {f"velocidade_{j}d_total": 0.0 for j in JANELAS_DIAS} | {"velocidade_referencia": 0.0}
+        vel_row = (
+            velocidades.loc[sku]
+            if sku in velocidades.index
+            else pd.Series({f"velocidade_{j}d_total": 0.0 for j in JANELAS_DIAS} | {"velocidade_referencia": 0.0})
         )
         velocidade_referencia_baseline = float(vel_row["velocidade_referencia"])
 
@@ -918,7 +923,7 @@ def analisar_skus(
                 serie_diaria_precalculada=series_diarias_por_sku.get(sku),
             )
             velocidade_referencia = previsao.previsao_central
-        except Exception as exc:  # motor novo nunca pode derrubar a análise
+        except Exception as exc:  # noqa: BLE001 — motor novo nunca pode derrubar a análise
             previsao = forecast.PrevisaoDemanda(
                 previsao_central=velocidade_referencia_baseline,
                 previsao_pessimista=velocidade_referencia_baseline,
@@ -1034,9 +1039,7 @@ def analisar_skus(
                 taxa_venda_unitaria = float(taxa)
             margem_inclui_taxas = taxa_venda_unitaria is not None and cobertura_taxas >= 0.999
         margem_estimada = (
-            margem_bruta - taxa_venda_unitaria
-            if (margem_bruta is not None and margem_inclui_taxas)
-            else margem_bruta
+            margem_bruta - taxa_venda_unitaria if (margem_bruta is not None and margem_inclui_taxas) else margem_bruta
         )
         margem_percentual = (
             margem_estimada / preco_venda_medio if margem_estimada is not None and preco_venda_medio else None
@@ -1151,9 +1154,11 @@ def analisar_skus(
         # produto que mais fatura nunca pode faltar), depois menor cobertura.
         resumo["_ordem_urgencia"] = resumo["urgencia"].map(ordem_urgencia)
         resumo["_ordem_abc"] = resumo["classe_abc"].map({"A": 0, "B": 1, "C": 2}).fillna(2)
-        resumo = resumo.sort_values(
-            ["_ordem_urgencia", "_ordem_abc", "cobertura_dias"], na_position="last", kind="stable"
-        ).drop(columns=["_ordem_urgencia", "_ordem_abc"]).reset_index(drop=True)
+        resumo = (
+            resumo.sort_values(["_ordem_urgencia", "_ordem_abc", "cobertura_dias"], na_position="last", kind="stable")
+            .drop(columns=["_ordem_urgencia", "_ordem_abc"])
+            .reset_index(drop=True)
+        )
 
     financeiro = calcular_indicadores_financeiros(vendas, resumo)
 
@@ -1218,9 +1223,7 @@ def calcular_preco_venda(
     Levanta `ErroPrecificacao` se despesas% + comissão% + margem% somar
     100% ou mais (não existe preço que resolva essa conta).
     """
-    custo_aquisicao = custo_produto * (
-        1 + frete_entrada_percentual / 100 + impostos_compra_percentual / 100
-    )
+    custo_aquisicao = custo_produto * (1 + frete_entrada_percentual / 100 + impostos_compra_percentual / 100)
     custos_reais_por_unidade = custo_aquisicao + embalagem_reais + taxa_fixa_canal
 
     soma_percentuais = (despesas_percentual + comissao_percentual + margem_desejada_percentual) / 100
@@ -1235,14 +1238,12 @@ def calcular_preco_venda(
 
     soma_percentuais_sem_margem = (despesas_percentual + comissao_percentual) / 100
     preco_minimo = (
-        custos_reais_por_unidade / (1 - soma_percentuais_sem_margem)
-        if soma_percentuais_sem_margem < 1
-        else None
+        custos_reais_por_unidade / (1 - soma_percentuais_sem_margem) if soma_percentuais_sem_margem < 1 else None
     )
 
-    lucro_reais_por_unidade = preco_venda - custos_reais_por_unidade - preco_venda * (
-        despesas_percentual + comissao_percentual
-    ) / 100
+    lucro_reais_por_unidade = (
+        preco_venda - custos_reais_por_unidade - preco_venda * (despesas_percentual + comissao_percentual) / 100
+    )
 
     return {
         "custo_aquisicao_reais": custo_aquisicao,

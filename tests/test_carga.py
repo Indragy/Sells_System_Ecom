@@ -26,9 +26,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from ai_report import _resumo_curto, montar_payload  # noqa: E402
-from validador_ia import validar_texto  # noqa: E402
 from analysis import analisar_skus  # noqa: E402
 from ingest import carregar_dados  # noqa: E402
+from validador_ia import validar_texto  # noqa: E402
 
 N_SKUS = 5_000
 CNPJS = ("CNPJ 11.111.111/0001-11", "CNPJ 22.222.222/0001-22", "CNPJ 33.333.333/0001-33")

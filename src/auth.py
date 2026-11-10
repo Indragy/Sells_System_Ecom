@@ -19,6 +19,7 @@ há login: todas as requisições viram o usuário local `USUARIO_DEV`. Em
 produção isso é proibido — `api/index.py` se recusa a subir sem as chaves
 (ver `_validar_configuracao_producao`).
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -89,12 +90,12 @@ def _extrair_token(authorization: str | None) -> str:
 
 def _consultar_supabase(token: str) -> dict:
     url = os.environ["SUPABASE_URL"].rstrip("/") + "/auth/v1/user"
-    requisicao = urllib.request.Request(
+    requisicao = urllib.request.Request(  # noqa: S310 — URL vem da configuração do servidor (https), nunca do usuário
         url,
         headers={"apikey": os.environ["SUPABASE_ANON_KEY"], "Authorization": f"Bearer {token}"},
     )
     try:
-        with urllib.request.urlopen(requisicao, timeout=_TIMEOUT_SEGUNDOS) as resposta:
+        with urllib.request.urlopen(requisicao, timeout=_TIMEOUT_SEGUNDOS) as resposta:  # noqa: S310 — URL vem da configuração do servidor (https), nunca do usuário
             return json.loads(resposta.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         if exc.code in (401, 403):

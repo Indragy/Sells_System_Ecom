@@ -1,6 +1,7 @@
 """Transforma a resposta do chat (markdown) em texto bom de ouvir: sem
 tabelas, blocos de código, símbolos de formatação nem links crus. A resposta
 completa continua sempre no chat — a fala é um resumo do que está escrito."""
+
 from __future__ import annotations
 
 import re
@@ -20,7 +21,7 @@ def limpar_para_fala(markdown: str, limite: int = LIMITE_CARACTERES) -> str:
         crua = re.sub(r"^[-*+]\s+", "", crua)  # marcadores de lista
         crua = re.sub(r"^\d+[.)]\s+", "", crua)  # listas numeradas
         linhas.append(crua)
-    texto = " ".join(l for l in linhas if l)
+    texto = " ".join(linha for linha in linhas if linha)
     texto = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", texto)  # imagens
     texto = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", texto)  # links: fica só o texto
     texto = re.sub(r"https?://\S+", " ", texto)
@@ -31,7 +32,7 @@ def limpar_para_fala(markdown: str, limite: int = LIMITE_CARACTERES) -> str:
     if len(texto) > limite:
         corte = texto[:limite]
         fim_frase = max(corte.rfind(". "), corte.rfind("! "), corte.rfind("? "))
-        texto = (corte[: fim_frase + 1] if fim_frase > limite // 3 else corte.rsplit(" ", 1)[0] + "...")
+        texto = corte[: fim_frase + 1] if fim_frase > limite // 3 else corte.rsplit(" ", 1)[0] + "..."
         texto += " O restante está no chat."
     return texto
 

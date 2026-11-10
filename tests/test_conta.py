@@ -9,12 +9,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "api"))
 
+import index  # noqa: E402
 import pytest
 from fastapi.testclient import TestClient
 
 import auth  # noqa: E402
 import conta  # noqa: E402
-import index  # noqa: E402
 
 EMPRESA = {
     "ALFRED_EMPRESA_RAZAO_SOCIAL": "Exemplo Tecnologia Ltda",

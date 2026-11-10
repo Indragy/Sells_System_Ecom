@@ -21,6 +21,7 @@ Sem `STRIPE_SECRET_KEY`/`STRIPE_PRICE_ID`/`STRIPE_WEBHOOK_SECRET`
 (desenvolvimento local, testes) não há cobrança: tudo fica liberado. Em
 produção o app se recusa a subir sem elas (ver api/index.py).
 """
+
 from __future__ import annotations
 
 import json
@@ -137,7 +138,9 @@ def criar_portal(tenant_id: str, url_base: str) -> str:
     if not assinatura.get("stripe_customer_id"):
         raise AssinaturaIndisponivel("Esta conta ainda não tem assinatura para gerenciar.")
     stripe = _stripe()
-    sessao = stripe.billing_portal.Session.create(customer=assinatura["stripe_customer_id"], return_url=f"{url_base}/app")
+    sessao = stripe.billing_portal.Session.create(
+        customer=assinatura["stripe_customer_id"], return_url=f"{url_base}/app"
+    )
     return sessao.url
 
 
@@ -189,7 +192,7 @@ def _como_dict(objeto_stripe) -> dict:
 
 def _assinatura_da_fatura(fatura) -> str | None:
     # Versões novas da API do Stripe movem o id para parent.subscription_details.
-    detalhes = ((fatura.get("parent") or {}).get("subscription_details") or {})
+    detalhes = (fatura.get("parent") or {}).get("subscription_details") or {}
     return fatura.get("subscription") or detalhes.get("subscription")
 
 
@@ -201,7 +204,9 @@ def processar_webhook(corpo: bytes, cabecalho_assinatura: str | None) -> str:
 
     try:
         stripe.WebhookSignature.verify_header(
-            corpo.decode("utf-8"), cabecalho_assinatura or "", os.environ["STRIPE_WEBHOOK_SECRET"],
+            corpo.decode("utf-8"),
+            cabecalho_assinatura or "",
+            os.environ["STRIPE_WEBHOOK_SECRET"],
             stripe.Webhook.DEFAULT_TOLERANCE,
         )
         # Só depois de conferida a assinatura o corpo é lido.

@@ -19,13 +19,14 @@ se o Redis não responder, na memória de cada instância (proteção contra
 abuso, não uma cota exata). O login em si (senha) é limitado pelo próprio
 Supabase Auth.
 """
+
 from __future__ import annotations
 
 import html
 import json
 import os
-import urllib.request
 import time
+import urllib.request
 import uuid
 from collections import defaultdict, deque
 from pathlib import Path
@@ -83,7 +84,7 @@ _TIMEOUT_REDIS_SEGUNDOS = 1.5
 
 def _enviar_upstash(url: str, token: str, comandos: list[list]) -> list[dict]:
     """Executa comandos no Redis do Upstash numa só ida (endpoint /pipeline)."""
-    pedido = urllib.request.Request(
+    pedido = urllib.request.Request(  # noqa: S310 — URL vem da configuração do servidor (https), nunca do usuário
         url.rstrip("/") + "/pipeline",
         data=json.dumps(comandos).encode("utf-8"),
         headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
@@ -172,9 +173,7 @@ def resposta_de_erro(request: Request, codigo: int, id_requisicao: str, pasta_pu
         }.items():
             pagina = pagina.replace("{{" + marcador + "}}", html.escape(valor))
         return HTMLResponse(pagina, status_code=codigo)
-    return JSONResponse(
-        {"detail": f"{titulo}. {mensagem}", "codigo_atendimento": id_requisicao}, status_code=codigo
-    )
+    return JSONResponse({"detail": f"{titulo}. {mensagem}", "codigo_atendimento": id_requisicao}, status_code=codigo)
 
 
 def instalar(app: FastAPI, pasta_publica: Path) -> None:
@@ -198,7 +197,7 @@ def instalar(app: FastAPI, pasta_publica: Path) -> None:
                     bloqueado = _contar_no_redis(chave, janela) > maximo
                 if caminho.startswith("/api/") and _ler_do_redis(chave_falhas) >= maximo_falhas:
                     bloqueado = True
-            except Exception as exc:  # Redis fora do ar nunca derruba o Alfred
+            except Exception as exc:  # noqa: BLE001 — Redis fora do ar nunca derruba o Alfred
                 registrar("aviso", "limite_redis_indisponivel", excecao=exc, requisicao=id_requisicao)
                 usar_redis = False
                 bloqueado = False
@@ -218,14 +217,14 @@ def instalar(app: FastAPI, pasta_publica: Path) -> None:
         else:
             try:
                 resposta = await call_next(request)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 — falha aqui é registrada e nunca derruba o fluxo principal
                 registrar("erro", "erro_inesperado", excecao=exc, requisicao=id_requisicao, rota=caminho)
                 resposta = resposta_de_erro(request, 500, id_requisicao, pasta_publica)
             if resposta.status_code == 401:
                 if usar_redis:
                     try:
                         _contar_no_redis(chave_falhas, janela_falhas)
-                    except Exception as exc:
+                    except Exception as exc:  # noqa: BLE001 — falha aqui é registrada e nunca derruba o fluxo principal
                         registrar("aviso", "limite_redis_indisponivel", excecao=exc, requisicao=id_requisicao)
                         fila_falhas.append(agora)
                 else:

@@ -10,11 +10,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "api"))
 
+import index  # noqa: E402
 import pytest
 from fastapi.testclient import TestClient
 
 import auth  # noqa: E402
-import index  # noqa: E402
 
 USUARIOS = {
     "token-da-empresa-a": {"id": "uuid-empresa-a", "email": "compras@empresa-a.com"},

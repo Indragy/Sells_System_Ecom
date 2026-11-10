@@ -6,6 +6,7 @@ CLI do agente de compras: roda o pipeline completo.
 O sistema NUNCA compra sozinho: o resultado é sempre um relatório com
 sugestões para um humano decidir.
 """
+
 from __future__ import annotations
 
 import sys
@@ -30,9 +31,7 @@ app = typer.Typer(add_completion=False, help="Alfred — agente de IA para o set
 def rodar(
     vendas: Path = typer.Option(ROOT_DIR / "data" / "vendas.csv", help="Caminho do CSV de vendas."),
     estoque: Path = typer.Option(ROOT_DIR / "data" / "estoque.csv", help="Caminho do CSV de estoque."),
-    fornecedores: Path = typer.Option(
-        ROOT_DIR / "data" / "fornecedores.csv", help="Caminho do CSV de fornecedores."
-    ),
+    fornecedores: Path = typer.Option(ROOT_DIR / "data" / "fornecedores.csv", help="Caminho do CSV de fornecedores."),
     saida_dir: Path = typer.Option(ROOT_DIR / "output", help="Diretório onde salvar o relatório."),
     modelo: str = typer.Option(None, help="Modelo da Anthropic a usar (padrão: ANTHROPIC_MODEL ou claude-sonnet-5)."),
 ) -> None:

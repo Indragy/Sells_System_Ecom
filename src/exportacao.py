@@ -10,6 +10,7 @@ usada só para gerar PDF via `platypus` (Paragraph/Table/SimpleDocTemplate).
 `openpyxl` (XLSX) já era dependência existente, usada antes só para leitura
 de planilhas anexadas no chat (ver `ingest.py`).
 """
+
 from __future__ import annotations
 
 import re

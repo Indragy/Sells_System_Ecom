@@ -1,0 +1,27 @@
+# Regras do linter (CI exige zero erros). Escolha explícita, para não
+# depender do conjunto padrão de cada versão do ruff.
+line-length = 120
+target-version = "py310"
+extend-exclude = ["alfred-saas", "alfred-mcp", "output"]
+
+[lint]
+select = [
+  "E",    # pycodestyle (erros)
+  "W",    # pycodestyle (avisos)
+  "F",    # pyflakes: nome indefinido, import/variável sem uso
+  "I",    # ordem dos imports
+  "B",    # bugbear: armadilhas comuns
+  "UP",   # sintaxe moderna
+  "S",    # bandit: segurança
+  "BLE",  # except genérico precisa ser intencional
+]
+ignore = [
+  "B008",  # FastAPI usa Form()/File()/Header() como valor padrão — é o padrão do framework
+  "S101",  # assert é o jeito de testar no pytest
+  "S311",  # random só para dados sintéticos, nunca criptografia
+]
+
+[lint.per-file-ignores]
+"tests/**" = ["S", "BLE", "E501", "E741"]
+"avaliacao/**" = ["BLE", "E501", "S"]
+"scripts/**" = ["S603", "S607"]

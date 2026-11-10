@@ -45,6 +45,7 @@ manteria (cobertura de até `HORIZONTE_COBERTURA_ALVO_DIAS` dias de venda +
 estoque de segurança) — a diferença, em R$, é o capital parado acima do
 que seria necessário.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -85,7 +86,7 @@ PREMISSAS_BACKTEST = [
     "realizado), nunca o faturamento bruto da venda perdida.",
     "O capital em excesso evitável não é simulado dia a dia (ver acima, "
     "'Metodologia — capital em excesso'): é a diferença entre o estoque atual "
-    "e um nível-alvo saudável, só para SKUs já classificados \"Excesso\" hoje.",
+    'e um nível-alvo saudável, só para SKUs já classificados "Excesso" hoje.',
 ]
 
 
@@ -134,7 +135,12 @@ def _simular_ruptura_sku(
     n_dias = len(dias)
 
     if n_dias == 0:
-        return {"dias_ruptura_real": 0, "dias_ruptura_simulado": 0, "dias_ruptura_evitados": 0, "r_evitado_ruptura_reais": 0.0}
+        return {
+            "dias_ruptura_real": 0,
+            "dias_ruptura_simulado": 0,
+            "dias_ruptura_evitados": 0,
+            "r_evitado_ruptura_reais": 0.0,
+        }
 
     # Reconstrução retroativa da trajetória REAL (sem Alfred) — ver
     # analysis.reconstruir_estoque_retroativo (mesma lógica usada por
@@ -488,9 +494,7 @@ def _calcular_velocidades_rolling_origin(
     for checkpoint in checkpoints:
         vendas_corte = vendas_historico[vendas_historico["data"] < checkpoint]
 
-        velocidades_baseline = (
-            calcular_velocidade_vendas(vendas_corte, checkpoint) if not vendas_corte.empty else None
-        )
+        velocidades_baseline = calcular_velocidade_vendas(vendas_corte, checkpoint) if not vendas_corte.empty else None
 
         contexto = forecast.calcular_contexto_previsao(
             vendas_corte, categoria_por_sku, checkpoint, eventos_comerciais or [], janela_dias=janela_dias
@@ -520,7 +524,7 @@ def _calcular_velocidades_rolling_origin(
                     serie_diaria_precalculada=series_novo.get(sku),
                 )
                 novo_por_sku[sku][checkpoint] = previsao.previsao_central
-            except Exception:
+            except Exception:  # noqa: BLE001 — falha aqui é registrada e nunca derruba o fluxo principal
                 novo_por_sku[sku][checkpoint] = velocidade_baseline
 
     return baseline_por_sku, novo_por_sku
@@ -554,7 +558,7 @@ def executar_backtest_comparativo(
     skus = list(resumo_por_sku.index)
 
     categoria_por_sku = (
-        dict(zip(estoque["sku"], estoque["categoria"])) if "categoria" in estoque.columns else {}
+        dict(zip(estoque["sku"], estoque["categoria"], strict=False)) if "categoria" in estoque.columns else {}
     )
 
     baseline_por_sku, novo_por_sku = _calcular_velocidades_rolling_origin(
@@ -672,7 +676,10 @@ def executar_backtest_comparativo(
             }
         )
 
-        for chave_comp, comp in (("componentes_wape_baseline", componentes_baseline), ("componentes_wape_novo", componentes_novo)):
+        for chave_comp, comp in (
+            ("componentes_wape_baseline", componentes_baseline),
+            ("componentes_wape_novo", componentes_novo),
+        ):
             for campo in ("soma_real", "soma_erro_abs", "soma_erro_assinado", "n_dias"):
                 totais_acumulado[chave_comp][campo] += comp[campo]
         totais_acumulado["r_evitado_ruptura_baseline"] += r_evitado_ruptura_baseline
@@ -683,8 +690,18 @@ def executar_backtest_comparativo(
         grupo = por_categoria_acumulado.setdefault(
             categoria,
             {
-                "componentes_wape_baseline": {"soma_real": 0.0, "soma_erro_abs": 0.0, "soma_erro_assinado": 0.0, "n_dias": 0},
-                "componentes_wape_novo": {"soma_real": 0.0, "soma_erro_abs": 0.0, "soma_erro_assinado": 0.0, "n_dias": 0},
+                "componentes_wape_baseline": {
+                    "soma_real": 0.0,
+                    "soma_erro_abs": 0.0,
+                    "soma_erro_assinado": 0.0,
+                    "n_dias": 0,
+                },
+                "componentes_wape_novo": {
+                    "soma_real": 0.0,
+                    "soma_erro_abs": 0.0,
+                    "soma_erro_assinado": 0.0,
+                    "n_dias": 0,
+                },
                 "r_evitado_ruptura_baseline": 0.0,
                 "r_evitado_ruptura_novo": 0.0,
                 "r_evitado_excesso_baseline": 0.0,
@@ -692,7 +709,10 @@ def executar_backtest_comparativo(
                 "n_skus": 0,
             },
         )
-        for chave_comp, comp in (("componentes_wape_baseline", componentes_baseline), ("componentes_wape_novo", componentes_novo)):
+        for chave_comp, comp in (
+            ("componentes_wape_baseline", componentes_baseline),
+            ("componentes_wape_novo", componentes_novo),
+        ):
             for campo in ("soma_real", "soma_erro_abs", "soma_erro_assinado", "n_dias"):
                 grupo[chave_comp][campo] += comp[campo]
         grupo["r_evitado_ruptura_baseline"] += r_evitado_ruptura_baseline
@@ -702,11 +722,21 @@ def executar_backtest_comparativo(
         grupo["n_skus"] += 1
 
     colunas_por_sku = [
-        "sku", "categoria", "wape_baseline", "wape_novo", "bias_baseline", "bias_novo",
-        "dias_ruptura_real", "dias_ruptura_evitados_baseline", "dias_ruptura_evitados_novo",
-        "r_evitado_ruptura_baseline", "r_evitado_ruptura_novo",
-        "r_evitado_excesso_baseline", "r_evitado_excesso_novo",
-        "r_negocio_total_baseline", "r_negocio_total_novo",
+        "sku",
+        "categoria",
+        "wape_baseline",
+        "wape_novo",
+        "bias_baseline",
+        "bias_novo",
+        "dias_ruptura_real",
+        "dias_ruptura_evitados_baseline",
+        "dias_ruptura_evitados_novo",
+        "r_evitado_ruptura_baseline",
+        "r_evitado_ruptura_novo",
+        "r_evitado_excesso_baseline",
+        "r_evitado_excesso_novo",
+        "r_negocio_total_baseline",
+        "r_negocio_total_novo",
     ]
     por_sku = pd.DataFrame(linhas, columns=colunas_por_sku)
 
@@ -729,8 +759,10 @@ def executar_backtest_comparativo(
                 "r_negocio_total_baseline": r_negocio_baseline,
                 "r_negocio_total_novo": r_negocio_novo,
                 "metodo_vencedor_categoria": (
-                    "novo" if r_negocio_novo > r_negocio_baseline
-                    else "baseline" if r_negocio_baseline > r_negocio_novo
+                    "novo"
+                    if r_negocio_novo > r_negocio_baseline
+                    else "baseline"
+                    if r_negocio_baseline > r_negocio_novo
                     else "empate"
                 ),
             }
@@ -738,10 +770,19 @@ def executar_backtest_comparativo(
     por_categoria = pd.DataFrame(
         linhas_categoria,
         columns=[
-            "categoria", "n_skus", "wape_baseline", "wape_novo", "bias_baseline", "bias_novo",
-            "r_evitado_ruptura_baseline", "r_evitado_ruptura_novo",
-            "r_evitado_excesso_baseline", "r_evitado_excesso_novo",
-            "r_negocio_total_baseline", "r_negocio_total_novo", "metodo_vencedor_categoria",
+            "categoria",
+            "n_skus",
+            "wape_baseline",
+            "wape_novo",
+            "bias_baseline",
+            "bias_novo",
+            "r_evitado_ruptura_baseline",
+            "r_evitado_ruptura_novo",
+            "r_evitado_excesso_baseline",
+            "r_evitado_excesso_novo",
+            "r_negocio_total_baseline",
+            "r_negocio_total_novo",
+            "metodo_vencedor_categoria",
         ],
     )
 

@@ -11,6 +11,7 @@ Uso:
 Para ligar um monitor de erros externo (Sentry), basta definir SENTRY_DSN:
 os eventos de nível "erro" passam a ser enviados também para lá.
 """
+
 from __future__ import annotations
 
 import json
@@ -35,7 +36,7 @@ def _iniciar_sentry() -> bool:
 
         sentry_sdk.init(dsn=dsn, traces_sample_rate=0.0, send_default_pii=False)
         _sentry_iniciado = True
-    except Exception:  # monitor fora do ar nunca derruba o app
+    except Exception:  # noqa: BLE001 — monitor fora do ar nunca derruba o app
         return False
     return True
 
@@ -62,5 +63,5 @@ def registrar(nivel: str, evento: str, excecao: BaseException | None = None, **c
                 sentry_sdk.capture_exception(excecao)
             else:
                 sentry_sdk.capture_message(evento, level="error")
-        except Exception:
+        except Exception:  # noqa: S110, BLE001 — monitor externo fora do ar nunca derruba o app
             pass

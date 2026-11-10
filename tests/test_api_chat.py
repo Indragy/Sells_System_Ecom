@@ -19,7 +19,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "api"))
 
 import pytest
 from fastapi.testclient import TestClient
-
 from index import app  # noqa: E402
 
 VENDAS_CSV = """id_pedido,data_venda,canal,sku,produto,categoria,quantidade,preco_unitario,preco_total,status_pedido

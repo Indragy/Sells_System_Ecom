@@ -5,6 +5,7 @@ Trocar de modelo = mudar a variável de ambiente ALFRED_MODELO_IA (ou a
 antiga ANTHROPIC_MODEL), sem mexer em código. O padrão continua o modelo
 com que o Alfred foi testado pelo dono.
 """
+
 from __future__ import annotations
 
 import os
@@ -45,6 +46,7 @@ def planejar_chamada(restante: float, timeout_padrao: float) -> tuple[float, int
     timeout = min(timeout_padrao, restante)
     retentativas = MAX_RETENTATIVAS_IA if timeout * (MAX_RETENTATIVAS_IA + 1) <= restante else 0
     return timeout, retentativas
+
 
 # Preço em dólar por milhão de tokens: (entrada, saída, leitura de cache,
 # escrita de cache). Fonte: tabela pública de preços da Anthropic,

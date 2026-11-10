@@ -22,12 +22,13 @@ histórico persistente é um recurso ADICIONAL; o restante do sistema (ingest,
 analysis, chat) continua funcionando 100% sem banco de dados nenhum, como
 sempre funcionou.
 """
+
 from __future__ import annotations
 
 import hashlib
 import os
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable
 
 import pandas as pd
 
@@ -208,9 +209,7 @@ def _calcular_despesas_e_lucro(validos: pd.DataFrame) -> dict:
     faturamento_com_custo_conhecido = float((com_custo["quantidade"] * com_custo["preco_unitario"]).sum())
     lucro_bruto_total = faturamento_com_custo_conhecido - despesas_total
     margem_bruta_percentual = (
-        (lucro_bruto_total / faturamento_com_custo_conhecido) * 100
-        if faturamento_com_custo_conhecido > 0
-        else None
+        (lucro_bruto_total / faturamento_com_custo_conhecido) * 100 if faturamento_com_custo_conhecido > 0 else None
     )
 
     return {
@@ -300,9 +299,7 @@ def serie_mensal(pedidos: pd.DataFrame, meses: int, referencia: pd.Timestamp) ->
     return pontos
 
 
-def filtrar_por_data(
-    pedidos: pd.DataFrame, desde: pd.Timestamp | None, ate: pd.Timestamp | None
-) -> pd.DataFrame:
+def filtrar_por_data(pedidos: pd.DataFrame, desde: pd.Timestamp | None, ate: pd.Timestamp | None) -> pd.DataFrame:
     """Filtra `pedidos` (precisa ter a coluna `data`) pelo intervalo
     [desde, ate], inclusivo dos dois lados. Qualquer um dos dois pode ser
     None para não limitar aquele lado — os dois None devolve `pedidos` sem

@@ -785,17 +785,15 @@ def test_executar_ferramenta_chat_informar_promocao_planejada_aplica_e_retorna_p
 # via "A inteligência artificial não respondeu agora" — com qualquer planilha
 # real que tivesse um produto parado.
 def test_payload_com_produto_sem_venda_vira_json_e_chega_a_ia(monkeypatch):
+    import io
     import json
     import types
 
     import anthropic
 
     import ai_report
-
     from analysis import analisar_skus
     from ingest import carregar_dados
-
-    import io
 
     raiz = Path(__file__).resolve().parent.parent / "data"
     # Dados de exemplo + um produto que NUNCA vendeu (sem data de ruptura).

@@ -36,6 +36,7 @@ dominava o tempo mesmo em dados pequenos (mesmo problema já corrigido em
 (`construir_series_diarias_por_sku`, `calcular_contexto_previsao`) usa
 `pandas` (uma vez por análise, não por SKU).
 """
+
 from __future__ import annotations
 
 import json
@@ -105,9 +106,7 @@ def _mascara_censurada_array(valores: np.ndarray, estoque_atual: float | None) -
     return (estoque_reconstruido <= 0) & (valores == 0)
 
 
-def _serie_diaria_vazia_ou_corte(
-    vendas_sku: pd.DataFrame, hoje: pd.Timestamp, janela_dias: int
-) -> pd.Series:
+def _serie_diaria_vazia_ou_corte(vendas_sku: pd.DataFrame, hoje: pd.Timestamp, janela_dias: int) -> pd.Series:
     corte_inicio = (hoje - pd.Timedelta(days=janela_dias)).normalize()
     fim = hoje.normalize()
     indice_completo = pd.date_range(corte_inicio, fim - pd.Timedelta(days=1), freq="D")

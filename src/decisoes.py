@@ -22,6 +22,7 @@ interno), nunca nome/CPF/endereço de cliente. `tenant_id` existe desde já
 (default "default") para o Alfred virar multi-tenant sem precisar de uma
 migration de retrofit, mesmo com um único cliente hoje.
 """
+
 from __future__ import annotations
 
 import csv
@@ -102,14 +103,10 @@ def _validar_decisao(decisao: dict) -> None:
     if faltando:
         raise DecisaoInvalida(f"Campos obrigatórios ausentes: {', '.join(faltando)}.")
     if decisao["decisao"] not in DECISOES_VALIDAS:
-        raise DecisaoInvalida(
-            f"'decisao' deve ser um de {sorted(DECISOES_VALIDAS)}, recebido: '{decisao['decisao']}'."
-        )
+        raise DecisaoInvalida(f"'decisao' deve ser um de {sorted(DECISOES_VALIDAS)}, recebido: '{decisao['decisao']}'.")
     motivo = decisao.get("motivo")
     if motivo and motivo not in MOTIVOS_DECISAO_VALIDOS:
-        raise DecisaoInvalida(
-            f"'motivo' deve ser um de {sorted(MOTIVOS_DECISAO_VALIDOS)}, recebido: '{motivo}'."
-        )
+        raise DecisaoInvalida(f"'motivo' deve ser um de {sorted(MOTIVOS_DECISAO_VALIDOS)}, recebido: '{motivo}'.")
 
 
 def _preparar_registro(decisao: dict, tenant_id: str) -> dict:
@@ -191,9 +188,7 @@ def calcular_resultados_decisoes(
 
         dias_janela = pd.date_range(inicio, fim - pd.Timedelta(days=1), freq="D")
         vendas_sku = vendas_historico[
-            (vendas_historico["sku"] == sku)
-            & (vendas_historico["data"] >= inicio)
-            & (vendas_historico["data"] < fim)
+            (vendas_historico["sku"] == sku) & (vendas_historico["data"] >= inicio) & (vendas_historico["data"] < fim)
         ]
         vendas_diarias = (
             vendas_sku.groupby(vendas_sku["data"].dt.normalize())["quantidade"]
@@ -447,6 +442,8 @@ def exportar_decisoes_csv(*, tenant_id: str) -> bytes:
     for linha in linhas:
         linha_serializada = dict(linha)
         if isinstance(linha_serializada.get("fatores_previsao"), (dict, list)):
-            linha_serializada["fatores_previsao"] = json.dumps(linha_serializada["fatores_previsao"], ensure_ascii=False)
+            linha_serializada["fatores_previsao"] = json.dumps(
+                linha_serializada["fatores_previsao"], ensure_ascii=False
+            )
         escritor.writerow(linha_serializada)
     return buffer.getvalue().encode("utf-8-sig")

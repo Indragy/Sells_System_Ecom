@@ -10,6 +10,7 @@ Direitos do titular (LGPD, art. 18) e páginas legais do Alfred.
   da empresa controladora vindos de variáveis de ambiente — nunca um CNPJ
   ou e-mail inventado (em produção o app não sobe sem eles).
 """
+
 from __future__ import annotations
 
 import html
@@ -40,7 +41,10 @@ VARIAVEIS_EMPRESA = {
 }
 
 _PAGINAS = {
-    "termos": ("Termos de Uso", "Termos de Uso do Alfred: assinatura, cancelamento, responsabilidades e uso dos dados."),
+    "termos": (
+        "Termos de Uso",
+        "Termos de Uso do Alfred: assinatura, cancelamento, responsabilidades e uso dos dados.",
+    ),
     "privacidade": (
         "Política de Privacidade",
         "Como o Alfred trata dados pessoais, com quem compartilha e como exercer seus direitos na LGPD.",
@@ -105,13 +109,13 @@ def _remover_usuario_do_login(id_usuario: str) -> None:
     chave = os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
     if not url or not chave:
         return
-    requisicao = urllib.request.Request(
+    requisicao = urllib.request.Request(  # noqa: S310 — URL vem da configuração do servidor (https), nunca do usuário
         f"{url.rstrip('/')}/auth/v1/admin/users/{id_usuario}",
         method="DELETE",
         headers={"apikey": chave, "Authorization": f"Bearer {chave}"},
     )
     try:
-        urllib.request.urlopen(requisicao, timeout=10).close()
+        urllib.request.urlopen(requisicao, timeout=10).close()  # noqa: S310 — URL vem da configuração do servidor (https), nunca do usuário
     except urllib.error.HTTPError as exc:
         if exc.code != 404:  # já removido: tudo certo
             raise
@@ -151,6 +155,7 @@ def renderizar_pagina_legal(nome: str, pasta_publica: Path) -> str:
         else:
             # Só em desenvolvimento (produção não sobe sem esses dados).
             pagina = pagina.replace(
-                "{{" + marcador + "}}", f'<span class="pendente">[{VARIAVEIS_EMPRESA.get(marcador, marcador)} não configurada]</span>'
+                "{{" + marcador + "}}",
+                f'<span class="pendente">[{VARIAVEIS_EMPRESA.get(marcador, marcador)} não configurada]</span>',
             )
     return pagina
