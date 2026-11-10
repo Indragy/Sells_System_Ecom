@@ -48,7 +48,7 @@ def _nome_para_mensagem(caminho, rotulo: str) -> str:
     return nome or f"{rotulo}.csv"
 
 
-def _ler_planilha(caminho, nome_planilha: str) -> pd.DataFrame:
+def _ler_planilha_bruta(caminho, nome_planilha: str) -> pd.DataFrame:
     """Lê `caminho` (um path de arquivo real, ou um buffer em memória com o
     atributo `.name` setado para o nome original do upload) como .csv ou
     Excel (.xlsx/.xls), decidindo pela extensão do nome do arquivo. Mantém a
@@ -92,6 +92,14 @@ def _ler_planilha(caminho, nome_planilha: str) -> pd.DataFrame:
         f"{nome_planilha}: não consegui ler o texto do arquivo (codificação desconhecida) — "
         "salve a planilha novamente como CSV UTF-8 e envie de novo."
     )
+
+
+def _ler_planilha(caminho, nome_planilha: str) -> pd.DataFrame:
+    """Lê a planilha e grava em `_linha` o número de cada linha no arquivo
+    (como no Excel), para que toda rejeição aponte a linha certa."""
+    df = _ler_planilha_bruta(caminho, nome_planilha)
+    df[COLUNA_LINHA] = range(2, len(df) + 2)
+    return df
 
 
 def extrair_arquivos_zip(dados: bytes, limite_bytes_por_arquivo: int) -> dict[str, bytes]:
@@ -569,25 +577,95 @@ def _validar_colunas(df: pd.DataFrame, esperado: dict[str, str], nome_planilha: 
         )
 
 
-def _converter_tipos(df: pd.DataFrame, esperado: dict[str, str], nome_planilha: str) -> pd.DataFrame:
+COLUNA_LINHA = "_linha"  # nº da linha no arquivo original (cabeçalho do arquivo = linha do cabeçalho)
+
+
+def _converter_coluna_tolerante(serie: pd.Series, tipo: str) -> tuple[pd.Series, pd.Series]:
+    """Converte uma coluna valor a valor, sem nunca levantar exceção: devolve
+    (coluna convertida, máscara das linhas cujo valor não pôde ser convertido).
+    Vazio em coluna obrigatória também é inválido, exceto no tipo nullable
+    "Int64" (ex.: estoque_minimo), em que vazio significa "não informado"."""
+    vazio = serie.isna() | (serie.astype("string").str.strip() == "")
+    if tipo == "datetime64[ns]":
+        textos = serie.astype("string").str.strip()
+        ano_primeiro = textos.str.match(_PADRAO_DATA_ANO_PRIMEIRO, na=False)
+        convertido = pd.Series(pd.NaT, index=serie.index, dtype="datetime64[ns]")
+        if ano_primeiro.any():
+            convertido.loc[ano_primeiro] = pd.to_datetime(textos[ano_primeiro], format="ISO8601", errors="coerce")
+        resto = ~ano_primeiro & ~vazio
+        if resto.any():
+            convertido.loc[resto] = pd.to_datetime(textos[resto], dayfirst=True, errors="coerce", format="mixed")
+        return convertido, convertido.isna()
+    if tipo == "string":
+        convertido = serie.astype("string").str.strip()
+        return convertido, vazio
+    if tipo == "bool":
+        def _bool(valor):
+            if isinstance(valor, bool):
+                return valor
+            texto = _normalizar_nome(str(valor))
+            if texto in VALORES_VERDADEIROS_PT:
+                return True
+            if texto in VALORES_FALSOS_PT:
+                return False
+            return None
+        mapeado = serie.map(_bool)
+        invalido = mapeado.isna()
+        return mapeado.where(~invalido, False).astype("bool"), invalido
+    # numéricos
+    numeros = pd.to_numeric(_parse_numero_br(serie), errors="coerce")
+    invalido = numeros.isna() & ~vazio
+    if tipo in ("int64", "Int64"):
+        invalido |= numeros.notna() & (numeros % 1 != 0)
+    if tipo != "Int64":
+        invalido |= vazio
+    if tipo == "Int64":
+        convertido = numeros.where(~invalido).round().astype("Int64")
+    elif tipo == "int64":
+        convertido = numeros.where(~invalido, 0).round().astype("int64")
+    else:
+        convertido = numeros.where(~invalido, 0.0).astype("float64")
+    return convertido, invalido
+
+
+def _converter_tipos(
+    df: pd.DataFrame,
+    esperado: dict[str, str],
+    nome_planilha: str,
+    rejeicoes: list[dict] | None = None,
+) -> pd.DataFrame:
+    """Converte as colunas obrigatórias para o tipo certo. Uma linha com valor
+    que não dá para converter (texto onde devia haver número, data
+    impossível, SKU vazio) é REJEITADA — sai da análise e vai para
+    `rejeicoes` com a linha do arquivo e o motivo; as demais linhas seguem."""
     df = df.copy()
+    invalidas = pd.Series(False, index=df.index)
+    motivos: dict[object, list[str]] = {}
+    originais = df[list(esperado)].copy()
     for coluna, tipo in esperado.items():
-        try:
-            if tipo == "datetime64[ns]":
-                df[coluna] = _parse_data_tolerante(df[coluna])
-            elif tipo == "string":
-                df[coluna] = df[coluna].astype("string").str.strip()
-            elif tipo == "bool":
-                df[coluna] = _parse_booleano_pt(df[coluna]).astype("bool")
-            elif tipo in ("float64", "int64", "Int64"):
-                df[coluna] = _parse_numero_br(df[coluna]).astype(tipo)
-            else:
-                df[coluna] = df[coluna].astype(tipo)
-        except (ValueError, TypeError) as exc:
-            raise SchemaError(
-                f"{nome_planilha}: coluna '{coluna}' não pôde ser convertida para {tipo}: {exc}"
-            ) from exc
-    return df
+        convertido, invalido = _converter_coluna_tolerante(df[coluna], tipo)
+        df[coluna] = convertido
+        for idx in df.index[invalido]:
+            bruto = originais.at[idx, coluna]
+            texto = "" if bruto is None or (not isinstance(bruto, str) and pd.isna(bruto)) else str(bruto).strip()
+            motivos.setdefault(idx, []).append(
+                f"{coluna} vazio" if texto == "" else f"{coluna} inválido ({texto!r} não é {_DESCRICAO_TIPO[tipo]})"
+            )
+        invalidas |= invalido
+    if invalidas.any():
+        _registrar_rejeicoes(df.assign(**{c: originais[c] for c in esperado}), invalidas, nome_planilha,
+                             lambda linha: "; ".join(motivos[linha.name]), rejeicoes)
+    return df.loc[~invalidas]
+
+
+_DESCRICAO_TIPO = {
+    "datetime64[ns]": "uma data válida",
+    "string": "um texto",
+    "bool": "sim/não",
+    "int64": "um número inteiro",
+    "Int64": "um número inteiro",
+    "float64": "um número",
+}
 
 
 def _status_normalizado(df: pd.DataFrame) -> pd.Series:
@@ -619,7 +697,7 @@ def _filtrar_pedidos_validos(df: pd.DataFrame, avisos: list[str] | None) -> pd.D
     if n_excluidos > 0 and avisos is not None:
         status_excluidos = sorted(df.loc[~mascara_valida, "status_pedido"].astype(str).unique())
         avisos.append(
-            f"vendas.csv: {n_excluidos} pedido(s) excluído(s) do faturamento e da velocidade de "
+            f"{df.attrs.get('nome_planilha', 'vendas.csv')}: {n_excluidos} pedido(s) excluído(s) do faturamento e da velocidade de "
             "venda por status não confirmado (mantidos apenas Entregue/Em Trânsito) — status "
             f"encontrados e excluídos: {', '.join(status_excluidos)}"
         )
@@ -643,20 +721,27 @@ def _coletar_rejeicoes(
 ) -> list[dict]:
     """`motivo_por_linha` recebe a Series de uma linha reprovada e devolve o
     texto do motivo (pode variar por linha, ex.: incluir o valor inválido).
-    O número da linha reportado conta o cabeçalho como linha 1 (como numa
-    planilha aberta no Excel): a primeira linha de dado é a linha 2."""
+    O número da linha é o do ARQUIVO original, como aparece no Excel
+    (coluna `_linha`, gravada na leitura — conta título, linhas em branco e
+    o cabeçalho); sem ela, assume cabeçalho na linha 1."""
     rejeicoes = []
     for idx in df.index[mascara_invalida]:
         linha = df.loc[idx]
+        numero = int(linha[COLUNA_LINHA]) if COLUNA_LINHA in df.columns else int(idx) + 2
         rejeicoes.append(
             {
                 "planilha": nome_planilha,
-                "linha": int(idx) + 2,
+                "linha": numero,
                 "motivo": motivo_por_linha(linha),
-                "dados": {str(chave): str(valor) for chave, valor in linha.items()},
+                "dados": {str(chave): str(valor) for chave, valor in linha.items() if chave != COLUNA_LINHA},
             }
         )
     return rejeicoes
+
+
+def _registrar_rejeicoes(df, mascara, nome_planilha, motivo_por_linha, rejeicoes: list[dict] | None) -> None:
+    if rejeicoes is not None and mascara.any():
+        rejeicoes.extend(_coletar_rejeicoes(df, mascara, nome_planilha, motivo_por_linha))
 
 
 def ler_vendas_completa(
@@ -671,13 +756,14 @@ def ler_vendas_completa(
     quer guardar todo pedido já visto, não somente os válidos para
     faturamento. `analisar_skus` e o restante do pipeline continuam usando
     exclusivamente `ler_vendas` (só pedidos válidos)."""
-    df = _ler_planilha(caminho, "vendas.csv")
-    df, novos_avisos = _mapear_colunas(df, SINONIMOS_VENDAS, None, "vendas.csv")
+    nome_planilha = _nome_para_mensagem(caminho, "vendas")
+    df = _ler_planilha(caminho, nome_planilha)
+    df, novos_avisos = _mapear_colunas(df, SINONIMOS_VENDAS, None, nome_planilha)
     if avisos is not None:
         avisos.extend(novos_avisos)
 
-    _validar_colunas(df, VENDAS_COLUNAS, "vendas.csv")
-    df = _converter_tipos(df, VENDAS_COLUNAS, "vendas.csv")
+    _validar_colunas(df, VENDAS_COLUNAS, nome_planilha)
+    df = _converter_tipos(df, VENDAS_COLUNAS, nome_planilha, rejeicoes)
 
     if "em_promocao" in df.columns:
         try:
@@ -690,7 +776,7 @@ def ler_vendas_completa(
             df = df.drop(columns=["em_promocao"])
             if avisos is not None:
                 avisos.append(
-                    "vendas.csv: coluna 'em_promocao' tinha um valor não reconhecido como "
+                    f"{nome_planilha}: coluna 'em_promocao' tinha um valor não reconhecido como "
                     "booleano — ignorada (nenhum efeito de promoção será estimado)"
                 )
 
@@ -705,15 +791,15 @@ def ler_vendas_completa(
 
     rejeicoes_locais = (
         _coletar_rejeicoes(
-            df, mascara_canal_invalido, "vendas.csv", lambda linha: f"canal desconhecido: {linha['canal']!r}"
+            df, mascara_canal_invalido, nome_planilha, lambda linha: f"canal desconhecido: {linha['canal']!r}"
         )
         + _coletar_rejeicoes(
-            df, mascara_qtd_negativa, "vendas.csv", lambda linha: f"quantidade negativa: {linha['quantidade']}"
+            df, mascara_qtd_negativa, nome_planilha, lambda linha: f"quantidade negativa: {linha['quantidade']}"
         )
         + _coletar_rejeicoes(
             df,
             mascara_preco_negativo,
-            "vendas.csv",
+            nome_planilha,
             lambda linha: f"preco_unitario negativo: {linha['preco_unitario']}",
         )
     )
@@ -724,7 +810,8 @@ def ler_vendas_completa(
     df = df.loc[~mascara_invalida].reset_index(drop=True)
 
     df["status_normalizado"] = _status_normalizado(df)
-    return df
+    df.attrs["nome_planilha"] = nome_planilha
+    return df.drop(columns=[COLUNA_LINHA], errors="ignore")
 
 
 def ler_vendas(
@@ -733,8 +820,11 @@ def ler_vendas(
     rejeicoes: list[dict] | None = None,
 ) -> pd.DataFrame:
     df = ler_vendas_completa(caminho, avisos, rejeicoes)
+    nome_planilha = df.attrs.get("nome_planilha", "vendas.csv")
     df = _filtrar_pedidos_validos(df, avisos)
-    return df.drop(columns=["status_normalizado"])
+    df = df.drop(columns=["status_normalizado"])
+    df.attrs["nome_planilha"] = nome_planilha
+    return df
 
 
 _PALAVRAS_FULL = ("full", "fba", "fulfillment", "fulfilment")
@@ -832,7 +922,7 @@ def ler_estoque(
             )
 
     _validar_colunas(df, ESTOQUE_COLUNAS, nome_planilha)
-    df = _converter_tipos(df, ESTOQUE_COLUNAS, nome_planilha)
+    df = _converter_tipos(df, ESTOQUE_COLUNAS, nome_planilha, rejeicoes)
 
     for coluna in ("reservado", "em_transito"):
         if coluna in df.columns:
@@ -882,10 +972,18 @@ def ler_estoque(
         )
 
     df = df.loc[~(mascara_repetida | mascara_negativos)].reset_index(drop=True)
-    return _agregar_estoque_por_sku(df, nome_planilha, avisos)
+    linhas_por_sku = {str(sku): [int(n) for n in grupo] for sku, grupo in df.groupby("sku")[COLUNA_LINHA]}
+    resultado = _agregar_estoque_por_sku(df.drop(columns=[COLUNA_LINHA]), nome_planilha, avisos)
+    resultado.attrs["linhas_por_sku"] = linhas_por_sku
+    resultado.attrs["nome_planilha"] = nome_planilha
+    return resultado
 
 
-def ler_fornecedores(caminho: str | Path, avisos: list[str] | None = None) -> pd.DataFrame:
+def ler_fornecedores(
+    caminho: str | Path,
+    avisos: list[str] | None = None,
+    rejeicoes: list[dict] | None = None,
+) -> pd.DataFrame:
     nome_planilha = _nome_para_mensagem(caminho, "fornecedores")
     df = _ler_planilha(caminho, nome_planilha)
     df, novos_avisos = _mapear_colunas(df, SINONIMOS_FORNECEDORES, DEFAULTS_FORNECEDORES, nome_planilha)
@@ -907,28 +1005,34 @@ def ler_fornecedores(caminho: str | Path, avisos: list[str] | None = None) -> pd
             )
 
     _validar_colunas(df, FORNECEDORES_COLUNAS, nome_planilha)
-    df = _converter_tipos(df, FORNECEDORES_COLUNAS, nome_planilha)
+    df = _converter_tipos(df, FORNECEDORES_COLUNAS, nome_planilha, rejeicoes)
 
     # Opcionais numéricas: ausência = 0 de frete/imposto (custo já "posto") e
     # caixa de 1 unidade (sem restrição de embalagem).
     for coluna, padrao in (("frete_unitario", 0.0), ("impostos_percentual", 0.0), ("multiplo_caixa", 1)):
         if coluna in df.columns:
             convertido = pd.to_numeric(_parse_numero_br(df[coluna]), errors="coerce").fillna(padrao)
-            df[coluna] = convertido.astype("int64" if coluna == "multiplo_caixa" else "float64")
+            df[coluna] = convertido.round().astype("int64") if coluna == "multiplo_caixa" else convertido.astype("float64")
         else:
             df[coluna] = padrao
-    if (df["multiplo_caixa"] <= 0).any():
-        raise SchemaError(f"{nome_planilha}: multiplo_caixa deve ser 1 ou mais.")
-    if ((df["frete_unitario"] < 0) | (df["impostos_percentual"] < 0)).any():
-        raise SchemaError(f"{nome_planilha}: frete_unitario e impostos_percentual não podem ser negativos.")
 
-    if (df["lead_time_dias"] <= 0).any():
-        raise SchemaError(f"{nome_planilha}: lead_time_dias deve ser positivo.")
-    if (df["quantidade_minima_pedido"] <= 0).any():
-        raise SchemaError(f"{nome_planilha}: quantidade_minima_pedido deve ser positiva.")
-    if (df["custo_unitario"] <= 0).any():
-        raise SchemaError(f"{nome_planilha}: custo_unitario deve ser positivo.")
-
+    # Regras de valor por linha: um fornecedor com dado impossível sai da
+    # análise (com motivo), os outros fornecedores e SKUs seguem.
+    regras = (
+        (df["lead_time_dias"] <= 0, "lead_time_dias deve ser maior que zero"),
+        (df["quantidade_minima_pedido"] <= 0, "quantidade_minima_pedido deve ser maior que zero"),
+        (df["custo_unitario"] <= 0, "custo_unitario deve ser maior que zero"),
+        (df["multiplo_caixa"] <= 0, "multiplo_caixa deve ser 1 ou mais"),
+        (df["frete_unitario"] < 0, "frete_unitario não pode ser negativo"),
+        (df["impostos_percentual"] < 0, "impostos_percentual não pode ser negativo"),
+    )
+    invalidas = pd.Series(False, index=df.index)
+    for mascara, motivo in regras:
+        _registrar_rejeicoes(df, mascara & ~invalidas, nome_planilha,
+                             lambda linha, m=motivo: f"{m} (valor: {linha[m.split()[0]]})", rejeicoes)
+        invalidas |= mascara
+    df = df.loc[~invalidas].drop(columns=[COLUNA_LINHA], errors="ignore").reset_index(drop=True)
+    df.attrs["nome_planilha"] = nome_planilha
     return df
 
 
@@ -954,15 +1058,35 @@ def carregar_dados(
     rejeicoes: list[dict] = []
     vendas = ler_vendas(caminho_vendas, avisos, rejeicoes)
     estoque = ler_estoque(caminho_estoque, avisos, rejeicoes)
-    fornecedores = ler_fornecedores(caminho_fornecedores, avisos)
+    fornecedores = ler_fornecedores(caminho_fornecedores, avisos, rejeicoes)
 
-    skus_estoque = set(estoque["sku"])
+    # SKU do estoque sem nenhum fornecedor válido: antes derrubava a base
+    # inteira (SchemaError). Agora só ele sai da análise de reposição — vira
+    # rejeição com a linha do estoque e o motivo — e os outros SKUs seguem.
     skus_fornecedores = set(fornecedores["sku"])
-    sem_fornecedor = skus_estoque - skus_fornecedores
+    sem_fornecedor = sorted(set(estoque["sku"]) - skus_fornecedores)
     if sem_fornecedor:
-        raise SchemaError(
-            f"Existem SKUs no estoque sem nenhum fornecedor cadastrado: {sorted(sem_fornecedor)}"
+        nome_estoque = estoque.attrs.get("nome_planilha", "estoque.csv")
+        nome_forn = fornecedores.attrs.get("nome_planilha", "fornecedores.csv")
+        linhas_por_sku = estoque.attrs.get("linhas_por_sku", {})
+        for sku in sem_fornecedor:
+            for numero in linhas_por_sku.get(str(sku), [None]):
+                rejeicoes.append(
+                    {
+                        "planilha": nome_estoque,
+                        "linha": numero,
+                        "motivo": f"SKU {sku!r} sem fornecedor válido em {nome_forn} — fora da sugestão de compra",
+                        "dados": {"sku": str(sku)},
+                    }
+                )
+        avisos.append(
+            f"{len(sem_fornecedor)} SKU(s) sem fornecedor válido cadastrado em {nome_forn} ficaram fora da "
+            f"análise de reposição: {sem_fornecedor}. Cadastre um fornecedor para que o Alfred calcule a compra."
         )
+        attrs = dict(estoque.attrs)
+        estoque = estoque.loc[~estoque["sku"].isin(sem_fornecedor)].reset_index(drop=True)
+        estoque.attrs.update(attrs)
+    skus_estoque = set(estoque["sku"])
 
     # analysis.analisar_skus percorre o estoque (não as vendas) para decidir
     # quais SKUs entram na análise — um SKU que só existe em vendas.csv (sem
@@ -973,11 +1097,11 @@ def carregar_dados(
     # (pode ser um produto descontinuado, cuja venda histórica ainda importa
     # saber, mesmo sem reposição possível).
     skus_vendas = set(vendas["sku"])
-    vendas_sem_estoque = skus_vendas - skus_estoque
+    vendas_sem_estoque = skus_vendas - skus_estoque - set(sem_fornecedor)
     if vendas_sem_estoque:
         avisos.append(
-            "vendas.csv: SKU(s) "
-            f"{sorted(vendas_sem_estoque)} não aparecem em estoque.csv — essas vendas existem no "
+            f"{vendas.attrs.get('nome_planilha', 'vendas.csv')}: SKU(s) "
+            f"{sorted(vendas_sem_estoque)} não aparecem em {estoque.attrs.get('nome_planilha', 'estoque.csv')} — essas vendas existem no "
             "histórico, mas ficam de fora da análise de reposição (cobertura, ponto de pedido, "
             "sugestão de compra), porque não há como calcular estoque/ponto de pedido para um SKU "
             "sem linha em estoque.csv."
