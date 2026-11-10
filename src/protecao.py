@@ -12,14 +12,19 @@ api/index.py):
 5. Limite de requisições por IP, mais apertado nas rotas caras (IA) e nas
    tentativas com sessão inválida (força bruta de token).
 
-O limite fica na memória de cada instância do servidor: em hospedagem com
-várias instâncias ele vale por instância (proteção contra abuso, não uma
-cota exata). O login em si (senha) é limitado pelo próprio Supabase Auth.
+Onde a contagem fica: com UPSTASH_REDIS_REST_URL e UPSTASH_REDIS_REST_TOKEN
+definidas, num Redis (Upstash, pela API REST — sem pacote extra), e vale
+para TODAS as instâncias do servidor (janela fixa por minuto). Sem elas, ou
+se o Redis não responder, na memória de cada instância (proteção contra
+abuso, não uma cota exata). O login em si (senha) é limitado pelo próprio
+Supabase Auth.
 """
 from __future__ import annotations
 
 import html
+import json
 import os
+import urllib.request
 import time
 import uuid
 from collections import defaultdict, deque
@@ -71,6 +76,43 @@ def _estourou(fila: deque, maximo: int, janela: int, agora: float) -> bool:
         return True
     fila.append(agora)
     return False
+
+
+_TIMEOUT_REDIS_SEGUNDOS = 1.5
+
+
+def _enviar_upstash(url: str, token: str, comandos: list[list]) -> list[dict]:
+    """Executa comandos no Redis do Upstash numa só ida (endpoint /pipeline)."""
+    pedido = urllib.request.Request(
+        url.rstrip("/") + "/pipeline",
+        data=json.dumps(comandos).encode("utf-8"),
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(pedido, timeout=_TIMEOUT_REDIS_SEGUNDOS) as resposta:  # noqa: S310 — URL vem da configuração
+        return json.loads(resposta.read().decode("utf-8"))
+
+
+def _redis_configurado() -> tuple[str, str] | None:
+    url = os.environ.get("UPSTASH_REDIS_REST_URL")
+    token = os.environ.get("UPSTASH_REDIS_REST_TOKEN")
+    return (url, token) if url and token else None
+
+
+def _contar_no_redis(chave: str, janela: int) -> int:
+    url, token = _redis_configurado()
+    resultado = _enviar_upstash(url, token, [["INCR", chave], ["EXPIRE", chave, int(janela)]])
+    return int(resultado[0]["result"])
+
+
+def _ler_do_redis(chave: str) -> int:
+    url, token = _redis_configurado()
+    valor = _enviar_upstash(url, token, [["GET", chave]])[0].get("result")
+    return int(valor) if valor is not None else 0
+
+
+def _janela_fixa(janela: int) -> int:
+    return int(time.time() // janela)
 
 
 def _limite_da_rota(caminho: str):
@@ -145,15 +187,29 @@ def instalar(app: FastAPI, pasta_publica: Path) -> None:
         agora = time.monotonic()
 
         prefixo, maximo, janela = _limite_da_rota(caminho)
-        bloqueado = False
-        if maximo is not None and _estourou(_janelas[(ip, prefixo)], maximo, janela, agora):
-            bloqueado = True
         maximo_falhas, janela_falhas = LIMITE_FALHAS_LOGIN
+        chave_falhas = f"alfred:falhas:{ip}:{_janela_fixa(janela_falhas)}"
+        usar_redis = _redis_configurado() is not None
+        bloqueado = False
+        if usar_redis:
+            try:
+                if maximo is not None:
+                    chave = f"alfred:limite:{prefixo}:{ip}:{_janela_fixa(janela)}"
+                    bloqueado = _contar_no_redis(chave, janela) > maximo
+                if caminho.startswith("/api/") and _ler_do_redis(chave_falhas) >= maximo_falhas:
+                    bloqueado = True
+            except Exception as exc:  # Redis fora do ar nunca derruba o Alfred
+                registrar("aviso", "limite_redis_indisponivel", excecao=exc, requisicao=id_requisicao)
+                usar_redis = False
+                bloqueado = False
         fila_falhas = _falhas[ip]
-        while fila_falhas and fila_falhas[0] <= agora - janela_falhas:
-            fila_falhas.popleft()
-        if caminho.startswith("/api/") and len(fila_falhas) >= maximo_falhas:
-            bloqueado = True
+        if not usar_redis:
+            if maximo is not None and _estourou(_janelas[(ip, prefixo)], maximo, janela, agora):
+                bloqueado = True
+            while fila_falhas and fila_falhas[0] <= agora - janela_falhas:
+                fila_falhas.popleft()
+            if caminho.startswith("/api/") and len(fila_falhas) >= maximo_falhas:
+                bloqueado = True
 
         if bloqueado:
             registrar("aviso", "limite_excedido", requisicao=id_requisicao, rota=caminho, ip=ip)
@@ -166,7 +222,14 @@ def instalar(app: FastAPI, pasta_publica: Path) -> None:
                 registrar("erro", "erro_inesperado", excecao=exc, requisicao=id_requisicao, rota=caminho)
                 resposta = resposta_de_erro(request, 500, id_requisicao, pasta_publica)
             if resposta.status_code == 401:
-                fila_falhas.append(agora)
+                if usar_redis:
+                    try:
+                        _contar_no_redis(chave_falhas, janela_falhas)
+                    except Exception as exc:
+                        registrar("aviso", "limite_redis_indisponivel", excecao=exc, requisicao=id_requisicao)
+                        fila_falhas.append(agora)
+                else:
+                    fila_falhas.append(agora)
 
         for nome, valor in cabecalhos_seguranca().items():
             resposta.headers.setdefault(nome, valor)
