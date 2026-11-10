@@ -362,7 +362,10 @@ def selecionar_fornecedor(fornecedores_sku: pd.DataFrame, cobertura_dias: float 
     # Contas em listas Python simples (não em DataFrame): o SKU tem poucos
     # fornecedores e esta função roda uma vez por SKU — com 5.000 SKUs, a
     # versão em pandas era metade do tempo da análise (ver tests/test_carga.py).
-    registros = fornecedores_sku.to_dict("records")
+    colunas = list(fornecedores_sku.columns)
+    registros = [
+        dict(zip(colunas, valores, strict=True)) for valores in fornecedores_sku.itertuples(index=False, name=None)
+    ]
     taxa_mensal = taxa_prazo_pagamento_mensal()
     for posicao, r in enumerate(registros):
         impostos = float(r.get("impostos_percentual", 0.0) or 0.0)
@@ -1012,6 +1015,11 @@ def analisar_skus(
     # com milhares de SKUs e dezenas de milhares de linhas de venda.
     fornecedores_por_sku = {sku: grupo for sku, grupo in fornecedores.groupby("sku")}
     vendas_por_sku = {sku: grupo for sku, grupo in vendas.groupby("sku")}
+    # Preço médio ponderado de todos os SKUs de uma vez (antes: uma conta por
+    # SKU, ~20% do tempo da análise). Mesma regra de calcular_preco_venda_medio.
+    _receita = (vendas["quantidade"] * vendas["preco_unitario"]).groupby(vendas["sku"]).sum()
+    _unidades = vendas.groupby("sku")["quantidade"].sum()
+    preco_medio_por_sku = {sku: (float(_receita[sku]) / float(u) if u else None) for sku, u in _unidades.items()}
     vendas_vazio = vendas.iloc[0:0]
 
     # Pré-calculado uma vez para todo o lote (nunca por SKU, mesmo motivo de
@@ -1047,17 +1055,16 @@ def analisar_skus(
     linhas = []
     comparativos: dict[str, pd.DataFrame] = {}
 
+    # Consultas por SKU em dicionário (não em DataFrame): ver tests/test_performance.py.
+    velocidades_por_sku = velocidades.to_dict("index")
+    velocidade_zero = {f"velocidade_{j}d_total": 0.0 for j in JANELAS_DIAS} | {"velocidade_referencia": 0.0}
     for item_estoque in estoque.itertuples(index=False):
         sku = item_estoque.sku
         fornecedores_sku = fornecedores_por_sku.get(sku)
         if fornecedores_sku is None or fornecedores_sku.empty:
             raise ValueError(f"SKU {sku} não possui fornecedor cadastrado.")
 
-        vel_row = (
-            velocidades.loc[sku]
-            if sku in velocidades.index
-            else pd.Series({f"velocidade_{j}d_total": 0.0 for j in JANELAS_DIAS} | {"velocidade_referencia": 0.0})
-        )
+        vel_row = velocidades_por_sku.get(sku, velocidade_zero)
         velocidade_referencia_baseline = float(vel_row["velocidade_referencia"])
 
         # Disponível (físico − reservado, já somado por depósito em ingest).
@@ -1139,7 +1146,7 @@ def analisar_skus(
             if pd.Timestamp(data_chegada_transito) <= ruptura_sem_transito:
                 cobertura_para_fornecedor = calcular_cobertura(posicao_estoque, velocidade_referencia)
         selecao = selecionar_fornecedor(fornecedores_sku, cobertura_para_fornecedor)
-        fornecedor_recomendado = selecao.linha
+        fornecedor_recomendado = selecao.linha.to_dict()
         lead_time_dias = int(fornecedor_recomendado["lead_time_dias"])
 
         # Estoque de segurança: um valor manual informado pelo usuário em
@@ -1210,7 +1217,7 @@ def analisar_skus(
         # líquida = bruta − custo de vender (comissão, tarifa, frete) por
         # unidade. Só é chamada de líquida quando o custo de vender de 100%
         # das unidades vendidas é conhecido; senão fica bruta e marcada.
-        preco_venda_medio = calcular_preco_venda_medio(vendas_sku)
+        preco_venda_medio = preco_medio_por_sku.get(sku)
         margem_bruta = preco_venda_medio - selecao.custo_total_unitario if preco_venda_medio is not None else None
         taxa_venda_unitaria = None
         margem_inclui_taxas = False
