@@ -26,9 +26,9 @@ from exportacao import (
     gerar_xlsx_backtest_comparativo,
     gerar_xlsx_plano_compras,
 )
+from fontes import FontePlanilhas
 from ingest import (
     SchemaError,
-    carregar_dados,
     extrair_arquivos_zip,
 )
 from registro import registrar
@@ -104,11 +104,11 @@ async def backtest(
         )
 
     try:
-        dados_carregados = carregar_dados(
+        dados_carregados = FontePlanilhas(
             _buffer_com_nome(mapeado["vendas"]),
             _buffer_com_nome(mapeado["estoque"]),
             _buffer_com_nome(mapeado["fornecedores"]),
-        )
+        ).carregar()
     except SchemaError as exc:
         return JSONResponse({"erro": f"As planilhas enviadas têm um problema de formato: {exc}"}, status_code=400)
 
@@ -190,11 +190,11 @@ async def backtest_comparativo(
         )
 
     try:
-        dados_carregados = carregar_dados(
+        dados_carregados = FontePlanilhas(
             _buffer_com_nome(mapeado["vendas"]),
             _buffer_com_nome(mapeado["estoque"]),
             _buffer_com_nome(mapeado["fornecedores"]),
-        )
+        ).carregar()
     except SchemaError as exc:
         return JSONResponse({"erro": f"As planilhas enviadas têm um problema de formato: {exc}"}, status_code=400)
 
@@ -312,11 +312,11 @@ def report(authorization: str | None = Header(default=None)) -> JSONResponse:
     usuario = _usuario_assinante(authorization)
 
     try:
-        dados = carregar_dados(
+        dados = FontePlanilhas(
             ROOT_DIR / "data" / "vendas.csv",
             ROOT_DIR / "data" / "estoque.csv",
             ROOT_DIR / "data" / "fornecedores.csv",
-        )
+        ).carregar()
     except SchemaError as exc:
         return JSONResponse({"erro": str(exc)}, status_code=400)
 

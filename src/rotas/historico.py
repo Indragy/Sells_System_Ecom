@@ -13,6 +13,7 @@ from decisoes import (
     obter_painel_aprendizado,
     registrar_decisoes,
 )
+from fontes import FontePlanilhas
 from historico import (
     HistoricoIndisponivel,
     buscar_historico_completo,
@@ -24,7 +25,6 @@ from historico import (
 )
 from ingest import (
     SchemaError,
-    carregar_dados,
     extrair_arquivos_zip,
 )
 from rotas.comum import (
@@ -241,11 +241,11 @@ async def fechar_resultado_decisoes_endpoint(
         )
 
     try:
-        dados_carregados = carregar_dados(
+        dados_carregados = FontePlanilhas(
             _buffer_com_nome(mapeado["vendas"]),
             _buffer_com_nome(mapeado["estoque"]),
             _buffer_com_nome(mapeado["fornecedores"]),
-        )
+        ).carregar()
     except SchemaError as exc:
         return JSONResponse({"erro": f"As planilhas enviadas têm um problema de formato: {exc}"}, status_code=400)
 

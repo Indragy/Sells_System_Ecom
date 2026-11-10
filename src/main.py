@@ -20,7 +20,8 @@ sys.path.insert(0, str(SRC_DIR))
 
 from ai_report import gerar_relatorio_markdown  # noqa: E402
 from analysis import analisar_skus  # noqa: E402
-from ingest import SchemaError, carregar_dados  # noqa: E402
+from fontes import FontePlanilhas  # noqa: E402
+from ingest import SchemaError  # noqa: E402
 
 ROOT_DIR = SRC_DIR.parent
 
@@ -40,7 +41,7 @@ def rodar(
     """
     typer.echo("1/4 - Lendo e validando planilhas...")
     try:
-        dados = carregar_dados(vendas, estoque, fornecedores)
+        dados = FontePlanilhas(vendas, estoque, fornecedores).carregar()
     except SchemaError as exc:
         typer.secho(f"Erro de validação nos dados: {exc}", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=1) from exc

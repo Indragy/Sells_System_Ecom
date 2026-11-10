@@ -1,3 +1,8 @@
+> **ARQUIVADO (10/11/2026).** Este protótipo não é o produto. O núcleo único do
+> Alfred é `src/` + `api/` na raiz do repositório — ver
+> [`docs/adr/0001-nucleo-unico.md`](../docs/adr/0001-nucleo-unico.md).
+> Nada aqui entra no CI, no deploy ou na instalação.
+
 # Alfred — copiloto de compras para sellers multicanal
 
 SaaS multi-tenant de IA para o setor de compras de e-commerces que vendem

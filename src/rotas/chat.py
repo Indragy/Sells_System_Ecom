@@ -20,6 +20,7 @@ from ai_report import (
 from analysis import analisar_skus
 from chat_logs import registrar_interacao
 from config_ia import ORCAMENTO_SEGUNDOS_PEDIDO
+from fontes import FontePlanilhas
 from historico import (
     HistoricoIndisponivel,
     buscar_historico_completo,
@@ -28,7 +29,6 @@ from historico import (
 )
 from ingest import (
     SchemaError,
-    carregar_dados,
     extrair_arquivos_zip,
     ler_vendas_completa,
 )
@@ -123,11 +123,11 @@ async def chat(
             )
 
         try:
-            dados_carregados = carregar_dados(
+            dados_carregados = FontePlanilhas(
                 _buffer_com_nome(mapeado["vendas"]),
                 _buffer_com_nome(mapeado["estoque"]),
                 _buffer_com_nome(mapeado["fornecedores"]),
-            )
+            ).carregar()
         except SchemaError as exc:
             return JSONResponse(
                 {
