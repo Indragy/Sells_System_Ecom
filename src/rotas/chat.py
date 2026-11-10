@@ -1,0 +1,300 @@
+"""POST /api/chat — planilhas + mensagem -> análise calculada em Python + resposta da IA conferida."""
+
+from __future__ import annotations
+
+import os
+import time
+
+import pandas as pd
+from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
+from fastapi.responses import JSONResponse
+
+from ai_report import (
+    _formatar_percentual,
+    aplicar_teto_orcamento,
+    construir_resposta_historico,
+    detectar_teto_orcamento_percentual,
+    gerar_resposta_chat,
+    montar_payload,
+)
+from analysis import analisar_skus
+from chat_logs import registrar_interacao
+from config_ia import ORCAMENTO_SEGUNDOS_PEDIDO
+from historico import (
+    HistoricoIndisponivel,
+    buscar_historico_completo,
+    consultar_periodo,
+    upsert_pedidos,
+)
+from ingest import (
+    SchemaError,
+    carregar_dados,
+    extrair_arquivos_zip,
+    ler_vendas_completa,
+)
+from registro import registrar
+from rotas.comum import (
+    EVENTOS_COMERCIAIS,
+    MAX_BYTES_POR_ARQUIVO,
+    MAX_BYTES_ZIP,
+    _buffer_com_nome,
+    _classificar_arquivos,
+    _parse_json_seguro,
+    _usuario_assinante,
+    _validar_uploads,
+)
+
+router = APIRouter()
+
+
+@router.post("/api/chat")
+async def chat(
+    message: str = Form(""),
+    files: list[UploadFile] = File(default=[]),
+    history: str = Form("[]"),
+    analysis_context: str = Form("null"),
+    authorization: str | None = Header(default=None),
+) -> JSONResponse:
+    # Orçamento de tempo do pedido (item 15): conta desde a chegada, inclui
+    # ler as planilhas e calcular; a IA só recebe o que sobra, com margem de
+    # 3 s para montar e devolver a resposta antes do maxDuration da Vercel.
+    prazo_ia = time.monotonic() + ORCAMENTO_SEGUNDOS_PEDIDO - 3
+    usuario = _usuario_assinante(authorization)
+
+    historico = _parse_json_seguro(history, [])
+    contexto_anterior = _parse_json_seguro(analysis_context, None)
+    modo = "anthropic" if os.environ.get("ANTHROPIC_API_KEY") else "mock"
+
+    arquivos_validos = [f for f in files if f is not None and f.filename]
+    payload: dict | None = contexto_anterior
+    arquivos_novos = False
+    avisos_ingestao: list[str] = []
+
+    if arquivos_validos:
+        _validar_uploads(arquivos_validos)
+
+        conteudos: dict[str, bytes] = {}
+        for arquivo in arquivos_validos:
+            dados = await arquivo.read()
+            nome = arquivo.filename.lower()
+            if nome.endswith(".zip"):
+                if len(dados) > MAX_BYTES_ZIP:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Arquivo '{arquivo.filename}' excede o limite de "
+                        f"{MAX_BYTES_ZIP // (1024 * 1024)}MB para .zip.",
+                    )
+                try:
+                    conteudos.update(extrair_arquivos_zip(dados, MAX_BYTES_POR_ARQUIVO))
+                except SchemaError as exc:
+                    return JSONResponse(
+                        {
+                            "reply": f"Não consegui ler o arquivo '{arquivo.filename}': {exc}",
+                            "documents": [],
+                            "analysis_context": contexto_anterior,
+                            "modo": modo,
+                        }
+                    )
+            else:
+                if len(dados) > MAX_BYTES_POR_ARQUIVO:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Arquivo '{arquivo.filename}' excede o limite de "
+                        f"{MAX_BYTES_POR_ARQUIVO // (1024 * 1024)}MB.",
+                    )
+                conteudos[nome] = dados
+
+        mapeado = _classificar_arquivos(conteudos)
+        faltando = {"vendas", "estoque", "fornecedores"} - mapeado.keys()
+        if faltando:
+            return JSONResponse(
+                {
+                    "reply": (
+                        f"Recebi {len(arquivos_validos)} arquivo(s), mas ainda preciso identificar "
+                        f"{', '.join(sorted(faltando))}. Tentei pelo nome do arquivo e pelas colunas "
+                        f"de dentro, mas não bateu com o formato esperado — confira se o arquivo é "
+                        f"mesmo essa planilha, ou inclua “venda”, “estoque” ou “fornecedor” no nome "
+                        f"pra eu ter certeza, e envie de novo."
+                    ),
+                    "documents": [],
+                    "analysis_context": contexto_anterior,
+                    "modo": modo,
+                }
+            )
+
+        try:
+            dados_carregados = carregar_dados(
+                _buffer_com_nome(mapeado["vendas"]),
+                _buffer_com_nome(mapeado["estoque"]),
+                _buffer_com_nome(mapeado["fornecedores"]),
+            )
+        except SchemaError as exc:
+            return JSONResponse(
+                {
+                    "reply": f"As planilhas enviadas têm um problema de formato: {exc}",
+                    "documents": [],
+                    "analysis_context": contexto_anterior,
+                    "modo": modo,
+                }
+            )
+
+        # Calcular o payload (ingest + analysis) não tem custo de IA e não gera
+        # nenhum documento por si só — isso só acontece se gerar_resposta_chat,
+        # abaixo, decidir que a mensagem realmente pediu uma análise.
+        hoje = dados_carregados.vendas["data"].max() + pd.Timedelta(days=1)
+        resultado = analisar_skus(
+            dados_carregados.vendas,
+            dados_carregados.estoque,
+            dados_carregados.fornecedores,
+            hoje=hoje,
+            eventos_comerciais=EVENTOS_COMERCIAIS,
+        )
+        # `hoje` da análise = dia seguinte à última venda (as contas olham para
+        # os dados); a idade dos dados é medida contra a data real de hoje.
+        payload = montar_payload(resultado, pd.Timestamp.today().normalize())
+        payload["linhas_rejeitadas"] = dados_carregados.linhas_rejeitadas
+        arquivos_novos = True
+        avisos_ingestao = dados_carregados.avisos
+
+        # Histórico persistente (opcional): guarda todo pedido já visto, com
+        # dedup por id_pedido, para consultas por período mais tarde (ver
+        # /api/historico). Best-effort: se o Supabase não estiver configurado
+        # ou a chamada falhar por qualquer motivo, a análise principal (acima)
+        # já terminou e continua funcionando normalmente — isso nunca quebra
+        # o chat nem é reportado como erro ao usuário.
+        try:
+            vendas_completa = ler_vendas_completa(_buffer_com_nome(mapeado["vendas"]))
+            # Custo médio por SKU entre os fornecedores desta mesma planilha —
+            # base para o dashboard estimar despesas/lucro bruto (nunca usado
+            # para decidir nada sobre a venda em si). SKU sem fornecedor
+            # cadastrado aqui simplesmente não entra no mapa (custo
+            # desconhecido, não vira zero).
+            custos_por_sku = dados_carregados.fornecedores.groupby("sku")["custo_unitario"].mean().to_dict()
+            upsert_pedidos(vendas_completa, custos_por_sku=custos_por_sku, tenant_id=usuario.tenant_id)
+        except HistoricoIndisponivel:
+            pass
+        except Exception as exc:  # noqa: BLE001 — falha aqui é registrada e nunca derruba o fluxo principal
+            # Best-effort de verdade: nunca quebra o chat. Mas um "pass" cego
+            # aqui é o que deixou o histórico vazio por dias sem ninguém notar
+            # (ver commit da correção do bug de NaN) — ao menos loga pro
+            # Vercel capturar, em vez de engolir o erro por completo.
+            registrar("erro", "historico_upsert_falhou", excecao=exc, usuario=usuario.id)
+
+    # Teto de orçamento ("no máximo 45% do faturamento"): detectado por regra
+    # determinística no texto da mensagem, nunca pela IA (ver
+    # ai_report.detectar_teto_orcamento_percentual). Aplicado ANTES de chamar
+    # a IA e de gerar os documentos, para que a resposta do chat, o plano de
+    # compras e o painel de análise mostrem sempre o mesmo plano já ajustado
+    # — nunca a IA comentando um teto que o documento gerado ignora.
+    teto_percentual = detectar_teto_orcamento_percentual(message)
+    teto_herdado = False
+    if teto_percentual is None and arquivos_novos and isinstance(contexto_anterior, dict):
+        # Planilhas novas recalculam o payload do zero (ver montar_payload acima),
+        # o que perderia um teto definido numa mensagem anterior da mesma conversa
+        # se o usuário não o repetir agora — o usuário já reclamou exatamente desse
+        # tipo de inconsistência (plano que ignora uma instrução já dada). Mantém o
+        # último teto conhecido e avisa explicitamente, em vez de descartar em silêncio.
+        teto_percentual = (contexto_anterior.get("financeiro") or {}).get("teto_orcamento_percentual")
+        teto_herdado = teto_percentual is not None
+    if teto_percentual is not None and payload is not None:
+        payload = aplicar_teto_orcamento(payload, teto_percentual)
+        if teto_herdado:
+            avisos_ingestao.append(
+                f"mantive o teto de orçamento de {_formatar_percentual(teto_percentual)}% definido antes "
+                "nesta conversa, já que esta mensagem não mencionou um novo valor"
+            )
+
+    uso_ia: dict = {}
+    try:
+        reply, documentos, periodo_solicitado, payload = gerar_resposta_chat(
+            message, payload, arquivos_novos, historico, uso=uso_ia, prazo=prazo_ia
+        )
+    except Exception as exc:  # noqa: BLE001 — falha aqui é registrada e nunca derruba o fluxo principal
+        # O detalhe vai só para o registro do servidor; o cliente recebe uma
+        # mensagem clara, sem nome de exceção, chave ou endereço interno.
+        # Só culpa a IA quando o erro veio dela de fato (rede, chave, limite,
+        # tempo esgotado): um erro do próprio Alfred ao preparar os dados
+        # aparecia como "a IA não respondeu" e escondia a causa real.
+        import anthropic
+
+        if isinstance(exc, anthropic.APIError):
+            registrar("erro", "ia_falhou", excecao=exc, usuario=usuario.id)
+            return JSONResponse(
+                {"erro": "A inteligência artificial não respondeu agora. Tente de novo em instantes."},
+                status_code=502,
+            )
+        registrar("erro", "chat_erro_interno", excecao=exc, usuario=usuario.id)
+        return JSONResponse(
+            {
+                "erro": "O Alfred encontrou um erro ao preparar a análise destas planilhas (não é a IA). "
+                "O detalhe ficou registrado na janela do Alfred; envie um print dela ao suporte."
+            },
+            status_code=500,
+        )
+    # payload pode ter sido atualizado aqui (ex.: a IA chamou a ferramenta
+    # ajustar_teto_orcamento) — reatribuído de propósito, para o
+    # analysis_context devolvido ao fim desta função (e o painel no
+    # frontend) nunca ficar desalinhado com o que a IA acabou de dizer.
+
+    # Se a IA identificou que a pergunta é sobre um período do histórico (ex.:
+    # "faturamento do mês passado"), busca os números reais em Python e anexa
+    # à resposta — a IA nunca vê nem inventa esses números, só sinalizou qual
+    # período consultar (ver SYSTEM_PROMPT_CHAT, regra 6).
+    if periodo_solicitado:
+        try:
+            pedidos_historico = buscar_historico_completo(usuario.tenant_id)
+            if pedidos_historico.empty:
+                reply += (
+                    "\n\n_Ainda não há histórico de pedidos salvo — envie as planilhas pelo "
+                    "chat ao menos uma vez para começar a acumular dados de períodos "
+                    "anteriores._"
+                )
+            else:
+                referencia = pd.Timestamp.now().normalize()
+                resultado_periodo = consultar_periodo(pedidos_historico, periodo_solicitado, referencia)
+                reply += "\n\n" + construir_resposta_historico(resultado_periodo)
+        except HistoricoIndisponivel:
+            reply += (
+                "\n\n_Consulta ao histórico por período ainda não está configurada neste "
+                "ambiente (requer SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY)._"
+            )
+
+    if avisos_ingestao:
+        nota = (
+            "_Observação: para ler suas planilhas, assumi automaticamente: "
+            + "; ".join(a.rstrip(".") for a in avisos_ingestao)
+            + "._"
+        )
+        reply = f"{reply}\n\n{nota}"
+
+    # Registro leve de USO do chat — só metadados (modo, se gerou documento,
+    # período consultado), nunca a mensagem nem a resposta em si (ver
+    # src/chat_logs.py). Best-effort: nunca deve impedir a resposta de
+    # chegar ao usuário.
+    try:
+        registrar_interacao(
+            modo=modo,
+            gerou_documentos=bool(documentos),
+            periodo_historico_solicitado=periodo_solicitado,
+            teve_analise_contexto=payload is not None,
+            tenant_id=usuario.tenant_id,
+        )
+    except HistoricoIndisponivel:
+        pass
+    except Exception as exc:  # noqa: BLE001 — falha aqui é registrada e nunca derruba o fluxo principal
+        registrar("aviso", "chat_logs_falhou", excecao=exc, usuario=usuario.id)
+
+    # Tokens e custo estimado desta execução (item 14): no registro do
+    # servidor e na resposta, para o dono acompanhar o gasto por relatório.
+    if uso_ia:
+        registrar("info", "uso_ia", usuario=usuario.id, **uso_ia)
+
+    return JSONResponse(
+        {
+            "reply": reply,
+            "documents": [{"name": nome, "content": conteudo} for nome, conteudo in documentos.items()],
+            "analysis_context": payload,
+            "modo": modo,
+            "uso_ia": uso_ia or None,
+        }
+    )

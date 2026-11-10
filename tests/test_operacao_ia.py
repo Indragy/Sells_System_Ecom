@@ -91,12 +91,14 @@ def test_api_registra_e_devolve_tokens_e_custo(monkeypatch, capsys):
     import index
     from fastapi.testclient import TestClient
 
+    import rotas.chat as rotas_chat
+
     def ia_falsa(mensagem, payload, arquivos_novos, historico=None, modelo=None, uso=None, prazo=None):
         uso.update(config_ia.novo_registro_uso("claude-sonnet-5"), chamadas=1, tokens_entrada=500,
                    tokens_saida=50, custo_estimado_usd=0.0015)
         return "Olá.", {}, None, payload
 
-    monkeypatch.setattr(index, "gerar_resposta_chat", ia_falsa)
+    monkeypatch.setattr(rotas_chat, "gerar_resposta_chat", ia_falsa)
     resposta = TestClient(index.app).post("/api/chat", data={"message": "oi"})
     assert resposta.status_code == 200
     assert resposta.json()["uso_ia"]["tokens_entrada"] == 500

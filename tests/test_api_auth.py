@@ -15,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import auth  # noqa: E402
+import rotas.historico as rotas_historico  # noqa: E402
 
 USUARIOS = {
     "token-da-empresa-a": {"id": "uuid-empresa-a", "email": "compras@empresa-a.com"},
@@ -107,14 +108,14 @@ def test_cada_empresa_so_grava_e_le_os_proprios_dados(monkeypatch):
     from decisoes import ResultadoRegistroDecisoes
 
     monkeypatch.setattr(
-        index,
+        rotas_historico,
         "registrar_decisoes",
         lambda decisoes, *, tenant_id: (
             gravado.setdefault(tenant_id, []).extend(decisoes)
             or ResultadoRegistroDecisoes(linhas_recebidas=len(decisoes), linhas_gravadas=len(decisoes))
         ),
     )
-    monkeypatch.setattr(index, "obter_painel_aprendizado", painel)
+    monkeypatch.setattr(rotas_historico, "obter_painel_aprendizado", painel)
 
     decisao = {"analise_id": "a1", "sku": "SKU_X", "decisao": "aceitou", "tenant_id": "uuid-empresa-b"}
     resposta = _cliente().post(

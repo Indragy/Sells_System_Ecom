@@ -59,12 +59,14 @@ def test_api_passa_prazo_dentro_do_orcamento(monkeypatch):
     import index
     from fastapi.testclient import TestClient
 
+    import rotas.chat as rotas_chat
+
     visto = {}
 
     def ia_falsa(mensagem, payload, arquivos_novos, historico=None, modelo=None, uso=None, prazo=None):
         visto["restante"] = prazo - time.monotonic()
         return "Olá.", {}, None, payload
 
-    monkeypatch.setattr(index, "gerar_resposta_chat", ia_falsa)
+    monkeypatch.setattr(rotas_chat, "gerar_resposta_chat", ia_falsa)
     assert TestClient(index.app).post("/api/chat", data={"message": "oi"}).status_code == 200
     assert 0 < visto["restante"] <= config_ia.ORCAMENTO_SEGUNDOS_PEDIDO - 3

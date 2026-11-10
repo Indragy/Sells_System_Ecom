@@ -15,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import protecao  # noqa: E402
+import rotas.chat as rotas_chat  # noqa: E402
 
 NAVEGADOR = {"Accept": "text/html,application/xhtml+xml"}
 
@@ -98,7 +99,7 @@ def test_falha_da_ia_nao_mostra_a_excecao_ao_cliente(monkeypatch):
             message="invalid x-api-key sk-ant-123", request=httpx.Request("POST", "https://api.anthropic.com")
         )
 
-    monkeypatch.setattr(index, "gerar_resposta_chat", ia_quebrada)
+    monkeypatch.setattr(rotas_chat, "gerar_resposta_chat", ia_quebrada)
     resposta = _cliente().post("/api/chat", data={"message": "oi"})
     assert resposta.status_code == 502
     assert "inteligência artificial não respondeu" in resposta.json()["erro"]
@@ -111,7 +112,7 @@ def test_erro_interno_do_alfred_nao_e_apresentado_como_falha_da_ia(monkeypatch):
     def preparo_quebrado(*_a, **_k):
         raise TypeError("Object of type NaTType is not JSON serializable segredo123")
 
-    monkeypatch.setattr(index, "gerar_resposta_chat", preparo_quebrado)
+    monkeypatch.setattr(rotas_chat, "gerar_resposta_chat", preparo_quebrado)
     resposta = _cliente().post("/api/chat", data={"message": "oi"})
     assert resposta.status_code == 500
     assert "não é a IA" in resposta.json()["erro"]
