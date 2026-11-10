@@ -35,6 +35,7 @@ CANAIS = {"Mercado Livre": "ml", "Shopee": "shopee"}
 PESOS_VELOCIDADE_REFERENCIA = {7: 0.5, 14: 0.3, 30: 0.2}
 
 _TOLERANCIA_CONTA = 1e-6
+FOLGA_TETO_PREVISAO = 1.25
 # Compra que, por causa do pedido mínimo ou da caixa, cobre mais dias que isto
 # ganha alerta de capital parado (auditoria 05/11/2026, falha 7).
 DIAS_ALERTA_EXCESSO_POR_MINIMO = 90
@@ -1151,6 +1152,7 @@ def analisar_skus(
                 contexto=contexto_previsao,
                 estoque_atual=float(estoque_atual),
                 serie_diaria_precalculada=series_diarias_por_sku.get(sku),
+                para_compra=True,
             )
             velocidade_referencia = previsao.previsao_central
         except Exception as exc:  # noqa: BLE001 — motor novo nunca pode derrubar a análise
@@ -1181,6 +1183,16 @@ def analisar_skus(
         previsao_ajustada_pelo_piso = velocidade_referencia < piso_previsao - 1e-9
         if previsao_ajustada_pelo_piso:
             velocidade_referencia = piso_previsao
+        # Teto (auditoria independente de 10/11/2026): sem evento comercial na
+        # janela, a taxa usada não passa de 1,25x a mesma base do piso — a
+        # previsão sozinha chegava a 2,5x a média e comprava em excesso.
+        teto_previsao = piso_previsao * FOLGA_TETO_PREVISAO
+        if "evento" not in (previsao.fatores or {}) and velocidade_referencia > teto_previsao + 1e-9:
+            previsao.avisos.append(
+                f"previsão de {velocidade_referencia:.2f}/dia limitada a {teto_previsao:.2f}/dia "
+                f"({FOLGA_TETO_PREVISAO:.2f}x a {origem_piso}) — sem evento comercial que justifique mais"
+            )
+            velocidade_referencia = teto_previsao
 
         # Full (auditoria independente de 10/11/2026): o estoque de um Full só
         # atende o canal dele. Conta até o que esse canal vende no horizonte

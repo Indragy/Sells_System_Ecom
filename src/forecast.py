@@ -192,12 +192,17 @@ def construir_series_diarias_por_sku(
 
 
 def calcular_demanda_base(valores: np.ndarray, censurado: np.ndarray) -> float:
-    """Mediana da demanda diária nos dias NÃO censurados — robusta a
-    outlier por natureza, sem precisar de corte extra."""
-    nao_censurados = valores[~censurado]
+    """Demanda diária "típica" nos dias NÃO censurados: média aparada (corta
+    os 5% mais extremos de cada lado) — resiste a pico isolado como a
+    mediana, mas sem o defeito dela em séries com muitos dias zerados (vendas
+    alternadas de 10 e 0 davam mediana 10, o dobro da média — auditoria
+    independente de 10/11/2026)."""
+    nao_censurados = np.sort(valores[~censurado])
     if nao_censurados.size == 0:
         return 0.0
-    return float(np.median(nao_censurados))
+    corte = int(nao_censurados.size * 0.05)
+    miolo = nao_censurados[corte : nao_censurados.size - corte] if corte else nao_censurados
+    return float(miolo.mean())
 
 
 def calcular_fator_tendencia(
@@ -627,6 +632,7 @@ def prever_demanda_diaria(
     promocao_planejada: bool = False,
     janela_dias: int = JANELA_DIAS_FORECAST_PADRAO,
     serie_diaria_precalculada: pd.Series | None = None,
+    para_compra: bool = False,
 ) -> PrevisaoDemanda:
     """Previsão de demanda diária para um único SKU. Chamável com qualquer
     `hoje` (inclusive um checkpoint no passado, para o backtest em janela
@@ -693,6 +699,21 @@ def prever_demanda_diaria(
             fator_cat_mensal,
             contexto.fatores_sazonais_mensais_loja,
         )
+        # Auditoria independente de 10/11/2026 (viés para cima):
+        # - o fator do dia da semana é o de HOJE; a taxa alimenta uma compra
+        #   que cobre semanas inteiras, onde os dias se compensam -> neutro;
+        # - "sazonalidade do mês" com menos de 1 ano de histórico só repete a
+        #   tendência recente (conta o mesmo efeito duas vezes) -> neutro.
+        if para_compra and fator_semanal != 1.0:
+            avisos.append(
+                f"efeito do dia da semana ({fator_semanal:.2f}) não aplicado: a compra cobre semanas inteiras"
+            )
+        if para_compra:
+            fator_semanal, origem_semanal = 1.0, "neutro"
+        dias_de_historico = (hoje - serie.index.min()).days if len(serie.index) else 0
+        primeira_venda = serie.index[valores > 0].min() if (valores > 0).any() else None
+        if para_compra and (primeira_venda is None or (hoje - primeira_venda).days < 365 or dias_de_historico < 365):
+            fator_mensal, origem_mensal = 1.0, "neutro"
         origem_sazonalidade = "sku" if origem_semanal == "sku" and origem_mensal == "sku" else "categoria_ou_loja"
 
         previsao_central = demanda_base * fator_tendencia * fator_semanal * fator_mensal
