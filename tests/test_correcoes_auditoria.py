@@ -103,7 +103,6 @@ def test_alternativas_descartadas_ficam_registradas_com_motivo():
     assert "inativo" in descartados["Inativo"].lower()
 
 
-@pendente
 def test_multiplo_de_caixa_e_moq_juntos_arredondam_para_cima():
     # necessidade 90, MOQ 100, caixa 12 -> 100 sobe para 108 (9 caixas).
     res, _ = _rodar_ok(

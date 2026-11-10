@@ -424,6 +424,7 @@ def calcular_quantidade_sugerida(
     quantidade_minima_pedido: int,
     lead_time_dias: int = 0,
     horizonte_cobertura_alvo_dias: int = HORIZONTE_COBERTURA_ALVO_DIAS,
+    multiplo_caixa: int = 1,
 ) -> int:
     """Quantidade sugerida de compra, respeitando a quantidade mínima de pedido (MOQ)
     do fornecedor. Só sugere compra quando o estoque está no ponto de pedido ou abaixo
@@ -448,8 +449,11 @@ def calcular_quantidade_sugerida(
     if necessidade_bruta <= 0:
         return 0
 
-    quantidade = max(necessidade_bruta, quantidade_minima_pedido)
-    return math.ceil(quantidade)
+    quantidade = math.ceil(max(necessidade_bruta, quantidade_minima_pedido))
+    # Fornecedor só vende caixa fechada: sobe para o próximo múltiplo
+    # (depois do MOQ, para nunca ficar abaixo dele).
+    multiplo = max(int(multiplo_caixa or 1), 1)
+    return math.ceil(quantidade / multiplo) * multiplo
 
 
 def classificar_urgencia(
@@ -688,6 +692,7 @@ COLUNAS_RESUMO_SKU = [
     "lead_time_dias",
     "custo_unitario",
     "quantidade_minima_pedido",
+    "multiplo_caixa",
     "ponto_pedido",
     "quantidade_sugerida",
     "custo_estimado_compra",
@@ -893,6 +898,7 @@ def analisar_skus(
             estoque_seguranca=estoque_minimo,
             quantidade_minima_pedido=int(fornecedor_recomendado["quantidade_minima_pedido"]),
             lead_time_dias=lead_time_dias,
+            multiplo_caixa=int(fornecedor_recomendado.get("multiplo_caixa", 1) or 1),
         )
         if selecao.nome is None:  # nenhum fornecedor ativo: não há de quem comprar
             quantidade_sugerida = 0
@@ -974,6 +980,7 @@ def analisar_skus(
                 "lead_time_dias": lead_time_dias,
                 "custo_unitario": float(fornecedor_recomendado["custo_unitario"]),
                 "quantidade_minima_pedido": int(fornecedor_recomendado["quantidade_minima_pedido"]),
+                "multiplo_caixa": int(fornecedor_recomendado.get("multiplo_caixa", 1) or 1),
                 "ponto_pedido": ponto_pedido,
                 "quantidade_sugerida": quantidade_sugerida,
                 "custo_estimado_compra": custo_estimado_compra,
