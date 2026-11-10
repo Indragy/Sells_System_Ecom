@@ -123,5 +123,5 @@ def test_carga_5000_skus_3_cnpjs_dentro_do_tempo_maximo():
     assert int(dados.estoque["estoque_fisico"].sum()) == int(pd.read_csv(io.StringIO(estoque))["estoque_atual"].sum())
     motivos = [r["motivo"] for r in dados.linhas_rejeitadas]
     assert sum("duplicado" in m for m in motivos) >= n_dup  # as amostras podem repetir o mesmo pedido
-    assert sum("quantidade inválido" in m for m in motivos) == n_inv
+    assert sum("valor inválido em quantidade" in m for m in motivos) == n_inv
     assert total < LIMITE_SEGUNDOS, f"caminho completo levou {total:.1f}s (limite {LIMITE_SEGUNDOS:.0f}s)"

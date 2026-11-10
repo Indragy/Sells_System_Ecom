@@ -53,7 +53,7 @@ def test_formato_do_dono_com_canais_em_minusculo_responde_200():
     "vendas, trecho",
     [
         (CAB, "nenhuma linha de venda"),
-        (_vendas(["Shopee"]).replace("2026-10-", "31/02/20"), "data inválido"),
+        (_vendas(["Shopee"]).replace("2026-10-", "31/02/20"), "valor inválido em data"),
         (_vendas(["Magalu"]), "canal desconhecido"),
     ],
     ids=["vazio", "todas-as-datas-invalidas", "canal-desconhecido"],

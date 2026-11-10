@@ -810,7 +810,9 @@ def _converter_tipos(
             bruto = originais.at[idx, coluna]
             texto = "" if bruto is None or (not isinstance(bruto, str) and pd.isna(bruto)) else str(bruto).strip()
             motivos.setdefault(idx, []).append(
-                f"{coluna} vazio" if texto == "" else f"{coluna} inválido ({texto!r} não é {_DESCRICAO_TIPO[tipo]})"
+                f"{coluna} vazio"
+                if texto == ""
+                else f"valor inválido em {coluna} ({texto!r} não é {_DESCRICAO_TIPO[tipo]})"
             )
         invalidas |= invalido
     if invalidas.any():
