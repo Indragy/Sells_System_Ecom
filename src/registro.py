@@ -63,5 +63,7 @@ def registrar(nivel: str, evento: str, excecao: BaseException | None = None, **c
                 sentry_sdk.capture_exception(excecao)
             else:
                 sentry_sdk.capture_message(evento, level="error")
-        except Exception:  # noqa: S110, BLE001 — monitor externo fora do ar nunca derruba o app
-            pass
+        except Exception as exc:  # noqa: BLE001 — monitor externo fora do ar nunca derruba o app
+            # Fica na saída de erros (não em registrar(), para não entrar em laço).
+            aviso = {"nivel": "aviso", "evento": "monitor_externo_falhou", "excecao": type(exc).__name__}
+            print(json.dumps(aviso, ensure_ascii=False), file=sys.stderr, flush=True)

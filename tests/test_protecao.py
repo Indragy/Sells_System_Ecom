@@ -158,3 +158,23 @@ def test_webhook_do_stripe_nunca_e_limitado(monkeypatch):
     cliente = _cliente()
     codigos = {cliente.post("/api/stripe/webhook", content=b"{}").status_code for _ in range(5)}
     assert codigos == {501}  # sem Stripe configurado: indisponível, nunca 429 nem 500
+
+
+def test_falha_do_monitor_externo_fica_registrada_e_nao_derruba(monkeypatch, capsys):
+    import types
+
+    import registro
+
+    falso = types.ModuleType("sentry_sdk")
+
+    def quebra(*_a, **_k):
+        raise RuntimeError("monitor fora do ar")
+
+    falso.capture_message = quebra
+    falso.capture_exception = quebra
+    monkeypatch.setitem(sys.modules, "sentry_sdk", falso)
+    monkeypatch.setattr(registro, "_iniciar_sentry", lambda: True)
+    registro.registrar("erro", "algo_quebrou")
+    saida = capsys.readouterr()
+    assert "algo_quebrou" in saida.out
+    assert "monitor_externo_falhou" in saida.err and "RuntimeError" in saida.err
