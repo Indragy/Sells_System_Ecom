@@ -784,9 +784,10 @@ async def chat(
                 "nesta conversa, já que esta mensagem não mencionou um novo valor"
             )
 
+    uso_ia: dict = {}
     try:
         reply, documentos, periodo_solicitado, payload = gerar_resposta_chat(
-            message, payload, arquivos_novos, historico
+            message, payload, arquivos_novos, historico, uso=uso_ia
         )
     except Exception as exc:
         # O detalhe vai só para o registro do servidor; o cliente recebe uma
@@ -859,12 +860,18 @@ async def chat(
     except Exception as exc:
         registrar("aviso", "chat_logs_falhou", excecao=exc, usuario=usuario.id)
 
+    # Tokens e custo estimado desta execução (item 14): no registro do
+    # servidor e na resposta, para o dono acompanhar o gasto por relatório.
+    if uso_ia:
+        registrar("info", "uso_ia", usuario=usuario.id, **uso_ia)
+
     return JSONResponse(
         {
             "reply": reply,
             "documents": [{"name": nome, "content": conteudo} for nome, conteudo in documentos.items()],
             "analysis_context": payload,
             "modo": modo,
+            "uso_ia": uso_ia or None,
         }
     )
 

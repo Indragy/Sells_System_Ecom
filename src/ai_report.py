@@ -38,23 +38,23 @@ from analysis import (
     classificar_urgencia,
 )
 from historico import PERIODOS_NOMEADOS
+from config_ia import (
+    MAX_RETENTATIVAS_IA,
+    TIMEOUT_SEGUNDOS_CHAT,
+    TIMEOUT_SEGUNDOS_RELATORIO,
+    modelo_configurado,
+    novo_registro_uso,
+    somar_uso,
+)
 from validador_ia import validar_texto
 
 logger = logging.getLogger("alfred.ia")
 
-MODELO_PADRAO = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5")
+MODELO_PADRAO = modelo_configurado()  # ver src/config_ia.py (ALFRED_MODELO_IA)
 MAX_TOKENS_RESPOSTA = 4096
 MAX_TOKENS_CHAT = 1500
 
-# Sem isso, o cliente da Anthropic espera até 10 minutos (padrão do SDK) antes
-# de desistir — numa rede instável (ex.: proxy/firewall corporativo que
-# "segura" a conexão sem fechar nem responder), o usuário fica parado olhando
-# o "digitando..." por minutos, sem nenhum aviso de erro. Com um limite curto
-# e explícito, uma conexão travada falha rápido e cai no tratamento de erro
-# que já existe (ver api/index.py, resposta 502).
-TIMEOUT_SEGUNDOS_CHAT = 45.0
 DIAS_DADOS_VELHOS_PADRAO = 7  # acima disso o relatório avisa que os dados estão velhos
-TIMEOUT_SEGUNDOS_RELATORIO = 90.0
 
 DIR_CONHECIMENTO = Path(__file__).resolve().parent.parent / "data" / "conhecimento"
 ARQUIVOS_CONHECIMENTO = (
@@ -1320,7 +1320,16 @@ def gerar_relatorio_markdown(
     if not os.environ.get("ANTHROPIC_API_KEY"):
         return _gerar_relatorio_mock(payload)
 
-    return _gerar_relatorio_via_anthropic(payload, modelo or MODELO_PADRAO)
+    import anthropic
+
+    try:
+        return _gerar_relatorio_via_anthropic(payload, modelo or modelo_configurado())
+    except anthropic.APIError as exc:
+        logger.warning("IA indisponível no relatório (%s): saiu só a parte calculada", type(exc).__name__)
+        return (
+            "> A IA não respondeu (fora do ar ou tempo esgotado). Este é o relatório parcial, só com as "
+            "contas do Alfred.\n\n" + _gerar_relatorio_mock(payload)
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -1957,7 +1966,7 @@ def _criar_cliente(timeout: float):
     """Cliente da Anthropic com tempo limite explícito (ver timeouts acima)."""
     import anthropic
 
-    return anthropic.Anthropic(timeout=timeout)
+    return anthropic.Anthropic(timeout=timeout, max_retries=MAX_RETENTATIVAS_IA)
 
 
 def _textos_do_historico(historico: list[dict] | None) -> list[str]:
@@ -1998,12 +2007,27 @@ def _conferir_resposta_ia(
     )
 
 
+def _resposta_sem_ia(mensagem: str, payload: dict, exc: Exception) -> tuple[str, dict[str, str], None, dict]:
+    tempo = "demorou demais para responder" if "Timeout" in type(exc).__name__ else "não respondeu agora"
+    reply = (
+        f"A IA {tempo}, então esta resposta tem só as contas do Alfred (nada escrito pela IA): "
+        f"{_resumo_curto(payload)}"
+    )
+    documentos = _construir_documentos(payload) if _pede_analise(mensagem) else {}
+    if documentos:
+        reply += " Os 3 documentos abaixo foram montados normalmente, porque são calculados pelo Alfred."
+    else:
+        reply += " Tente a pergunta de novo em instantes."
+    return reply, documentos, None, payload
+
+
 def gerar_resposta_chat(
     mensagem: str,
     payload: dict | None,
     arquivos_novos: bool,
     historico: list[dict] | None = None,
     modelo: str | None = None,
+    uso: dict | None = None,
 ) -> tuple[str, dict[str, str], str | None, dict | None]:
     """Responde uma mensagem de chat. `payload` é o resultado já calculado
     (de planilhas recém-enviadas nesta mensagem, ou de uma análise anterior
@@ -2042,6 +2066,13 @@ def gerar_resposta_chat(
         reply, documentos, periodo_solicitado = _resposta_mock(mensagem, payload, arquivos_novos)
         return reply, documentos, periodo_solicitado, payload
 
+    import anthropic
+
+    modelo = modelo or modelo_configurado()
+    if uso is not None:
+        uso.clear()
+        uso.update(novo_registro_uso(modelo))
+    registro_uso = uso if uso is not None else novo_registro_uso(modelo)
     cliente = _criar_cliente(TIMEOUT_SEGUNDOS_CHAT)
     conteudo_usuario = _montar_conteudo_usuario(mensagem, payload, arquivos_novos)
     mensagens = (historico or []) + [{"role": "user", "content": conteudo_usuario}]
@@ -2049,18 +2080,31 @@ def gerar_resposta_chat(
     textos_ferramentas: list[str] = []
 
     for _ in range(MAX_RODADAS_TOOL_USE):
-        resposta = cliente.messages.create(
-            model=modelo or MODELO_PADRAO,
-            max_tokens=MAX_TOKENS_CHAT,
-            system=_montar_system_chat(),
-            messages=mensagens,
-            tools=FERRAMENTAS_CHAT,
-        )
+        try:
+            resposta = cliente.messages.create(
+                model=modelo,
+                max_tokens=MAX_TOKENS_CHAT,
+                system=_montar_system_chat(),
+                messages=mensagens,
+                tools=FERRAMENTAS_CHAT,
+            )
+        except anthropic.APIError as exc:
+            # IA fora do ar, lenta demais ou recusando: com dados calculados,
+            # o usuário recebe a parte que é só conta (resumo + documentos,
+            # todos montados em Python); sem dados, o erro sobe (502).
+            registro_uso["ia_falhou"] = True
+            registro_uso["motivo_falha"] = type(exc).__name__
+            if payload_atual is None or "skus" not in payload_atual:
+                raise
+            return _resposta_sem_ia(mensagem, payload_atual, exc)
+        somar_uso(registro_uso, getattr(resposta, "usage", None))
 
         if resposta.stop_reason != "tool_use":
             texto = "".join(bloco.text for bloco in resposta.content if bloco.type == "text").strip()
             gerar_documentos, periodo_solicitado, reply = _parsear_decisao_chat(texto)
-            reply = _conferir_resposta_ia(reply, payload_atual, mensagem, historico, textos_ferramentas)
+            conferido = _conferir_resposta_ia(reply, payload_atual, mensagem, historico, textos_ferramentas)
+            registro_uso["resposta_descartada_pela_conferencia"] = conferido != reply
+            reply = conferido
             documentos = (
                 _construir_documentos(payload_atual) if (gerar_documentos and payload_atual is not None) else {}
             )
