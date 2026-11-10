@@ -977,6 +977,7 @@ COLUNAS_RESUMO_SKU = [
     "n_fornecedores",
     "tem_multiplos_fornecedores",
     "valor_em_estoque_reais",
+    "origem_custo_estoque",
     "valor_em_excesso_reais",
     "rastreabilidade",
 ]
@@ -1248,7 +1249,15 @@ def analisar_skus(
         # especificamente em itens sem giro ("Excesso") — os outros status
         # (Crítico/Atenção/OK/Sem Giro) têm capital imobilizado, mas não é
         # capital PARADO no sentido de "devia ter sido vendido e não foi".
-        valor_em_estoque_reais = estoque_atual * float(fornecedor_recomendado["custo_unitario"])
+        custo_estoque = getattr(item_estoque, "custo_medio_estoque", None)
+        if custo_estoque is not None and pd.notna(custo_estoque) and custo_estoque > 0:
+            # Custo que a empresa pagou (planilha de estoque) — mais fiel para o
+            # dinheiro parado do que o preço de hoje do fornecedor.
+            valor_em_estoque_reais = estoque_atual * float(custo_estoque)
+            origem_custo_estoque = "planilha de estoque"
+        else:
+            valor_em_estoque_reais = estoque_atual * float(fornecedor_recomendado["custo_unitario"])
+            origem_custo_estoque = "fornecedor"
         valor_em_excesso_reais = valor_em_estoque_reais if urgencia == "Excesso" else 0.0
 
         classe_abc_sku = classes_abc_por_sku.get(sku, "C")
@@ -1342,6 +1351,7 @@ def analisar_skus(
                 "n_fornecedores": len(fornecedores_sku),
                 "tem_multiplos_fornecedores": tem_multiplos_fornecedores,
                 "valor_em_estoque_reais": valor_em_estoque_reais,
+                "origem_custo_estoque": origem_custo_estoque,
                 "valor_em_excesso_reais": valor_em_excesso_reais,
                 "rastreabilidade": decisao.rastreabilidade,
             }

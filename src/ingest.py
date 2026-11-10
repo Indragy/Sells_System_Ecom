@@ -449,6 +449,16 @@ SINONIMOS_ESTOQUE: dict[str, set[str]] = {
     # marketplace (Full do Mercado Livre, Full da Shopee, FBA). Sem a coluna,
     # o nome do depósito com "full"/"fba"/"fulfillment" também marca.
     "tipo_deposito": {"tipo_deposito", "tipo_estoque", "fulfillment", "tipo_armazem"},
+    # Opcional (auditoria 10/11/2026): custo pago pelo que está em estoque.
+    # Usado só para o dinheiro parado em estoque; a compra usa o fornecedor.
+    "custo_medio_estoque": {
+        "custo_medio_estoque",
+        "custo_unitario",
+        "custo_medio",
+        "custo_unitario_estoque",
+        "custo_estoque",
+        "valor_unitario_estoque",
+    },
     # Opcional (ver DEFAULTS_ESTOQUE): usada pelo motor de previsão (Fase 2,
     # src/forecast.py) como fallback de sazonalidade/evento de calendário
     # para um SKU com pouco histórico próprio — herda o fator da categoria
@@ -1050,6 +1060,21 @@ def _e_deposito_full(deposito: object, tipo: object) -> bool:
     return any(re.search(rf"\b{p}\b", texto) for p in _PALAVRAS_FULL)
 
 
+def _custo_medio_ponderado(grupo: pd.DataFrame) -> float | None:
+    """Custo médio do SKU entre os depósitos, ponderado pela quantidade de
+    cada um (sem quantidade, média simples). None se não houver custo."""
+    if "custo_medio_estoque" not in grupo.columns:
+        return None
+    custos = pd.to_numeric(_parse_numero_br(grupo["custo_medio_estoque"]), errors="coerce")
+    validos = custos.notna() & (custos > 0)
+    if not validos.any():
+        return None
+    pesos = grupo.loc[validos, "estoque_atual"].clip(lower=0)
+    if pesos.sum() > 0:
+        return float((custos[validos] * pesos).sum() / pesos.sum())
+    return float(custos[validos].mean())
+
+
 def _agregar_estoque_por_sku(df: pd.DataFrame, nome_planilha: str, avisos: list[str] | None) -> pd.DataFrame:
     """Uma linha por SKU, SOMANDO os depósitos (galpões, CNPJs, Full) em vez
     de descartar as linhas repetidas — a regra antiga (ficar só com a 1ª
@@ -1097,6 +1122,7 @@ def _agregar_estoque_por_sku(df: pd.DataFrame, nome_planilha: str, avisos: list[
                 "estoque_full": int(grupo.loc[grupo["_full"], "estoque_atual"].sum()),
                 "estoque_por_deposito": por_deposito,
                 "estoque_minimo": int(minimos.sum()) if not minimos.empty else pd.NA,
+                "custo_medio_estoque": _custo_medio_ponderado(grupo),
             }
         )
     colunas = [
@@ -1112,8 +1138,10 @@ def _agregar_estoque_por_sku(df: pd.DataFrame, nome_planilha: str, avisos: list[
         "estoque_full",
         "estoque_por_deposito",
         "estoque_minimo",
+        "custo_medio_estoque",
     ]
     resultado = pd.DataFrame(linhas, columns=colunas)
+    resultado["custo_medio_estoque"] = pd.to_numeric(resultado["custo_medio_estoque"], errors="coerce")
     resultado["sku"] = resultado["sku"].astype("string")
     resultado["estoque_minimo"] = resultado["estoque_minimo"].astype("Int64")
     for coluna in ("estoque_fisico", "estoque_reservado", "estoque_atual", "estoque_em_transito", "estoque_full"):
