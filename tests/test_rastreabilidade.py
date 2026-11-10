@@ -81,3 +81,30 @@ def test_posicao_igual_ao_ponto_de_pedido_compra_mesmo_com_erro_de_arredondament
                                        ponto_pedido=69.99999999999996, estoque_seguranca=20,
                                        quantidade_minima_pedido=1, lead_time_dias=10)
     assert qtd == 100
+
+
+def test_alerta_quando_pedido_minimo_forca_estoque_para_muitos_dias():
+    # 0,2/dia (6 un em 30 d), estoque 0, MOQ 100 -> necessidade 0,2 x 30 = 6, compra 100 = 500 dias.
+    vendas = [r for i, r in enumerate(vendas_constantes("M1", 1)) if i % 5 == 0]
+    res, _, _ = rodar(vendas, [estoque_linha("M1", 0, minimo=0)], [forn_linha("M1", moq=100, custo=10.0)])
+    x = res.resumo.iloc[0]
+    assert x["quantidade_sugerida"] == 100
+    alerta = next(a for a in x["alertas"] if "pedido mínimo" in a)
+    assert "100" in alerta and "Fornecedor A" in alerta and "negocie" in alerta.lower()
+    assert "R$ 1.000,00" in alerta and "100 un, quando a necessidade é de 6 un" in alerta
+
+
+def test_sem_alerta_de_pedido_minimo_quando_a_compra_e_a_necessidade():
+    res, _, _ = rodar(vendas_constantes("M2", 5), [estoque_linha("M2", 10, minimo=0)], [forn_linha("M2", moq=10)])
+    assert not any("pedido mínimo" in a for a in res.resumo.iloc[0]["alertas"])
+
+
+def test_plano_de_compras_mostra_os_alertas_de_cada_sku():
+    vendas = [r for i, r in enumerate(vendas_constantes("M1", 1)) if i % 5 == 0]
+    res, _, _ = rodar(vendas, [estoque_linha("M1", 0, minimo=0)], [forn_linha("M1", moq=100, custo=10.0)])
+    payload = ai_report.montar_payload(res, HOJE)
+    doc = ai_report._construir_documentos(payload)["plano_de_compras.md"]
+    assert "## Alertas" in doc
+    for alerta in res.resumo.iloc[0]["alertas"]:
+        assert alerta in doc
+    assert validar_texto(doc[doc.index("## Alertas"):], payload).ok

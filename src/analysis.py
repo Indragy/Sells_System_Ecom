@@ -34,6 +34,9 @@ CANAIS = {"Mercado Livre": "ml", "Shopee": "shopee"}
 PESOS_VELOCIDADE_REFERENCIA = {7: 0.5, 14: 0.3, 30: 0.2}
 
 _TOLERANCIA_CONTA = 1e-6
+# Compra que, por causa do pedido mínimo ou da caixa, cobre mais dias que isto
+# ganha alerta de capital parado (auditoria 05/11/2026, falha 7).
+DIAS_ALERTA_EXCESSO_POR_MINIMO = 90
 HORIZONTE_COBERTURA_ALVO_DIAS = 30  # até quantos dias de estoque a compra sugerida deve cobrir
 LIMIAR_EXCESSO_DIAS = 60  # cobertura acima disso é considerada estoque parado
 
@@ -626,6 +629,10 @@ def _fmt(valor: float, casas: int = 1) -> str:
     return texto.rstrip("0").rstrip(",") if "," in texto else texto
 
 
+def _fmt_moeda(valor: float) -> str:
+    return f"{valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
 @dataclass
 class DecisaoCompra:
     ponto_pedido: float
@@ -1204,6 +1211,19 @@ def analisar_skus(
             alertas_sku.append(
                 "Curva A com um só fornecedor ativo: cadastre um fornecedor alternativo — se ele atrasar "
                 "ou faltar, não há reposição para um dos produtos que mais faturam."
+            )
+        calculo = decisao.rastreabilidade["calculo"]
+        if (
+            quantidade_sugerida > 0
+            and dias_cobertura_compra is not None
+            and dias_cobertura_compra > DIAS_ALERTA_EXCESSO_POR_MINIMO
+            and quantidade_sugerida > math.ceil(calculo["necessidade_bruta"])
+        ):
+            alertas_sku.append(
+                f"O pedido mínimo/caixa de {selecao.nome} obriga a comprar {quantidade_sugerida} un, quando a "
+                f"necessidade é de {math.ceil(calculo['necessidade_bruta'])} un: a compra cobre "
+                f"{dias_cobertura_compra:.0f} dias de venda (R$ {_fmt_moeda(custo_estimado_compra)} parados). "
+                "Negocie um pedido menor ou procure outro fornecedor."
             )
         if estoque_em_transito > 0 and pd.isna(data_chegada_transito):
             alertas_sku.append(

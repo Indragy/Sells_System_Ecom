@@ -1525,6 +1525,20 @@ def _secao_saude_financeira(financeiro: dict) -> list[str]:
     return linhas
 
 
+def _secao_alertas(skus: list[dict]) -> list[str]:
+    """Alertas calculados em analysis.py (fornecedor que não chega a tempo,
+    curva A com um só fornecedor, trânsito sem data, pedido mínimo que força
+    excesso), um bloco por SKU, na ordem de prioridade do plano."""
+    com_alerta = [s for s in skus if s.get("alertas")]
+    if not com_alerta:
+        return []
+    linhas = ["", "## Alertas", ""]
+    for s in com_alerta:
+        for alerta in s["alertas"]:
+            linhas.append(f"- **{s['sku']}** ({s.get('classe_abc') or '-'}): {alerta}")
+    return linhas
+
+
 def _secao_rastreabilidade(a_comprar: list[dict]) -> list[str]:
     """Item 17: para cada SKU com compra sugerida, de onde veio o número —
     dados usados, conta passo a passo, regra aplicada, fornecedor escolhido
@@ -1703,6 +1717,7 @@ def _construir_doc_compras(payload: dict) -> str:
                 f"{_formatar_moeda(s['valor_em_excesso_reais'])} |"
             )
 
+    linhas.extend(_secao_alertas(skus))
     linhas.extend(_secao_rastreabilidade(a_comprar))
 
     linhas_rejeitadas = payload.get("linhas_rejeitadas") or []
