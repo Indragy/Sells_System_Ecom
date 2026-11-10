@@ -1253,7 +1253,8 @@ def ler_estoque(
     negativos = df.loc[(df["estoque_atual"] < 0) | (df["reservado"] < 0) | (df["em_transito"] < 0), "sku"]
     if len(negativos) and avisos is not None:
         avisos.append(
-            f"{nome_planilha}: estoque, reservado ou em trânsito negativo considerado 0 em {sorted(set(map(str, negativos)))} "
+            f"{nome_planilha}: estoque, reservado ou em trânsito negativo considerado 0 em "
+            f"{sorted(set(map(str, negativos)))} "
             "— o sistema de origem registrou mais saída do que entrada; confira esses produtos."
         )
     for coluna in ("estoque_atual", "reservado", "em_transito"):
