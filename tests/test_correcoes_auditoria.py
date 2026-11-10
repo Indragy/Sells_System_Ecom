@@ -112,7 +112,6 @@ def test_multiplo_de_caixa_e_moq_juntos_arredondam_para_cima():
 
 
 # --------------------------------------------------------------- curva ABC
-@pendente
 def test_curva_abc_por_faturamento_acumulado_80_15_5():
     from analysis import calcular_classe_abc
 
@@ -129,7 +128,6 @@ def test_curva_abc_por_faturamento_acumulado_80_15_5():
     }
 
 
-@pendente
 def test_lista_de_compra_poe_curva_a_antes_dentro_da_mesma_urgencia():
     v = b.vendas_constantes("TOP", 20, preco=500) + b.vendas_constantes("BAIXO", 1, preco=10)
     v += [linha for s in ("X1", "X2", "X3") for linha in b.vendas_constantes(s, 2, preco=50)]
@@ -143,7 +141,6 @@ def test_lista_de_compra_poe_curva_a_antes_dentro_da_mesma_urgencia():
     assert b.linha(res, "TOP")["classe_abc"] == "A"
 
 
-@pendente
 def test_curva_a_com_um_so_fornecedor_ativo_gera_alerta_de_alternativo():
     res, _ = _rodar_ok(b.vendas_constantes("UNICO", 10, preco=300), [b.estoque_linha("UNICO", 100)],
                        [b.forn_linha("UNICO")])

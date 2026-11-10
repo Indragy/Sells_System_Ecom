@@ -160,34 +160,33 @@ def _demanda_diaria_estatisticas_por_sku(
 
 
 def calcular_classe_abc(vendas: pd.DataFrame) -> pd.Series:
-    """Classificação ABC **simplificada** por faturamento no período —
-    aproximação documentada, não uma curva ABC de verdade por margem/
-    estratégia de negócio (gap conhecido, sem curva ABC própria no sistema
-    ainda; ver alfred-saas/CLAUDE.md, "Fornecedor canônico ainda não
-    modelado"). Critério: SKUs ordenados por faturamento no período,
-    decrescente; os 20% primeiros (por contagem de SKU) = classe A, os 30%
-    seguintes = classe B, os 50% restantes = classe C.
+    """Curva ABC pela participação ACUMULADA no faturamento do período
+    (auditoria 05/11/2026; a regra antiga cortava por contagem de SKU,
+    20%/30%/50%, o que não é curva ABC):
 
-    Usada só para escolher o nível de serviço (z) do estoque de segurança
-    estatístico — nunca para nenhuma outra decisão de negócio. SKU sem
-    nenhum faturamento positivo no período não aparece no resultado; quem
-    chama usa "C" (menor z) como padrão nesse caso.
+    - SKUs em ordem decrescente de faturamento;
+    - A: os que formam os primeiros 80% (inclui o que cruza os 80%);
+    - B: os que formam os 15% seguintes (até 95%, inclui o que cruza);
+    - C: o restante (os últimos 5%).
+
+    Usada para o nível de serviço do estoque de segurança (z por classe) e
+    para a ordem da lista de compras (A primeiro dentro da mesma urgência).
+    SKU sem faturamento positivo não aparece; quem chama usa "C".
     """
     if vendas.empty:
         return pd.Series(dtype="string")
 
     faturamento_por_sku = (vendas["quantidade"] * vendas["preco_unitario"]).groupby(vendas["sku"]).sum()
-    faturamento_por_sku = faturamento_por_sku[faturamento_por_sku > 0].sort_values(ascending=False)
-
-    n = len(faturamento_por_sku)
-    if n == 0:
+    faturamento_por_sku = faturamento_por_sku[faturamento_por_sku > 0].sort_values(ascending=False, kind="stable")
+    total = float(faturamento_por_sku.sum())
+    if total <= 0:
         return pd.Series(dtype="string")
 
-    corte_a = math.ceil(n * 0.20)
-    corte_b = math.ceil(n * 0.50)
+    participacao = faturamento_por_sku / total
+    acumulado_antes = participacao.cumsum() - participacao
     classes = pd.Series("C", index=faturamento_por_sku.index, dtype="string")
-    classes.iloc[:corte_a] = "A"
-    classes.iloc[corte_a:corte_b] = "B"
+    classes[acumulado_antes < 0.95 - 1e-9] = "B"
+    classes[acumulado_antes < 0.80 - 1e-9] = "A"
     return classes
 
 
@@ -721,6 +720,8 @@ class ResultadoAnalise:
 # quanto `calcular_indicadores_financeiros`).
 COLUNAS_RESUMO_SKU = [
     "sku",
+    "classe_abc",
+    "alertas",
     "produto",
     "categoria",
     "estoque_atual",
@@ -1023,9 +1024,27 @@ def analisar_skus(
         valor_em_estoque_reais = estoque_atual * float(fornecedor_recomendado["custo_unitario"])
         valor_em_excesso_reais = valor_em_estoque_reais if urgencia == "Excesso" else 0.0
 
+        classe_abc_sku = classes_abc_por_sku.get(sku, "C")
+        alertas_sku: list[str] = []
+        if selecao.alerta:
+            alertas_sku.append(selecao.alerta)
+        n_ativos = int(fornecedores_sku["ativo"].astype(bool).sum())
+        if classe_abc_sku == "A" and n_ativos <= 1:
+            alertas_sku.append(
+                "Curva A com um só fornecedor ativo: cadastre um fornecedor alternativo — se ele atrasar "
+                "ou faltar, não há reposição para um dos produtos que mais faturam."
+            )
+        if estoque_em_transito > 0 and pd.isna(data_chegada_transito):
+            alertas_sku.append(
+                f"{estoque_em_transito} unidades em trânsito sem data prevista de chegada: confirme a data "
+                "com o fornecedor (sem ela o risco de ruptura não é reduzido)."
+            )
+
         linhas.append(
             {
                 "sku": sku,
+                "classe_abc": classe_abc_sku,
+                "alertas": alertas_sku,
                 "produto": item_estoque.produto,
                 "categoria": categoria_sku,
                 "estoque_atual": estoque_atual,
@@ -1086,10 +1105,13 @@ def analisar_skus(
     ordem_urgencia = {"Crítico": 0, "Atenção": 1, "OK": 2, "Excesso": 3, "Sem Giro": 4}
     resumo = pd.DataFrame(linhas, columns=COLUNAS_RESUMO_SKU)
     if not resumo.empty:
+        # Mesma urgência: curva A antes de B antes de C (regra de referência:
+        # produto que mais fatura nunca pode faltar), depois menor cobertura.
         resumo["_ordem_urgencia"] = resumo["urgencia"].map(ordem_urgencia)
-        resumo = resumo.sort_values(["_ordem_urgencia", "cobertura_dias"], na_position="last").drop(
-            columns="_ordem_urgencia"
-        ).reset_index(drop=True)
+        resumo["_ordem_abc"] = resumo["classe_abc"].map({"A": 0, "B": 1, "C": 2}).fillna(2)
+        resumo = resumo.sort_values(
+            ["_ordem_urgencia", "_ordem_abc", "cobertura_dias"], na_position="last", kind="stable"
+        ).drop(columns=["_ordem_urgencia", "_ordem_abc"]).reset_index(drop=True)
 
     financeiro = calcular_indicadores_financeiros(vendas, resumo)
 

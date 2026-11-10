@@ -604,9 +604,11 @@ def test_calcular_estoque_seguranca_fallback_nunca_fica_negativo():
     assert resultado == 0.0
 
 
-def test_calcular_classe_abc_pareto_simplificado_por_contagem_de_sku():
-    # 10 SKUs com faturamento decrescente: 2 primeiros (20%) = A, 3 seguintes
-    # (30%) = B, 5 restantes (50%) = C.
+def test_calcular_classe_abc_por_participacao_acumulada_no_faturamento():
+    # 10 SKUs, faturamento 1000, 900, ..., 100 (total 5500). Participação
+    # acumulada ANTES de cada um: 0%, 18,2%, 34,5%, 49,1%, 61,8%, 72,7% (ainda
+    # < 80% -> A), 81,8%, 89,1%, 94,5% (< 95% -> B), 98,2% (-> C).
+    # A regra antiga (20%/30%/50% por contagem de SKU) dava A só para 2.
     linhas = []
     for i in range(10):
         linhas.append(
@@ -621,9 +623,9 @@ def test_calcular_classe_abc_pareto_simplificado_por_contagem_de_sku():
     vendas = _vendas_df(linhas)
     classes = calcular_classe_abc(vendas)
 
-    assert classes["SKU0"] == "A" and classes["SKU1"] == "A"
-    assert classes["SKU2"] == "B" and classes["SKU3"] == "B" and classes["SKU4"] == "B"
-    assert all(classes[f"SKU{i}"] == "C" for i in range(5, 10))
+    assert all(classes[f"SKU{i}"] == "A" for i in range(0, 6))
+    assert all(classes[f"SKU{i}"] == "B" for i in range(6, 9))
+    assert classes["SKU9"] == "C"
 
 
 def _vendas_vazio() -> pd.DataFrame:
