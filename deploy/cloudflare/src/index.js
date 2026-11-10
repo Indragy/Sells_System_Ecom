@@ -32,6 +32,8 @@ export class Alfred extends Container {
   constructor(ctx, env) {
     super(ctx, env);
     this.envVars = Object.fromEntries(REPASSADAS.filter((k) => env[k]).map((k) => [k, env[k]]));
+    // O IP real do cliente vem no cabeçalho CF-Connecting-IP (src/protecao.py).
+    this.envVars.ALFRED_PROXY_CONFIAVEL = "cloudflare";
   }
 }
 

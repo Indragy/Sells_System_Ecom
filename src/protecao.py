@@ -64,10 +64,22 @@ _TEXTOS = {
 
 
 def _ip(request: Request) -> str:
-    encaminhado = request.headers.get("x-forwarded-for")
-    if encaminhado:
-        return encaminhado.split(",")[0].strip()
-    return request.headers.get("x-real-ip") or (request.client.host if request.client else "desconhecido")
+    """IP do cliente para o limite de requisições. Só confia em cabeçalho de
+    proxy quando o Alfred está atrás de um proxy que o escreve (o cliente
+    não consegue falsificar): Vercel (x-real-ip) ou Cloudflare
+    (cf-connecting-ip). Fora disso, o endereço da conexão — um
+    X-Forwarded-For inventado não muda nada (auditoria independente de
+    10/11/2026)."""
+    proxy = os.environ.get("ALFRED_PROXY_CONFIAVEL") or ("vercel" if os.environ.get("VERCEL") else "nenhum")
+    if proxy == "vercel":
+        real = request.headers.get("x-real-ip") or request.headers.get("x-vercel-forwarded-for")
+        if real:
+            return real.split(",")[0].strip()
+    elif proxy == "cloudflare":
+        real = request.headers.get("cf-connecting-ip")
+        if real:
+            return real.strip()
+    return request.client.host if request.client else "desconhecido"
 
 
 def _estourou(fila: deque, maximo: int, janela: int, agora: float) -> bool:

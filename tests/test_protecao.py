@@ -178,3 +178,21 @@ def test_falha_do_monitor_externo_fica_registrada_e_nao_derruba(monkeypatch, cap
     saida = capsys.readouterr()
     assert "algo_quebrou" in saida.out
     assert "monitor_externo_falhou" in saida.err and "RuntimeError" in saida.err
+
+
+def test_ip_do_limite_nao_vem_de_cabecalho_inventado_fora_de_proxy_confiavel(monkeypatch):
+    # Auditoria independente de 10/11/2026: o 1º IP do X-Forwarded-For podia
+    # ser inventado pelo cliente para fugir do limite de requisições.
+    from types import SimpleNamespace
+
+    def pedido(cabecalhos, host="10.0.0.5"):
+        return SimpleNamespace(headers={k.lower(): v for k, v in cabecalhos.items()}, client=SimpleNamespace(host=host))
+
+    monkeypatch.delenv("VERCEL", raising=False)
+    monkeypatch.delenv("ALFRED_PROXY_CONFIAVEL", raising=False)
+    assert protecao._ip(pedido({"X-Forwarded-For": "1.2.3.4"})) == "10.0.0.5"
+    monkeypatch.setenv("VERCEL", "1")
+    assert protecao._ip(pedido({"X-Real-IP": "8.8.8.8", "X-Forwarded-For": "1.2.3.4"})) == "8.8.8.8"
+    monkeypatch.delenv("VERCEL")
+    monkeypatch.setenv("ALFRED_PROXY_CONFIAVEL", "cloudflare")
+    assert protecao._ip(pedido({"CF-Connecting-IP": "9.9.9.9", "X-Forwarded-For": "1.2.3.4"})) == "9.9.9.9"
