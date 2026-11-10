@@ -270,7 +270,55 @@ FORNECEDORES_COLUNAS = {
 # — ver `_canais_validos_configurados`. Mesmo um canal fora dos dois
 # conjuntos nunca derruba o arquivo inteiro: vira rejeição por linha (ver
 # `ler_vendas_completa`), não `SchemaError`.
-CANAIS_VALIDOS = {"Mercado Livre", "Shopee", "TikTok Shop", "Amazon"}
+CANAIS_VALIDOS = {"Mercado Livre", "Shopee", "TikTok Shop", "Amazon", "Site próprio"}
+
+# Jeitos comuns de escrever cada canal (comparação sem acento, maiúscula,
+# espaço, "_" ou "-"). Auditoria de 10/11/2026: 'shopee', 'mercado_livre' e
+# 'site' eram todos rejeitados e a análise inteira caía. A loja própria
+# ("site") conta como venda: o estoque é o mesmo dos marketplaces.
+APELIDOS_CANAIS = {
+    "mercadolivre": "Mercado Livre",
+    "mercadolibre": "Mercado Livre",
+    "ml": "Mercado Livre",
+    "meli": "Mercado Livre",
+    "shopee": "Shopee",
+    "tiktok": "TikTok Shop",
+    "tiktokshop": "TikTok Shop",
+    "amazon": "Amazon",
+    "amazonbr": "Amazon",
+    "site": "Site próprio",
+    "siteproprio": "Site próprio",
+    "lojapropria": "Site próprio",
+    "lojavirtual": "Site próprio",
+}
+
+
+def _chave_canal(texto: object) -> str:
+    return re.sub(r"[\s_\-.]+", "", _normalizar_nome(str(texto)))
+
+
+def _padronizar_canais(serie: pd.Series, nome_planilha: str, avisos: list[str] | None) -> pd.Series:
+    """Troca o jeito escrito na planilha pelo nome oficial do canal, quando
+    for um apelido conhecido (ou o próprio nome com outra grafia). Avisa
+    o que foi interpretado; o que não reconhece fica como está e é
+    rejeitado depois, com o motivo."""
+    oficiais = {_chave_canal(c): c for c in _canais_validos_configurados()}
+    trocas: dict[str, str] = {}
+
+    def _trocar(valor):
+        if valor is None or (not isinstance(valor, str) and pd.isna(valor)):
+            return valor
+        chave = _chave_canal(valor)
+        novo = oficiais.get(chave) or APELIDOS_CANAIS.get(chave)
+        if novo and novo != valor:
+            trocas[str(valor)] = novo
+        return novo or valor
+
+    resultado = serie.map(_trocar).astype("string")
+    if trocas and avisos is not None:
+        lista = ", ".join(f"'{a}' = {b}" for a, b in sorted(trocas.items()))
+        avisos.append(f"{nome_planilha}: canal interpretado: {lista}")
+    return resultado
 
 
 def _canais_validos_configurados() -> set[str]:
@@ -881,6 +929,7 @@ def ler_vendas_completa(
         if coluna in df.columns:
             df[coluna] = pd.to_numeric(_parse_numero_br(df[coluna]), errors="coerce").astype("float64")
 
+    df["canal"] = _padronizar_canais(df["canal"], nome_planilha, avisos)
     canais_validos = _canais_validos_configurados()
     mascara_canal_invalido = ~df["canal"].isin(canais_validos)
     mascara_qtd_negativa = df["quantidade"] < 0
@@ -1187,6 +1236,36 @@ def ler_fornecedores(
     return df
 
 
+def _mensagem_sem_vendas(nome_planilha: str, rejeicoes: list[dict], avisos: list[str]) -> str:
+    """Nenhuma venda válida sobrou: em vez de seguir até a conta (o que dava
+    erro 500), diz quantas linhas foram recusadas e os motivos mais comuns."""
+    da_planilha = [r for r in rejeicoes if r["planilha"] == nome_planilha]
+    if not da_planilha:
+        cancelados = next((a for a in avisos if "excluído" in a and nome_planilha in a), None)
+        if cancelados:
+            return f"{nome_planilha}: nenhuma venda confirmada para analisar — {cancelados.split(': ', 1)[-1]}"
+        return f"{nome_planilha}: nenhuma linha de venda encontrada — o arquivo tem só o cabeçalho ou está vazio."
+    contagem: dict[str, int] = {}
+    for r in da_planilha:
+        motivo = re.sub(r"\(.*?\)|'[^']*'|: .*", "", r["motivo"]).strip() or r["motivo"]
+        contagem[motivo] = contagem.get(motivo, 0) + 1
+    exemplos = "; ".join(
+        f"{n} linha(s) com {m} (ex.: linha {next(r['linha'] for r in da_planilha if r['motivo'].startswith(m))}: "
+        f"{next(r['motivo'] for r in da_planilha if r['motivo'].startswith(m))})"
+        for m, n in sorted(contagem.items(), key=lambda x: -x[1])[:3]
+    )
+    dica = ""
+    if any("canal desconhecido" in r["motivo"] for r in da_planilha):
+        dica = (
+            f" Canais aceitos: {', '.join(sorted(_canais_validos_configurados()))} — para outro canal, "
+            "configure CANAIS_VALIDOS_EXTRA."
+        )
+    return (
+        f"{nome_planilha}: nenhuma venda válida para analisar — todas as {len(da_planilha)} linhas foram "
+        f"recusadas. Motivos: {exemplos}.{dica}"
+    )
+
+
 @dataclass
 class DadosCarregados:
     vendas: pd.DataFrame
@@ -1208,6 +1287,16 @@ def carregar_dados(
     avisos: list[str] = []
     rejeicoes: list[dict] = []
     vendas = ler_vendas(caminho_vendas, avisos, rejeicoes)
+    if vendas.empty:
+        raise SchemaError(_mensagem_sem_vendas(vendas.attrs.get("nome_planilha", "vendas.csv"), rejeicoes, avisos))
+    amanha = pd.Timestamp.today().normalize() + pd.Timedelta(days=1)
+    n_futuras = int((vendas["data"] > amanha).sum())
+    if n_futuras:
+        avisos.append(
+            f"{vendas.attrs.get('nome_planilha', 'vendas.csv')}: {n_futuras} venda(s) com data no futuro (a mais "
+            f"distante em {vendas['data'].max():%d/%m/%Y}). A análise usa a última data da planilha como 'hoje' — "
+            "confira se a data do computador e as datas da planilha estão certas."
+        )
     estoque = ler_estoque(caminho_estoque, avisos, rejeicoes)
     fornecedores = ler_fornecedores(caminho_fornecedores, avisos, rejeicoes)
 

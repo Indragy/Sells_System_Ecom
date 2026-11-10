@@ -961,6 +961,11 @@ def analisar_skus(
     """
     if hoje is None:
         hoje = (vendas["data"].max() + pd.Timedelta(days=1)) if not vendas.empty else pd.Timestamp.today().normalize()
+    if pd.isna(hoje):
+        # Auditoria de 10/11/2026: sem nenhuma venda válida, quem chamava
+        # calculava "hoje" = última venda + 1 dia = vazio (NaT), e a conta
+        # estourava lá no meio com um erro sem sentido para o usuário.
+        raise ValueError("Sem data de referência para a análise: não há nenhuma venda com data válida.")
 
     velocidades = calcular_velocidade_vendas(vendas, hoje)
 
