@@ -63,7 +63,7 @@ def test_api_passa_prazo_dentro_do_orcamento(monkeypatch):
 
     visto = {}
 
-    def ia_falsa(mensagem, payload, arquivos_novos, historico=None, modelo=None, uso=None, prazo=None):
+    def ia_falsa(mensagem, payload, arquivos_novos, historico=None, modelo=None, uso=None, prazo=None, **_kw):
         visto["restante"] = prazo - time.monotonic()
         return "Olá.", {}, None, payload
 

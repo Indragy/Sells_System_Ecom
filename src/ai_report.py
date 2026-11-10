@@ -359,6 +359,25 @@ def _criar_cliente(timeout: float, max_retries: int | None = None):
     return anthropic.Anthropic(timeout=timeout, max_retries=MAX_RETENTATIVAS_IA if max_retries is None else max_retries)
 
 
+MAX_MENSAGENS_HISTORICO = 12
+MAX_CARACTERES_POR_MENSAGEM = 4000
+
+
+def _historico_seguro(historico) -> list[dict]:
+    """O histórico vem do navegador: só papéis user/assistant, só texto, no
+    máximo as últimas 12 mensagens de até 4.000 caracteres, e começando por
+    uma do usuário (auditoria independente de 10/11/2026 — ia cru e sem
+    limite para a IA, aumentando custo e abrindo espaço para injeção)."""
+    limpo = [
+        {"role": m["role"], "content": m["content"][:MAX_CARACTERES_POR_MENSAGEM]}
+        for m in (historico if isinstance(historico, list) else [])
+        if isinstance(m, dict) and m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)
+    ][-MAX_MENSAGENS_HISTORICO:]
+    while limpo and limpo[0]["role"] != "user":
+        limpo.pop(0)
+    return limpo
+
+
 def _textos_do_historico(historico: list[dict] | None) -> list[str]:
     textos = []
     for m in historico or []:
@@ -383,7 +402,11 @@ def _conferir_resposta_ia(
     número inventado."""
     if reply == _RESPOSTA_VAZIA_FALLBACK:
         return reply
-    extras = [mensagem or "", *_textos_do_historico(historico), *textos_ferramentas]
+    # Fontes confiáveis de número: a mensagem e as anteriores DO USUÁRIO e o
+    # resultado das ferramentas. Respostas antigas da IA vêm do navegador e
+    # não contam (dava para plantar um número nelas).
+    do_usuario = [m for m in _historico_seguro(historico) if m["role"] == "user"]
+    extras = [mensagem or "", *_textos_do_historico(do_usuario), *textos_ferramentas]
     resultado = validar_texto(reply, payload, extras)
     if resultado.ok:
         return reply
@@ -422,6 +445,7 @@ def gerar_resposta_chat(
     modelo: str | None = None,
     uso: dict | None = None,
     prazo: float | None = None,
+    permitir_ia: bool = True,
 ) -> tuple[str, dict[str, str], str | None, dict | None]:
     """Responde uma mensagem de chat. `payload` é o resultado já calculado
     (de planilhas recém-enviadas nesta mensagem, ou de uma análise anterior
@@ -467,8 +491,23 @@ def gerar_resposta_chat(
         uso.clear()
         uso.update(novo_registro_uso(modelo))
     registro_uso = uso if uso is not None else novo_registro_uso(modelo)
+    if not permitir_ia:
+        # Teto diário de gasto com a IA desta empresa (src/cota_ia.py).
+        registro_uso["ia_falhou"] = True
+        registro_uso["motivo_falha"] = "cota_diaria"
+        if payload is None or "skus" not in payload:
+            return (
+                "O limite diário de uso da IA desta conta foi atingido. Envie as planilhas para receber a "
+                "análise calculada (sem texto da IA) ou tente amanhã.",
+                {},
+                None,
+                payload,
+            )
+        reply, documentos, _, payload_ok = _resposta_sem_ia(mensagem, payload, RuntimeError("cota"))
+        reply = reply.replace("A IA não respondeu agora", "O limite diário de uso da IA desta conta foi atingido")
+        return reply, documentos, None, payload_ok
     conteudo_usuario = _montar_conteudo_usuario(mensagem, payload, arquivos_novos)
-    mensagens = (historico or []) + [{"role": "user", "content": conteudo_usuario}]
+    mensagens = _historico_seguro(historico) + [{"role": "user", "content": conteudo_usuario}]
     payload_atual = payload
     textos_ferramentas: list[str] = []
     cliente = None

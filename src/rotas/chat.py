@@ -9,6 +9,7 @@ import pandas as pd
 from fastapi import APIRouter, File, Form, Header, UploadFile
 from fastapi.responses import JSONResponse
 
+import cota_ia
 from ai_report import (
     _formatar_percentual,
     aplicar_teto_orcamento,
@@ -209,7 +210,13 @@ async def chat(
     uso_ia: dict = {}
     try:
         reply, documentos, periodo_solicitado, payload = gerar_resposta_chat(
-            message, payload, arquivos_novos, historico, uso=uso_ia, prazo=prazo_ia
+            message,
+            payload,
+            arquivos_novos,
+            historico,
+            uso=uso_ia,
+            prazo=prazo_ia,
+            permitir_ia=not cota_ia.excedeu(usuario.tenant_id),
         )
     except Exception as exc:  # noqa: BLE001 — falha aqui é registrada e nunca derruba o fluxo principal
         # O detalhe vai só para o registro do servidor; o cliente recebe uma
@@ -296,6 +303,7 @@ async def chat(
     # servidor e na resposta, para o dono acompanhar o gasto por relatório.
     if uso_ia:
         registrar("info", "uso_ia", usuario=usuario.id, **uso_ia)
+        cota_ia.registrar_gasto(usuario.tenant_id, uso_ia.get("custo_estimado_usd"))
 
     return JSONResponse(
         {

@@ -93,7 +93,7 @@ def test_api_registra_e_devolve_tokens_e_custo(monkeypatch, capsys):
 
     import rotas.chat as rotas_chat
 
-    def ia_falsa(mensagem, payload, arquivos_novos, historico=None, modelo=None, uso=None, prazo=None):
+    def ia_falsa(mensagem, payload, arquivos_novos, historico=None, modelo=None, uso=None, prazo=None, **_kw):
         uso.update(config_ia.novo_registro_uso("claude-sonnet-5"), chamadas=1, tokens_entrada=500,
                    tokens_saida=50, custo_estimado_usd=0.0015)
         return "Olá.", {}, None, payload
