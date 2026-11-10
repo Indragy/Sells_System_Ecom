@@ -1348,8 +1348,9 @@ async function baixarExportado(formato,d) {
     showError('Exportação em PDF/XLSX/CSV não está disponível nesta demonstração.');
     return;
   }
+  // O servidor remonta o PDF a partir da análise assinada (nunca do texto da tela).
   const corpo=formato==='pdf'
-    ?{formato,documento:{name:d.name,content:d.content}}
+    ?{formato,documento:{name:d.name},analysis_context:context}
     :{formato,analysis_context:context};
   let resposta;
   try {

@@ -96,3 +96,17 @@ def test_gerar_pdf_documento_escapa_caracteres_especiais_sem_quebrar():
     markdown = "# Título & Teste\n\n- item com <tag> e & comercial\n\n| A & B | C |\n|---|---|\n| x<y | z |\n"
     conteudo = gerar_pdf_documento("teste.pdf", markdown)
     assert conteudo.startswith(b"%PDF")
+
+
+def test_nome_de_produto_comecando_com_igual_nao_vira_formula():
+    import io
+
+    import openpyxl
+
+    from exportacao import gerar_csv_plano_compras, gerar_xlsx_plano_compras
+
+    payload = {"skus": [{"sku": "A", "produto": '=HYPERLINK("http://x","clique")', "fornecedor_recomendado": "@SUM(1)"}]}
+    wb = openpyxl.load_workbook(io.BytesIO(gerar_xlsx_plano_compras(payload)))
+    valores = [c.value for c in wb["Plano de Compras"][2]]
+    assert all(not (isinstance(v, str) and v.startswith(("=", "@"))) for v in valores)
+    assert "'=HYPERLINK" in gerar_csv_plano_compras(payload).decode("utf-8-sig")

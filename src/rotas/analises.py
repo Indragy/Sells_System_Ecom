@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import re
 from pathlib import Path
 
 import pandas as pd
@@ -11,14 +10,17 @@ from fastapi import APIRouter, Body, File, Form, Header, HTTPException, UploadFi
 from fastapi.responses import JSONResponse, Response
 
 from ai_report import (
+    NOMES_DOCUMENTOS,
     _construir_doc_backtest,
     _construir_doc_backtest_comparativo,
+    _construir_documentos,
     gerar_relatorio_markdown,
     montar_payload_backtest,
     montar_payload_backtest_comparativo,
 )
 from analysis import analisar_skus
 from backtest import executar_backtest, executar_backtest_comparativo
+from contexto_assinado import assinar, conferir
 from exportacao import (
     gerar_csv_backtest_comparativo,
     gerar_csv_plano_compras,
@@ -144,7 +146,7 @@ async def backtest_comparativo(
     `backtest.PREMISSAS_BACKTEST_COMPARATIVO`) e os casos em que o método
     novo perdeu — nunca escondidos (critério de aprovação 2.6 do plano da
     Fase 2)."""
-    _usuario = _usuario_assinante(authorization)
+    usuario = _usuario_assinante(authorization)
 
     arquivos_validos = [f for f in files if f is not None and f.filename]
     if not arquivos_validos:
@@ -203,7 +205,7 @@ async def backtest_comparativo(
 
     return JSONResponse(
         {
-            "backtest_comparativo": payload_comparativo,
+            "backtest_comparativo": assinar(payload_comparativo, usuario.tenant_id),
             "documents": [{"name": "backtest_comparativo.md", "content": documento}],
         }
     )
@@ -240,23 +242,39 @@ async def exportar(
     if formato not in _MEDIA_TYPE_POR_FORMATO:
         raise HTTPException(status_code=400, detail="'formato' deve ser 'pdf', 'xlsx' ou 'csv'.")
 
+    # O que se exporta vem SEMPRE da análise assinada pelo servidor — nunca de
+    # números ou texto montados no navegador (auditoria independente de
+    # 10/11/2026: dava para gerar um "relatório Alfred" forjado).
+    payload_recebido = corpo.get("analysis_context")
+    if payload_recebido is not None and not isinstance(payload_recebido, dict):
+        raise HTTPException(status_code=400, detail="'analysis_context' deve ser um objeto.")
+    payload_conferido = conferir(payload_recebido, usuario.tenant_id) if payload_recebido else None
+    if payload_recebido and payload_conferido is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Esta análise não pôde ser conferida pelo Alfred (alterada ou antiga) — gere a análise de novo.",
+        )
+
     if formato == "pdf":
         documento = corpo.get("documento") or {}
         if not isinstance(documento, dict):
-            raise HTTPException(status_code=400, detail="'documento' deve ser um objeto com 'name' e 'content'.")
-        conteudo_markdown = documento.get("content")
-        if not conteudo_markdown or not isinstance(conteudo_markdown, str):
-            raise HTTPException(status_code=400, detail="'documento.content' é obrigatório para exportar em PDF.")
-        # Só o nome-base, sem caracteres que quebrem o cabeçalho Content-Disposition.
-        nome_base = re.sub(r"[^\w.-]", "_", Path(str(documento.get("name") or "relatorio")).stem) or "relatorio"
+            raise HTTPException(status_code=400, detail="'documento' deve ser um objeto com 'name'.")
+        nome_documento = Path(str(documento.get("name") or "")).name
+        if payload_conferido is None or nome_documento not in NOMES_DOCUMENTOS:
+            raise HTTPException(
+                status_code=400,
+                detail="Para o PDF, envie o nome de um dos documentos da análise e a análise ('analysis_context').",
+            )
         try:
-            conteudo = gerar_pdf_documento(nome_base, conteudo_markdown)
+            conteudo_markdown = _construir_documentos(payload_conferido)[nome_documento]
         except Exception as exc:
             registrar("aviso", "exportar_pdf_falhou", excecao=exc, usuario=usuario.id)
-            raise HTTPException(status_code=400, detail="Não consegui montar o PDF a partir deste documento.") from exc
+            raise HTTPException(status_code=400, detail="Não consegui montar o PDF desta análise.") from exc
+        nome_base = Path(nome_documento).stem
+        conteudo = gerar_pdf_documento(nome_base, conteudo_markdown)
         nome_arquivo = f"{nome_base}.pdf"
     else:
-        payload = corpo.get("analysis_context")
+        payload = payload_conferido
         if not payload:
             raise HTTPException(status_code=400, detail="'analysis_context' é obrigatório para exportar em XLSX/CSV.")
         if not isinstance(payload, dict):

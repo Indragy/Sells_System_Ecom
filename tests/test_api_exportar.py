@@ -11,6 +11,8 @@ import pytest
 from fastapi.testclient import TestClient
 from index import app  # noqa: E402
 
+from contexto_assinado import assinar  # noqa: E402
+
 _PAYLOAD = {
     "skus": [
         {
@@ -21,6 +23,8 @@ _PAYLOAD = {
     ],
     "financeiro": {"capital_total_imobilizado_reais": 30.0},
 }
+# Modo local: a empresa é "default". A análise precisa vir assinada pelo servidor.
+_PAYLOAD = assinar(_PAYLOAD, "default")
 
 
 @pytest.fixture(autouse=True)
@@ -44,15 +48,27 @@ def test_exportar_xlsx():
     assert "spreadsheetml" in resposta.headers["content-type"]
 
 
-def test_exportar_pdf():
+def test_exportar_pdf_e_remontado_pelo_servidor_a_partir_da_analise_assinada():
+    from tests.test_validador_ia import _payload_real
+
     client = TestClient(app)
+    payload = assinar(_payload_real(), "default")
     resposta = client.post(
         "/api/exportar",
-        json={"formato": "pdf", "documento": {"name": "plano.md", "content": "# Plano\n\nTeste."}},
+        json={"formato": "pdf", "documento": {"name": "plano_de_compras.md", "content": "# FORJADO"},
+              "analysis_context": payload},
     )
     assert resposta.status_code == 200
     assert resposta.headers["content-type"] == "application/pdf"
     assert resposta.content.startswith(b"%PDF")
+
+
+def test_exportar_com_analise_alterada_no_navegador_e_recusado():
+    client = TestClient(app)
+    adulterado = dict(_PAYLOAD, skus=[dict(_PAYLOAD["skus"][0], quantidade_sugerida=99999)])
+    assert client.post("/api/exportar", json={"formato": "csv", "analysis_context": adulterado}).status_code == 400
+    sem_analise = {"formato": "pdf", "documento": {"name": "plano.md", "content": "# Forjado"}}
+    assert client.post("/api/exportar", json=sem_analise).status_code == 400
 
 
 def test_exportar_formato_invalido_devolve_400():
@@ -76,9 +92,9 @@ def test_exportar_xlsx_sem_analysis_context_devolve_400():
 @pytest.mark.parametrize(
     "corpo",
     [
-        {"formato": "xlsx", "analysis_context": {"skus": "nao-e-lista"}},
+        {"formato": "xlsx", "analysis_context": assinar({"skus": "nao-e-lista"}, "default")},
         {"formato": "csv", "analysis_context": "nao-e-objeto"},
-        {"formato": "xlsx", "analysis_context": {"skus": [{"sku": "A"}], "financeiro": "lixo"}},
+        {"formato": "xlsx", "analysis_context": assinar({"skus": [{"sku": "A"}], "financeiro": "lixo"}, "default")},
         {"formato": "pdf", "documento": "nao-e-objeto"},
         {"formato": "pdf", "documento": {"name": "x", "content": 123}},
     ],
@@ -92,12 +108,13 @@ def test_exportar_payload_malformado_vira_400_e_nunca_500(corpo):
     assert "Traceback" not in resposta.text
 
 
-def test_exportar_pdf_nome_com_caracteres_de_cabecalho_e_sanitizado():
+def test_exportar_pdf_nome_com_caracteres_de_cabecalho_e_recusado_sem_injetar_cabecalho():
+    # Só os nomes dos documentos da análise são aceitos — nada vindo do
+    # navegador chega ao cabeçalho Content-Disposition.
     client = TestClient(app)
     resposta = client.post(
         "/api/exportar",
-        json={"formato": "pdf", "documento": {"name": 'rel"\r\nX-Injetado: 1.md', "content": "# Título\n\ntexto"}},
+        json={"formato": "pdf", "documento": {"name": 'rel"\r\nX-Injetado: 1.md'}, "analysis_context": _PAYLOAD},
     )
-    assert resposta.status_code == 200
+    assert resposta.status_code == 400
     assert "X-Injetado" not in resposta.headers
-    assert '"' not in resposta.headers["content-disposition"].split("filename=")[1].strip('"')

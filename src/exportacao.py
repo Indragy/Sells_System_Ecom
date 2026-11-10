@@ -98,12 +98,29 @@ def gerar_pdf_documento(nome: str, conteudo_markdown: str) -> bytes:
     return buffer.getvalue()
 
 
+_INICIO_DE_FORMULA = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _sem_formula(df: pd.DataFrame) -> pd.DataFrame:
+    """Texto que começa com =, +, -, @ vira fórmula ao abrir no Excel (um nome
+    de produto "=HYPERLINK(...)" executaria). Prefixa com apóstrofo, que o
+    Excel mostra como texto (auditoria independente de 10/11/2026)."""
+    df = df.copy()
+    for coluna in df.columns:
+        if not pd.api.types.is_numeric_dtype(df[coluna]):
+            df[coluna] = df[coluna].map(
+                lambda v: "'" + v if isinstance(v, str) and v.startswith(_INICIO_DE_FORMULA) else v
+            )
+    df.columns = ["'" + c if isinstance(c, str) and c.startswith(_INICIO_DE_FORMULA) else c for c in df.columns]
+    return df
+
+
 def _preparar_skus_para_planilha(skus: list[dict]) -> pd.DataFrame:
     """Remove campos não-escalares (ex.: `comparativo_fornecedores`, uma
     lista de dicts por SKU) antes de montar a planilha — Excel/CSV não
     representam isso de forma útil numa célula."""
     linhas = [{chave: valor for chave, valor in sku.items() if not isinstance(valor, (list, dict))} for sku in skus]
-    return pd.DataFrame(linhas)
+    return _sem_formula(pd.DataFrame(linhas))
 
 
 def gerar_csv_plano_compras(payload: dict) -> bytes:
@@ -121,7 +138,7 @@ def gerar_xlsx_plano_compras(payload: dict) -> bytes:
     `analysis.calcular_indicadores_financeiros`)."""
     df_skus = _preparar_skus_para_planilha(payload.get("skus") or [])
     financeiro = payload.get("financeiro") or {}
-    df_financeiro = pd.DataFrame(list(financeiro.items()), columns=["indicador", "valor"])
+    df_financeiro = _sem_formula(pd.DataFrame(list(financeiro.items()), columns=["indicador", "valor"]))
 
     buffer = BytesIO()
     with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
@@ -134,7 +151,7 @@ def gerar_csv_backtest_comparativo(payload: dict) -> bytes:
     """CSV do backtest comparativo (Parte 2 da Fase 2), uma linha por SKU —
     baseline (média móvel) x novo (previsão), a partir do mesmo payload que
     `ai_report._construir_doc_backtest_comparativo` usa."""
-    df = pd.DataFrame(payload.get("por_sku") or [])
+    df = _sem_formula(pd.DataFrame(payload.get("por_sku") or []))
     return df.to_csv(index=False).encode("utf-8-sig")
 
 
@@ -142,10 +159,10 @@ def gerar_xlsx_backtest_comparativo(payload: dict) -> bytes:
     """Workbook .xlsx com 3 abas: "Por SKU", "Por Categoria" e "Totais"
     (baseline x novo, mesmos números do documento em markdown — nunca
     recalculados aqui)."""
-    df_sku = pd.DataFrame(payload.get("por_sku") or [])
-    df_categoria = pd.DataFrame(payload.get("por_categoria") or [])
+    df_sku = _sem_formula(pd.DataFrame(payload.get("por_sku") or []))
+    df_categoria = _sem_formula(pd.DataFrame(payload.get("por_categoria") or []))
     totais = payload.get("totais") or {}
-    df_totais = pd.DataFrame(list(totais.items()), columns=["indicador", "valor"])
+    df_totais = _sem_formula(pd.DataFrame(list(totais.items()), columns=["indicador", "valor"]))
 
     buffer = BytesIO()
     with pd.ExcelWriter(buffer, engine="openpyxl") as writer:

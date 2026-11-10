@@ -20,6 +20,7 @@ from ai_report import (
 from analysis import analisar_skus
 from chat_logs import registrar_interacao
 from config_ia import ORCAMENTO_SEGUNDOS_PEDIDO
+from contexto_assinado import assinar, conferir
 from fontes import FontePlanilhas
 from historico import (
     HistoricoIndisponivel,
@@ -64,7 +65,12 @@ async def chat(
     usuario = _usuario_assinante(authorization)
 
     historico = _parse_json_seguro(history, [])
-    contexto_anterior = _parse_json_seguro(analysis_context, None)
+    # A análise anterior volta do navegador: só vale se a assinatura do
+    # servidor conferir (números alterados ou análise de outra empresa são
+    # descartados — auditoria independente de 10/11/2026).
+    contexto_recebido = _parse_json_seguro(analysis_context, None)
+    contexto_anterior = conferir(contexto_recebido, usuario.tenant_id)
+    contexto_descartado = contexto_recebido is not None and contexto_anterior is None
     modo = "anthropic" if os.environ.get("ANTHROPIC_API_KEY") else "mock"
 
     arquivos_validos = [f for f in files if f is not None and f.filename]
@@ -255,6 +261,12 @@ async def chat(
                 "ambiente (requer SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY)._"
             )
 
+    if contexto_descartado and not arquivos_novos:
+        reply += (
+            "\n\n_A análise anterior guardada neste navegador não pôde ser conferida (foi alterada, é de "
+            "outra conta ou o Alfred foi reiniciado) e não foi usada. Envie as planilhas de novo._"
+        )
+
     if avisos_ingestao:
         nota = (
             "_Observação: para ler suas planilhas, assumi automaticamente: "
@@ -289,7 +301,7 @@ async def chat(
         {
             "reply": reply,
             "documents": [{"name": nome, "content": conteudo} for nome, conteudo in documentos.items()],
-            "analysis_context": payload,
+            "analysis_context": assinar(payload, usuario.tenant_id),
             "modo": modo,
             "uso_ia": uso_ia or None,
         }
