@@ -38,9 +38,10 @@ class ResultadoValidacao:
     ok: bool
     numeros_invalidos: list[str] = field(default_factory=list)
     skus_invalidos: list[str] = field(default_factory=list)
+    contradicoes: list[str] = field(default_factory=list)
 
     def resumo(self) -> str:
-        partes = [*self.numeros_invalidos, *self.skus_invalidos]
+        partes = [*self.numeros_invalidos, *self.skus_invalidos, *self.contradicoes]
         return ", ".join(partes[:5]) + (" …" if len(partes) > 5 else "")
 
 
@@ -157,64 +158,212 @@ def _proximo(valor: float, ordenados: list[float], tolerancia_relativa: float) -
     return i < len(ordenados) and ordenados[i] <= valor + tolerancia
 
 
+_UNIDADES = {
+    "zero": 0,
+    "um": 1,
+    "uma": 1,
+    "dois": 2,
+    "duas": 2,
+    "tres": 3,
+    "quatro": 4,
+    "cinco": 5,
+    "seis": 6,
+    "sete": 7,
+    "oito": 8,
+    "nove": 9,
+    "dez": 10,
+    "onze": 11,
+    "doze": 12,
+    "treze": 13,
+    "catorze": 14,
+    "quatorze": 14,
+    "quinze": 15,
+    "dezesseis": 16,
+    "dezessete": 17,
+    "dezoito": 18,
+    "dezenove": 19,
+    "vinte": 20,
+    "trinta": 30,
+    "quarenta": 40,
+    "cinquenta": 50,
+    "sessenta": 60,
+    "setenta": 70,
+    "oitenta": 80,
+    "noventa": 90,
+    "cem": 100,
+    "cento": 100,
+    "duzentos": 200,
+    "duzentas": 200,
+    "trezentos": 300,
+    "trezentas": 300,
+    "quatrocentos": 400,
+    "quatrocentas": 400,
+    "quinhentos": 500,
+    "quinhentas": 500,
+    "seiscentos": 600,
+    "seiscentas": 600,
+    "setecentos": 700,
+    "setecentas": 700,
+    "oitocentos": 800,
+    "oitocentas": 800,
+    "novecentos": 900,
+    "novecentas": 900,
+}
+_PALAVRAS_NUMERO = "|".join(sorted(_UNIDADES, key=len, reverse=True))
+_PADRAO_EXTENSO = re.compile(
+    rf"\b(?:{_PALAVRAS_NUMERO}|mil)(?:\s+(?:e\s+)?(?:{_PALAVRAS_NUMERO}|mil))*\b", re.IGNORECASE
+)
+
+
+def _sem_acento(texto: str) -> str:
+    import unicodedata
+
+    return "".join(c for c in unicodedata.normalize("NFD", texto) if unicodedata.category(c) != "Mn")
+
+
+def numero_por_extenso(texto: str) -> int | None:
+    """'cento e cinquenta e uma' -> 151; 'dois mil e trezentos' -> 2300."""
+    total, parcial, achou = 0, 0, False
+    for palavra in _sem_acento(texto.lower()).split():
+        if palavra == "e":
+            continue
+        if palavra == "mil":
+            total += (parcial or 1) * 1000
+            parcial, achou = 0, True
+        elif palavra in _UNIDADES:
+            parcial += _UNIDADES[palavra]
+            achou = True
+        else:
+            return None
+    return total + parcial if achou else None
+
+
+# Recomendação contrária ao plano (auditoria independente de 10/11/2026).
+_NEGA_COMPRA = re.compile(
+    r"\b(n[aã]o\s+(compre|comprar|precisa|é\s+preciso|e\s+preciso|h[aá]\s+necessidade)|nenhuma\s+compra|"
+    r"dispens[ae]|sem\s+necessidade\s+de\s+compra|evite\s+comprar|adie)",
+    re.IGNORECASE,
+)
+_PEDE_COMPRA = re.compile(
+    r"\b(compre|comprar|reponha|repor|fa[cç]a\s+(o\s+)?pedido|encomende|pe[cç]a\s+\d|priorize\s+a\s+compra)",
+    re.IGNORECASE,
+)
+
+
+def _frases(texto: str) -> list[str]:
+    return [f for f in re.split(r"(?<=[.!?;])\s+|\n+", texto) if f.strip()]
+
+
 def validar_texto(texto: str, payload: dict | None, extras: list[str] | None = None) -> ResultadoValidacao:
-    """Confere números, datas e códigos de SKU de `texto`. `extras` são
-    textos de fonte confiável que a IA pode repetir (mensagem do usuário,
+    """Confere números, datas e códigos de SKU de `texto`, FRASE A FRASE.
+
+    Numa frase que cita um SKU, cada número precisa estar nos dados DESSE
+    SKU ou nos números gerais do pacote (totais, horizonte, contagens) —
+    não basta existir em outro SKU. Números por extenso também são
+    conferidos, e recomendação contrária ao plano ("não compre" o que o
+    plano manda comprar, ou "compre" o que não precisa) é recusada.
+    `extras`: textos confiáveis que a IA pode repetir (mensagem do usuário,
     resultado de ferramenta Python)."""
-    permitidos = _Permitidos()
-    if payload:
-        permitidos.percorrer(payload)
-        _contagens_do_payload(payload, permitidos)
+    payload = payload or {}
+    skus = [x for x in payload.get("skus", []) if isinstance(x, dict)]
+    por_sku = {str(x.get("sku")).upper(): x for x in skus}
+
+    geral = _Permitidos()
+    geral.percorrer({k: v for k, v in payload.items() if k != "skus"})
+    _contagens_do_payload(payload, geral)
     for extra in extras or []:
-        permitidos.adicionar_texto(str(extra))
-    for d in permitidos.datas:  # "novembro de 2026", "Natal 2026"
-        permitidos.adicionar_numero(float(d.year))
-    ordenados = sorted(permitidos.numeros)
-    skus_conhecidos = {str(s.get("sku")).upper() for s in (payload or {}).get("skus", []) if isinstance(s, dict)}
+        geral.adicionar_texto(str(extra))
+    tudo = _Permitidos()
+    tudo.percorrer(payload)
+    for fonte in (geral, tudo):
+        for d in list(fonte.datas) + list(tudo.datas):
+            fonte.adicionar_numero(float(d.year))
+    tudo.numeros |= geral.numeros
+    tudo.datas |= geral.datas
+    tudo.codigos |= geral.codigos
+
+    cache_sku: dict[str, _Permitidos] = {}
+
+    def _do_sku(codigo: str) -> _Permitidos:
+        if codigo not in cache_sku:
+            p = _Permitidos()
+            p.percorrer(por_sku[codigo])
+            cache_sku[codigo] = p
+        return cache_sku[codigo]
 
     numeros_invalidos: list[str] = []
     skus_invalidos: list[str] = []
+    contradicoes: list[str] = []
 
-    # 1) códigos de SKU citados (e retirados do texto antes de olhar números,
-    #    para "FONE-01" não virar o número 1).
-    restante = texto
-    for codigo in sorted(set(_PADRAO_CODIGO.findall(texto)), key=len, reverse=True):
-        maiusculo = codigo.upper()
-        if maiusculo in skus_conhecidos or maiusculo in permitidos.codigos or maiusculo in _SIGLAS_PERMITIDAS:
-            pass
-        elif re.fullmatch(r"\d+(?:[.,]\d+)?(?:x|un|d|h|%)", codigo, flags=re.IGNORECASE):
-            continue  # "90un", "5x", "12d": é número com unidade, validado abaixo
+    for frase in _frases(texto):
+        restante = frase
+        citados: list[str] = []
+        for codigo in sorted(set(_PADRAO_CODIGO.findall(frase)), key=len, reverse=True):
+            maiusculo = codigo.upper()
+            if maiusculo in por_sku:
+                citados.append(maiusculo)
+            elif maiusculo in tudo.codigos or maiusculo in _SIGLAS_PERMITIDAS:
+                pass
+            elif re.fullmatch(r"\d+(?:[.,]\d+)?(?:x|un|d|h|%)", codigo, flags=re.IGNORECASE):
+                continue  # "90un", "5x", "12d": é número com unidade, validado abaixo
+            else:
+                skus_invalidos.append(codigo)
+            restante = re.sub(rf"(?<![\w-]){re.escape(codigo)}(?![\w])", " ", restante)
+        for conhecido in sorted(por_sku, key=len, reverse=True):
+            if re.search(re.escape(conhecido), restante, flags=re.IGNORECASE):
+                citados.append(conhecido)
+                restante = re.sub(re.escape(conhecido), " ", restante, flags=re.IGNORECASE)
+        citados = sorted(set(citados))
+
+        # Permitidos desta frase: com SKU citado, só os dados dele + gerais.
+        if citados:
+            numeros = set(geral.numeros)
+            datas = set(geral.datas)
+            for c in citados:
+                numeros |= _do_sku(c).numeros
+                datas |= _do_sku(c).datas
         else:
-            skus_invalidos.append(codigo)
-        restante = re.sub(rf"(?<![\w-]){re.escape(codigo)}(?![\w])", " ", restante)
-    for conhecido in sorted(skus_conhecidos, key=len, reverse=True):
-        restante = re.sub(re.escape(conhecido), " ", restante, flags=re.IGNORECASE)
+            numeros, datas = tudo.numeros, tudo.datas
+        ordenados = sorted(numeros)
 
-    # 2) datas aaaa-mm-dd e dd/mm/aaaa
-    for m in _PADRAO_ISO.finditer(restante):
-        if not (_datas_em(m.group(0)) & permitidos.datas):
-            numeros_invalidos.append(m.group(0))
-    restante = _PADRAO_ISO.sub(" ", restante)
-    for m in _PADRAO_DATA.finditer(restante):
-        dia, mes, ano = m.groups()
-        if ano is None:
-            if not any((d.day, d.month) == (int(dia), int(mes)) for d in permitidos.datas):
+        for m in _PADRAO_ISO.finditer(restante):
+            if not (_datas_em(m.group(0)) & datas):
                 numeros_invalidos.append(m.group(0))
-            continue
-        if not any(d in permitidos.datas for d in _montar_datas(dia, mes, ano)):
-            numeros_invalidos.append(m.group(0))
-    restante = _PADRAO_DATA.sub(" ", restante)
+        restante = _PADRAO_ISO.sub(" ", restante)
+        for m in _PADRAO_DATA.finditer(restante):
+            dia, mes, ano = m.groups()
+            if ano is None:
+                if not any((d.day, d.month) == (int(dia), int(mes)) for d in datas):
+                    numeros_invalidos.append(m.group(0))
+                continue
+            if not any(d in datas for d in _montar_datas(dia, mes, ano)):
+                numeros_invalidos.append(m.group(0))
+        restante = _PADRAO_DATA.sub(" ", restante)
 
-    # 3) números
-    for m in _PADRAO_NUMERO.finditer(restante):
-        bruto, multiplicador = m.group(1), (m.group(2) or "").strip().lower()
-        fator = 1_000.0 if multiplicador == "mil" else (1_000_000.0 if multiplicador.startswith("milh") else 1.0)
-        tolerancia = 0.05 if fator > 1 else 0.005
-        if not any(_proximo(v * fator, ordenados, tolerancia) for v in _interpretacoes(bruto)):
-            numeros_invalidos.append(bruto)
+        for m in _PADRAO_NUMERO.finditer(restante):
+            bruto, multiplicador = m.group(1), (m.group(2) or "").strip().lower()
+            fator = 1_000.0 if multiplicador == "mil" else (1_000_000.0 if multiplicador.startswith("milh") else 1.0)
+            tolerancia = 0.05 if fator > 1 else 0.005
+            if not any(_proximo(v * fator, ordenados, tolerancia) for v in _interpretacoes(bruto)):
+                numeros_invalidos.append(bruto)
+
+        for m in _PADRAO_EXTENSO.finditer(_sem_acento(_PADRAO_NUMERO.sub(" ", restante))):
+            valor = numero_por_extenso(m.group(0))
+            if valor is not None and valor > 3 and not _proximo(float(valor), ordenados, 0.005):
+                numeros_invalidos.append(m.group(0))
+
+        if len(citados) == 1:
+            sugerido = por_sku[citados[0]].get("quantidade_sugerida")
+            if sugerido is not None:
+                nega = bool(_NEGA_COMPRA.search(frase))
+                if sugerido > 0 and nega:
+                    contradicoes.append(f"{citados[0]}: o plano manda comprar, o texto diz para não comprar")
+                elif sugerido == 0 and not nega and _PEDE_COMPRA.search(frase):
+                    contradicoes.append(f"{citados[0]}: o plano não sugere compra, o texto pede compra")
 
     return ResultadoValidacao(
-        ok=not numeros_invalidos and not skus_invalidos,
+        ok=not numeros_invalidos and not skus_invalidos and not contradicoes,
         numeros_invalidos=numeros_invalidos,
         skus_invalidos=skus_invalidos,
+        contradicoes=contradicoes,
     )
