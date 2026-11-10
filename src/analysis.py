@@ -710,6 +710,9 @@ class ResultadoAnalise:
     resumo: pd.DataFrame
     comparativo_fornecedores: dict[str, pd.DataFrame] = field(default_factory=dict)
     financeiro: dict = field(default_factory=dict)
+    # Datas fortes (Black Friday, Natal, Dia das Mães...) que caem dentro do
+    # horizonte de compra — o pedido feito hoje precisa chegar antes delas.
+    eventos_proximos: list[dict] = field(default_factory=list)
 
 
 # Colunas de `resumo`, na ordem em que são montadas em `analisar_skus` —
@@ -739,6 +742,10 @@ COLUNAS_RESUMO_SKU = [
     "velocidade_14d_total",
     "velocidade_30d_total",
     "velocidade_referencia",
+    "media_30d",
+    "piso_previsao",
+    "origem_piso_previsao",
+    "previsao_ajustada_pelo_piso",
     "velocidade_referencia_baseline",
     "previsao_demanda_diaria",
     "previsao_pessimista",
@@ -909,6 +916,23 @@ def analisar_skus(
             )
             velocidade_referencia = velocidade_referencia_baseline
 
+        # Piso da previsão (item 7 da auditoria). Regra de referência: venda
+        # média diária = unidades dos últimos 30 dias ÷ 30. O motor de
+        # previsão pode tratar uma alta recente como ponto fora da curva e
+        # prever abaixo disso — o que leva a comprar de menos. Por isso:
+        # - piso = média dos últimos 30 dias;
+        # - alta sustentada (14 dias ≥ 1,2× a média de 30 E 7 dias sem recuar
+        #   abaixo da média de 14): piso = média ponderada 7/14/30.
+        media_30d = float(vel_row["velocidade_30d_total"])
+        media_14d = float(vel_row["velocidade_14d_total"])
+        media_7d = float(vel_row["velocidade_7d_total"])
+        alta_sustentada = media_30d > 0 and media_14d >= 1.2 * media_30d and media_7d >= 0.9 * media_14d
+        piso_previsao = velocidade_referencia_baseline if alta_sustentada else media_30d
+        origem_piso = "tendência (alta sustentada)" if alta_sustentada else "média dos últimos 30 dias"
+        previsao_ajustada_pelo_piso = velocidade_referencia < piso_previsao - 1e-9
+        if previsao_ajustada_pelo_piso:
+            velocidade_referencia = piso_previsao
+
         # Fornecedor (item 3 da auditoria): escolhido DEPOIS da previsão,
         # porque descartar quem chega depois da ruptura depende da cobertura.
         cobertura_para_fornecedor = calcular_cobertura(estoque_atual, velocidade_referencia)
@@ -1062,6 +1086,10 @@ def analisar_skus(
                 "velocidade_14d_total": float(vel_row["velocidade_14d_total"]),
                 "velocidade_30d_total": float(vel_row["velocidade_30d_total"]),
                 "velocidade_referencia": velocidade_referencia,
+                "media_30d": round(media_30d, 4),
+                "piso_previsao": round(piso_previsao, 4),
+                "origem_piso_previsao": origem_piso,
+                "previsao_ajustada_pelo_piso": previsao_ajustada_pelo_piso,
                 "velocidade_referencia_baseline": velocidade_referencia_baseline,
                 "previsao_demanda_diaria": previsao.previsao_central,
                 "previsao_pessimista": previsao.previsao_pessimista,
@@ -1115,7 +1143,35 @@ def analisar_skus(
 
     financeiro = calcular_indicadores_financeiros(vendas, resumo)
 
-    return ResultadoAnalise(resumo=resumo, comparativo_fornecedores=comparativos, financeiro=financeiro)
+    maior_lead_time = int(resumo["lead_time_dias"].max()) if not resumo.empty else 0
+    eventos_proximos = listar_eventos_proximos(
+        eventos_comerciais or [], hoje, maior_lead_time + HORIZONTE_COBERTURA_ALVO_DIAS
+    )
+
+    return ResultadoAnalise(
+        resumo=resumo,
+        comparativo_fornecedores=comparativos,
+        financeiro=financeiro,
+        eventos_proximos=eventos_proximos,
+    )
+
+
+def listar_eventos_proximos(
+    eventos: list[forecast.EventoComercial], hoje: pd.Timestamp, horizonte_dias: int
+) -> list[dict]:
+    """Eventos do calendário comercial entre hoje e hoje + horizonte (maior
+    lead time + 30 dias), com os dias que faltam — para o relatório alertar
+    que o pedido feito agora precisa chegar antes da data forte."""
+    proximos = []
+    for evento in eventos:
+        for ano in (hoje.year, hoje.year + 1):
+            data = forecast.data_do_evento(evento, ano)
+            if data is None:
+                continue
+            dias = int((data.normalize() - hoje.normalize()).days)
+            if 0 <= dias <= horizonte_dias:
+                proximos.append({"nome": evento.nome, "data": data.date().isoformat(), "dias_ate": dias})
+    return sorted(proximos, key=lambda e: e["dias_ate"])
 
 
 class ErroPrecificacao(ValueError):

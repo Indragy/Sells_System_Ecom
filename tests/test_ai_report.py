@@ -795,10 +795,22 @@ def test_payload_com_produto_sem_venda_vira_json_e_chega_a_ia(monkeypatch):
     from analysis import analisar_skus
     from ingest import carregar_dados
 
+    import io
+
     raiz = Path(__file__).resolve().parent.parent / "data"
-    dados = carregar_dados(raiz / "vendas.csv", raiz / "estoque.csv", raiz / "fornecedores.csv")
+    # Dados de exemplo + um produto que NUNCA vendeu (sem data de ruptura).
+    estoque = (raiz / "estoque.csv").read_text(encoding="utf-8").rstrip("\n") + "\nPARADO1,Produto sem venda,40,0,Central\n"
+    fornecedores = (raiz / "fornecedores.csv").read_text(encoding="utf-8").rstrip("\n")
+    colunas = fornecedores.splitlines()[0].split(",")
+    valores = {"sku": "PARADO1", "fornecedor": "Fornecedor Alfa", "lead_time_dias": "15",
+               "quantidade_minima_pedido": "10", "custo_unitario": "5.0", "ativo": "True"}
+    fornecedores += "\n" + ",".join(valores.get(c, "") for c in colunas) + "\n"
+    assert estoque.splitlines()[0].startswith("sku,produto,estoque_atual"), "cabeçalho do estoque de exemplo mudou"
+    dados = carregar_dados(
+        raiz / "vendas.csv", io.BytesIO(estoque.encode()), io.BytesIO(fornecedores.encode())
+    )
     resultado = analisar_skus(dados.vendas, dados.estoque, dados.fornecedores)
-    assert resultado.resumo["data_estimada_ruptura"].isna().any(), "os dados de exemplo precisam ter SKU sem venda"
+    assert resultado.resumo["data_estimada_ruptura"].isna().any(), "precisa haver SKU sem venda"
 
     payload = ai_report.montar_payload(resultado, dados.vendas["data"].max() + pd.Timedelta(days=1))
     json.dumps(payload)  # não pode levantar TypeError (NaT)

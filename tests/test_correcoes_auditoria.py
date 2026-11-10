@@ -150,7 +150,6 @@ def test_curva_a_com_um_so_fornecedor_ativo_gera_alerta_de_alternativo():
 
 
 # --------------------------------------------------------------- previsão
-@pendente
 def test_previsao_nunca_fica_abaixo_da_media_dos_ultimos_30_dias():
     # 53 dias a 2/dia e os últimos 7 a 10/dia: média 30 d = (23x2 + 7x10)/30 = 3,87.
     v = b.vendas_constantes("P1", 2, dias=90)
@@ -162,7 +161,6 @@ def test_previsao_nunca_fica_abaixo_da_media_dos_ultimos_30_dias():
     assert x["media_30d"] == round((23 * 2 + 7 * 10) / 30, 4)
 
 
-@pendente
 def test_alta_sustentada_usa_a_tendencia_como_piso():
     # Últimos 14 dias a 10/dia contra 2/dia antes: alta sustentada -> piso na média ponderada 7/14/30.
     v = b.vendas_constantes("P2", 2, dias=90)
@@ -202,3 +200,31 @@ def test_margem_liquida_usa_configuracao_de_taxas_por_canal(tmp_path, monkeypatc
 def test_sem_taxas_informadas_a_margem_e_marcada_como_bruta():
     res, _ = _rodar_ok(b.vendas_constantes("M2", 5), [b.estoque_linha("M2", 100)], [b.forn_linha("M2")])
     assert b.linha(res, "M2")["margem_inclui_taxas"] is False
+
+
+def test_datas_fortes_dentro_do_horizonte_de_compra_aparecem_com_dias_restantes():
+    import forecast
+    from analysis import analisar_skus
+
+    eventos = [forecast.EventoComercial(nome="Black Friday", regra="black_friday")]
+    dados_res = analisar_skus(
+        _vendas_df(b.vendas_constantes("E1", 5)), _estoque_df(), _fornecedores_df(), hoje=HOJE, eventos_comerciais=eventos
+    )
+    # Black Friday 2026 = 27/11; hoje 01/11 -> faltam 26 dias (dentro de lead time 15 + 30).
+    assert {"nome": "Black Friday", "data": "2026-11-27", "dias_ate": 26} in dados_res.eventos_proximos
+
+
+def _vendas_df(linhas):
+    df = pd.DataFrame(linhas)
+    df["data"] = pd.to_datetime(df["data"])
+    return df
+
+
+def _estoque_df():
+    return pd.DataFrame([{"sku": "E1", "produto": "P", "estoque_atual": 100, "estoque_minimo": pd.NA,
+                          "deposito": "Central", "categoria": "Geral"}])
+
+
+def _fornecedores_df():
+    return pd.DataFrame([{"sku": "E1", "fornecedor": "F", "lead_time_dias": 15, "lead_time_maximo_dias": 20,
+                          "quantidade_minima_pedido": 10, "custo_unitario": 10.0, "ativo": True}])
