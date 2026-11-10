@@ -1226,7 +1226,7 @@ def carregar_dados(
             f"{sorted(vendas_sem_estoque)} não aparecem em {estoque.attrs.get('nome_planilha', 'estoque.csv')} — essas vendas existem no "
             "histórico, mas ficam de fora da análise de reposição (cobertura, ponto de pedido, "
             "sugestão de compra), porque não há como calcular estoque/ponto de pedido para um SKU "
-            "sem linha em estoque.csv."
+            "sem linha na planilha de estoque."
         )
 
     if rejeicoes:

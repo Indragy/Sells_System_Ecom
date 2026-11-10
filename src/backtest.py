@@ -76,7 +76,7 @@ PREMISSAS_BACKTEST = [
     "A demanda do passado é aproximada pelas vendas efetivamente registradas: "
     "se já houve ruptura real no período, a demanda verdadeira pode ter sido "
     "maior que a venda registrada (quem não encontrou o produto não aparece "
-    "em vendas.csv) — isso tende a SUBESTIMAR o R$ evitado em ruptura.",
+    "na planilha de vendas) — isso tende a SUBESTIMAR o R$ evitado em ruptura.",
     "Lead time, quantidade mínima de pedido e estoque de segurança usados na "
     "simulação são os valores ATUAIS de cada SKU/fornecedor, aplicados "
     "retroativamente ao período simulado — trocas reais de fornecedor ou de "

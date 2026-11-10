@@ -189,3 +189,10 @@ def test_rejeicao_em_xlsx_aponta_a_linha_do_excel():
     buffer.name = "vendas.xlsx"
     dados = carregar_dados(buffer, _arquivo(ESTOQUE, "estoque.csv"), _arquivo(FORN, "fornecedores.csv"))
     assert [r["linha"] for r in dados.linhas_rejeitadas] == [6]  # cabeçalho 2, dados 3-5, ruim na 6
+
+
+def test_aviso_de_venda_sem_estoque_cita_os_arquivos_reais():
+    texto = _vendas_csv(("A", "Z"))
+    dados = _carregar(texto, nomes=("pedidos_nov.csv", "saldo_galpao.csv", "fornecedores.csv"))
+    aviso = next(a for a in dados.avisos if "'Z'" in a)
+    assert "pedidos_nov.csv" in aviso and "saldo_galpao.csv" in aviso and "estoque.csv" not in aviso

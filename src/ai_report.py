@@ -987,7 +987,7 @@ def aplicar_promocao_planejada(payload: dict, sku_ou_categoria: str, ativar: boo
         mensagens.append(f"Promoção {acao} para: {', '.join(ajustados)}.")
     if sem_dado:
         mensagens.append(
-            "Sem dado histórico suficiente (coluna 'em_promocao' em vendas.csv) para estimar "
+            "Sem dado histórico suficiente (coluna 'em_promocao' na planilha de vendas) para estimar "
             f"o efeito em: {', '.join(sem_dado)} — previsão não ajustada para esses SKUs."
         )
     if not ajustados and not sem_dado:
