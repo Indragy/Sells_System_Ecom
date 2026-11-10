@@ -408,7 +408,9 @@ SKU001,Fone Bluetooth (duplicado),999,0,Central
     assert rejeicoes_sku[0]["planilha"] == "estoque.csv"
 
 
-def test_estoque_atual_negativo_vira_rejeicao_por_linha():
+def test_estoque_atual_negativo_vale_zero_com_aviso_e_o_sku_continua_no_plano():
+    # Auditoria independente de 10/11/2026: estoque negativo (ERP que vendeu
+    # acima do estoque) fazia o SKU sumir do plano justamente quando falta.
     estoque = """sku,produto,estoque_atual,estoque_minimo,deposito
 SKU001,Fone Bluetooth,50,5,Central
 SKU002,Outro Produto,-10,0,Central
@@ -419,10 +421,24 @@ SKU002,Fornecedor XPTO,20,100,10.00,true
 """
     dados = carregar_dados(_bytes(VENDAS_BASE), _bytes(estoque), _bytes(fornecedores))
 
-    assert len(dados.estoque) == 1
-    assert dados.estoque.iloc[0]["sku"] == "SKU001"
-    motivos = [r["motivo"] for r in dados.linhas_rejeitadas]
-    assert any("estoque negativo" in m for m in motivos)
+    assert list(dados.estoque["sku"]) == ["SKU001", "SKU002"]
+    linha = dados.estoque.set_index("sku").loc["SKU002"]
+    assert linha["estoque_atual"] == 0 and linha["estoque_negativo_informado"] == -10
+    assert any("SKU002" in a and "negativo" in a for a in dados.avisos)
+    assert not dados.linhas_rejeitadas
+
+
+def test_estoque_negativo_gera_alerta_no_sku():
+    from analysis import analisar_skus
+
+    estoque = "sku,produto,estoque_atual,estoque_minimo,deposito\nSKU001,Fone Bluetooth,-10,0,Central\n"
+    fornecedores = (
+        "sku,fornecedor,lead_time_dias,quantidade_minima_pedido,custo_unitario,ativo\n"
+        "SKU001,Fornecedor XPTO,20,1,55.00,true\n"
+    )
+    dados = carregar_dados(_bytes(VENDAS_BASE), _bytes(estoque), _bytes(fornecedores))
+    x = analisar_skus(dados.vendas, dados.estoque, dados.fornecedores).resumo.iloc[0]
+    assert any("negativo" in a for a in x["alertas"])
 
 
 def test_sem_nenhuma_linha_invalida_relatorio_de_rejeicoes_fica_vazio():

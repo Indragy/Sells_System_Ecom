@@ -1151,6 +1151,7 @@ def _agregar_estoque_por_sku(df: pd.DataFrame, nome_planilha: str, avisos: list[
                 "estoque_por_deposito": por_deposito,
                 "estoque_minimo": int(minimos.sum()) if not minimos.empty else pd.NA,
                 "custo_medio_estoque": _custo_medio_ponderado(grupo),
+                "estoque_negativo_informado": int(grupo["_negativo"].sum()) if "_negativo" in grupo.columns else 0,
             }
         )
     colunas = [
@@ -1168,6 +1169,7 @@ def _agregar_estoque_por_sku(df: pd.DataFrame, nome_planilha: str, avisos: list[
         "estoque_por_deposito",
         "estoque_minimo",
         "custo_medio_estoque",
+        "estoque_negativo_informado",
     ]
     resultado = pd.DataFrame(linhas, columns=colunas)
     resultado["custo_medio_estoque"] = pd.to_numeric(resultado["custo_medio_estoque"], errors="coerce")
@@ -1244,7 +1246,19 @@ def ler_estoque(
     # (conta uma vez, com aviso). O mesmo SKU em depósitos DIFERENTES é o
     # caso normal de quem tem vários galpões/CNPJs/Full — é somado.
     mascara_repetida = df.duplicated(subset=["sku", "deposito"], keep="first")
-    mascara_negativos = (df["estoque_atual"] < 0) | (df["reservado"] < 0) | (df["em_transito"] < 0)
+    # Estoque negativo (ERP que vendeu acima do estoque) vale 0, com aviso — o
+    # SKU continua no plano, justamente quando mais precisa de compra
+    # (auditoria independente de 10/11/2026: antes a linha era recusada).
+    df["_negativo"] = df["estoque_atual"].clip(upper=0)
+    negativos = df.loc[(df["estoque_atual"] < 0) | (df["reservado"] < 0) | (df["em_transito"] < 0), "sku"]
+    if len(negativos) and avisos is not None:
+        avisos.append(
+            f"{nome_planilha}: estoque, reservado ou em trânsito negativo considerado 0 em {sorted(set(map(str, negativos)))} "
+            "— o sistema de origem registrou mais saída do que entrada; confira esses produtos."
+        )
+    for coluna in ("estoque_atual", "reservado", "em_transito"):
+        df[coluna] = df[coluna].clip(lower=0)
+    mascara_negativos = pd.Series(False, index=df.index)
 
     rejeicoes_locais = _coletar_rejeicoes(
         df,
@@ -1411,6 +1425,11 @@ def carregar_dados(
             "confira se a data do computador e as datas da planilha estão certas."
         )
     estoque = ler_estoque(caminho_estoque, avisos, rejeicoes)
+    if estoque.empty:
+        raise SchemaError(
+            f"{estoque.attrs.get('nome_planilha', 'estoque.csv')}: nenhum produto na planilha de estoque "
+            "(só o cabeçalho, ou todas as linhas recusadas) — não há o que analisar."
+        )
     fornecedores = ler_fornecedores(caminho_fornecedores, avisos, rejeicoes)
 
     # SKU do estoque sem nenhum fornecedor válido: antes derrubava a base

@@ -107,3 +107,10 @@ def test_nenhum_produto_com_fornecedor_valido_responde_mensagem_clara():
     r = TestClient(index.app, raise_server_exceptions=False).post("/api/chat", data={"message": "analise"}, files=arqs)
     assert r.status_code == 200 and "nenhum produto" in r.json()["reply"]
     assert "prazo" in r.json()["reply"] or "lead_time" in r.json()["reply"]
+
+
+def test_planilha_de_estoque_so_com_cabecalho_responde_mensagem_clara():
+    so_cabecalho = "sku,descricao,quantidade_estoque\n"
+    with pytest.raises(SchemaError, match="nenhum produto"):
+        carregar_dados(_arquivo(_vendas(["Shopee"]), "vendas.csv"), _arquivo(so_cabecalho, "estoque.csv"),
+                       _arquivo(FORN, "fornecedores.csv"))

@@ -1336,6 +1336,12 @@ def analisar_skus(
             alertas_sku.append(selecao.alerta)
         if alerta_full:
             alertas_sku.append(alerta_full)
+        negativo = int(getattr(item_estoque, "estoque_negativo_informado", 0) or 0)
+        if negativo < 0:
+            alertas_sku.append(
+                f"Estoque negativo no sistema de origem ({negativo} un), considerado 0: houve venda acima do "
+                "estoque — confira o cadastro e se há pedido sem produto para entregar."
+            )
         n_ativos = int(fornecedores_sku["ativo"].astype(bool).sum())
         if classe_abc_sku == "A" and n_ativos <= 1:
             alertas_sku.append(
