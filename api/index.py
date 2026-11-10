@@ -36,6 +36,7 @@ import html
 import io
 import json
 import os
+import time
 import re
 import sys
 from pathlib import Path
@@ -49,6 +50,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 PUBLIC_DIR = ROOT_DIR / "public"
 sys.path.insert(0, str(ROOT_DIR / "src"))
 
+from config_ia import ORCAMENTO_SEGUNDOS_PEDIDO  # noqa: E402
 from ai_report import (  # noqa: E402
     _construir_doc_backtest,
     _construir_doc_backtest_comparativo,
@@ -639,6 +641,10 @@ async def chat(
     analysis_context: str = Form("null"),
     authorization: Optional[str] = Header(default=None),
 ) -> JSONResponse:
+    # Orçamento de tempo do pedido (item 15): conta desde a chegada, inclui
+    # ler as planilhas e calcular; a IA só recebe o que sobra, com margem de
+    # 3 s para montar e devolver a resposta antes do maxDuration da Vercel.
+    prazo_ia = time.monotonic() + ORCAMENTO_SEGUNDOS_PEDIDO - 3
     usuario = _usuario_assinante(authorization)
 
     historico = _parse_json_seguro(history, [])
@@ -787,7 +793,7 @@ async def chat(
     uso_ia: dict = {}
     try:
         reply, documentos, periodo_solicitado, payload = gerar_resposta_chat(
-            message, payload, arquivos_novos, historico, uso=uso_ia
+            message, payload, arquivos_novos, historico, uso=uso_ia, prazo=prazo_ia
         )
     except Exception as exc:
         # O detalhe vai só para o registro do servidor; o cliente recebe uma

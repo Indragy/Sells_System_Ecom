@@ -28,6 +28,24 @@ TIMEOUT_SEGUNDOS_RELATORIO = float(os.environ.get("ALFRED_TIMEOUT_IA_RELATORIO",
 # isso o orçamento de tempo do pedido (api/index.py) também é conferido.
 MAX_RETENTATIVAS_IA = int(os.environ.get("ALFRED_RETENTATIVAS_IA", "1"))
 
+# Orçamento de tempo de UM pedido ao servidor (ler planilhas + calcular +
+# IA + responder). Fica abaixo do maxDuration de vercel.json (60 s) para
+# sobrar tempo de devolver a resposta só com as contas antes de a Vercel
+# cortar a função. Ver docs/OPERACAO.md.
+ORCAMENTO_SEGUNDOS_PEDIDO = float(os.environ.get("ALFRED_ORCAMENTO_SEGUNDOS", "50"))
+# Abaixo disto não vale a pena chamar a IA: sai direto a resposta calculada.
+MINIMO_SEGUNDOS_PARA_IA = 5.0
+
+
+def planejar_chamada(restante: float, timeout_padrao: float) -> tuple[float, int] | None:
+    """Tempo limite e nº de retentativas que CABEM no tempo restante do
+    pedido. None = não há tempo para chamar a IA."""
+    if restante < MINIMO_SEGUNDOS_PARA_IA:
+        return None
+    timeout = min(timeout_padrao, restante)
+    retentativas = MAX_RETENTATIVAS_IA if timeout * (MAX_RETENTATIVAS_IA + 1) <= restante else 0
+    return timeout, retentativas
+
 # Preço em dólar por milhão de tokens: (entrada, saída, leitura de cache,
 # escrita de cache). Fonte: tabela pública de preços da Anthropic,
 # consultada em 10/11/2026. Usado só para ESTIMAR o custo no registro —

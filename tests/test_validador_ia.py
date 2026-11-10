@@ -72,7 +72,7 @@ def _cliente_falso(texto):
 def test_chat_troca_resposta_com_numero_inventado_pela_versao_deterministica(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "teste")
     texto = "===GERAR_DOCUMENTOS===\nnao\n===CONSULTAR_HISTORICO===\nnenhum\n===REPLY===\nCompre 777 unidades do FONE-01."
-    monkeypatch.setattr(ai_report, "_criar_cliente", lambda timeout: _cliente_falso(texto))
+    monkeypatch.setattr(ai_report, "_criar_cliente", lambda timeout, **_: _cliente_falso(texto))
     reply, docs, periodo, payload = ai_report.gerar_resposta_chat("e aí?", PAYLOAD, False)
     assert "777" not in reply
     assert "não batem" in reply
@@ -82,7 +82,7 @@ def test_chat_troca_resposta_com_numero_inventado_pela_versao_deterministica(mon
 def test_chat_mantem_resposta_correta(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "teste")
     texto = "===GERAR_DOCUMENTOS===\nnao\n===CONSULTAR_HISTORICO===\nnenhum\n===REPLY===\nO FONE-01 precisa de 90 unidades."
-    monkeypatch.setattr(ai_report, "_criar_cliente", lambda timeout: _cliente_falso(texto))
+    monkeypatch.setattr(ai_report, "_criar_cliente", lambda timeout, **_: _cliente_falso(texto))
     reply, *_ = ai_report.gerar_resposta_chat("e aí?", PAYLOAD, False)
     assert reply == "O FONE-01 precisa de 90 unidades."
 
@@ -109,6 +109,6 @@ def test_textos_deterministicos_do_alfred_passam_na_propria_conferencia():
 
 def test_relatorio_da_ia_com_numero_inventado_cai_no_deterministico(monkeypatch):
     payload = _payload_real()
-    monkeypatch.setattr(ai_report, "_criar_cliente", lambda timeout: _cliente_falso("## Resumo\nCompre 98765 unidades."))
+    monkeypatch.setattr(ai_report, "_criar_cliente", lambda timeout, **_: _cliente_falso("## Resumo\nCompre 98765 unidades."))
     texto = ai_report._gerar_relatorio_via_anthropic(payload, "modelo-teste")
     assert "98765" not in texto and "descartada" in texto

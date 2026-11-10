@@ -45,7 +45,7 @@ def test_uso_soma_tokens_e_estima_custo():
 def test_chat_preenche_o_registro_de_uso(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "teste")
     texto = "===GERAR_DOCUMENTOS===\nnao\n===CONSULTAR_HISTORICO===\nnenhum\n===REPLY===\nOk."
-    monkeypatch.setattr(ai_report, "_criar_cliente", lambda timeout: _cliente_falso(texto))
+    monkeypatch.setattr(ai_report, "_criar_cliente", lambda timeout, **_: _cliente_falso(texto))
     uso = {}
     ai_report.gerar_resposta_chat("oi", PAYLOAD, False, uso=uso)
     assert uso["tokens_entrada"] == 100 and uso["tokens_saida"] == 20 and uso["chamadas"] == 1
@@ -65,7 +65,7 @@ def test_ia_fora_do_ar_devolve_so_as_contas_quando_ha_dados(monkeypatch, tipo):
     pedido = httpx.Request("POST", "https://api.anthropic.com")
     exc = anthropic.APITimeoutError(request=pedido) if tipo == "timeout" else anthropic.APIConnectionError(request=pedido)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "teste")
-    monkeypatch.setattr(ai_report, "_criar_cliente", lambda timeout: _cliente_que_falha(exc))
+    monkeypatch.setattr(ai_report, "_criar_cliente", lambda timeout, **_: _cliente_que_falha(exc))
     uso = {}
     dados = _payload_real()
     reply, docs, periodo, payload = ai_report.gerar_resposta_chat("analise e sugira compras", dados, False, uso=uso)
@@ -79,7 +79,7 @@ def test_ia_fora_do_ar_sem_dados_continua_erro(monkeypatch):
 
     exc = anthropic.APIConnectionError(request=httpx.Request("POST", "https://api.anthropic.com"))
     monkeypatch.setenv("ANTHROPIC_API_KEY", "teste")
-    monkeypatch.setattr(ai_report, "_criar_cliente", lambda timeout: _cliente_que_falha(exc))
+    monkeypatch.setattr(ai_report, "_criar_cliente", lambda timeout, **_: _cliente_que_falha(exc))
     with pytest.raises(anthropic.APIError):
         ai_report.gerar_resposta_chat("oi", None, False)
 
@@ -91,7 +91,7 @@ def test_api_registra_e_devolve_tokens_e_custo(monkeypatch, capsys):
     import index
     from fastapi.testclient import TestClient
 
-    def ia_falsa(mensagem, payload, arquivos_novos, historico=None, modelo=None, uso=None):
+    def ia_falsa(mensagem, payload, arquivos_novos, historico=None, modelo=None, uso=None, prazo=None):
         uso.update(config_ia.novo_registro_uso("claude-sonnet-5"), chamadas=1, tokens_entrada=500,
                    tokens_saida=50, custo_estimado_usd=0.0015)
         return "Olá.", {}, None, payload

@@ -20,6 +20,7 @@ import logging
 import math
 import os
 import re
+import time
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +44,7 @@ from config_ia import (
     TIMEOUT_SEGUNDOS_CHAT,
     TIMEOUT_SEGUNDOS_RELATORIO,
     modelo_configurado,
+    planejar_chamada,
     novo_registro_uso,
     somar_uso,
 )
@@ -1962,11 +1964,14 @@ def _executar_ferramenta_chat(nome: str, entrada: dict, payload_atual: dict | No
     return f"Ferramenta desconhecida: {nome}", payload_atual
 
 
-def _criar_cliente(timeout: float):
-    """Cliente da Anthropic com tempo limite explícito (ver timeouts acima)."""
+def _criar_cliente(timeout: float, max_retries: int | None = None):
+    """Cliente da Anthropic com tempo limite e retentativas explícitos
+    (ver src/config_ia.py)."""
     import anthropic
 
-    return anthropic.Anthropic(timeout=timeout, max_retries=MAX_RETENTATIVAS_IA)
+    return anthropic.Anthropic(
+        timeout=timeout, max_retries=MAX_RETENTATIVAS_IA if max_retries is None else max_retries
+    )
 
 
 def _textos_do_historico(historico: list[dict] | None) -> list[str]:
@@ -2028,6 +2033,7 @@ def gerar_resposta_chat(
     historico: list[dict] | None = None,
     modelo: str | None = None,
     uso: dict | None = None,
+    prazo: float | None = None,
 ) -> tuple[str, dict[str, str], str | None, dict | None]:
     """Responde uma mensagem de chat. `payload` é o resultado já calculado
     (de planilhas recém-enviadas nesta mensagem, ou de uma análise anterior
@@ -2073,13 +2079,28 @@ def gerar_resposta_chat(
         uso.clear()
         uso.update(novo_registro_uso(modelo))
     registro_uso = uso if uso is not None else novo_registro_uso(modelo)
-    cliente = _criar_cliente(TIMEOUT_SEGUNDOS_CHAT)
     conteudo_usuario = _montar_conteudo_usuario(mensagem, payload, arquivos_novos)
     mensagens = (historico or []) + [{"role": "user", "content": conteudo_usuario}]
     payload_atual = payload
     textos_ferramentas: list[str] = []
+    cliente = None
+    plano_cliente = None
 
     for _ in range(MAX_RODADAS_TOOL_USE):
+        # `prazo` (relógio monotônico) = fim do orçamento de tempo do pedido
+        # (api/index.py). Cada chamada usa só o tempo que ainda sobra.
+        plano = (TIMEOUT_SEGUNDOS_CHAT, None) if prazo is None else planejar_chamada(
+            prazo - time.monotonic(), TIMEOUT_SEGUNDOS_CHAT
+        )
+        if plano is None:
+            registro_uso["ia_falhou"] = True
+            registro_uso["motivo_falha"] = "orcamento_de_tempo_esgotado"
+            if payload_atual is None or "skus" not in payload_atual:
+                return ("Não deu tempo de consultar a IA neste pedido. Pode tentar de novo?", {}, None, payload_atual)
+            return _resposta_sem_ia(mensagem, payload_atual, TimeoutError())
+        if cliente is None or plano != plano_cliente:
+            cliente = _criar_cliente(*plano) if plano[1] is not None else _criar_cliente(plano[0])
+            plano_cliente = plano
         try:
             resposta = cliente.messages.create(
                 model=modelo,
