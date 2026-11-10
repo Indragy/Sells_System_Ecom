@@ -79,7 +79,9 @@ async def backtest(
             if len(dados) > MAX_BYTES_ZIP:
                 raise arquivo_grande_demais(arquivo.filename, MAX_BYTES_ZIP, zip_=True)
             try:
-                conteudos.update(extrair_arquivos_zip(dados, MAX_BYTES_DESCOMPACTADO))
+                conteudos.update(
+                    extrair_arquivos_zip(dados, MAX_BYTES_DESCOMPACTADO, limite_bytes_total=MAX_BYTES_DESCOMPACTADO)
+                )
             except SchemaError as exc:
                 return JSONResponse(
                     {"erro": f"Não consegui ler o arquivo '{arquivo.filename}': {exc}"}, status_code=400
@@ -157,7 +159,9 @@ async def backtest_comparativo(
             if len(dados) > MAX_BYTES_ZIP:
                 raise arquivo_grande_demais(arquivo.filename, MAX_BYTES_ZIP, zip_=True)
             try:
-                conteudos.update(extrair_arquivos_zip(dados, MAX_BYTES_DESCOMPACTADO))
+                conteudos.update(
+                    extrair_arquivos_zip(dados, MAX_BYTES_DESCOMPACTADO, limite_bytes_total=MAX_BYTES_DESCOMPACTADO)
+                )
             except SchemaError as exc:
                 return JSONResponse(
                     {"erro": f"Não consegui ler o arquivo '{arquivo.filename}': {exc}"}, status_code=400

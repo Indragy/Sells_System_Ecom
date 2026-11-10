@@ -187,7 +187,12 @@ def _ler_planilha(caminho, nome_planilha: str) -> pd.DataFrame:
     return _limpar_tabela(df, indice + 1, nome_planilha)
 
 
-def extrair_arquivos_zip(dados: bytes, limite_bytes_por_arquivo: int) -> dict[str, bytes]:
+MAX_PLANILHAS_NO_ZIP = 10
+
+
+def extrair_arquivos_zip(
+    dados: bytes, limite_bytes_por_arquivo: int, limite_bytes_total: int | None = None
+) -> dict[str, bytes]:
     """Abre um .zip enviado pelo usuário e devolve {nome_em_minusculo: bytes}
     só dos membros que parecem ser planilhas (.csv/.xlsx/.xls) — ignora pastas,
     lixo de sistema (__MACOSX/, arquivos começando com "." ou "_") e qualquer
@@ -203,22 +208,39 @@ def extrair_arquivos_zip(dados: bytes, limite_bytes_por_arquivo: int) -> dict[st
     except zipfile.BadZipFile as exc:
         raise SchemaError("O arquivo .zip está corrompido ou não é um zip válido.") from exc
 
-    extraidos: dict[str, bytes] = {}
+    # Tudo conferido pelo tamanho declarado ANTES de descompactar qualquer
+    # coisa (zip bomb): por planilha, quantidade de planilhas e soma
+    # (auditoria independente de 10/11/2026 — 10 x 39 MB num zip de 400 KB).
+    limite_total = limite_bytes_total if limite_bytes_total is not None else 3 * limite_bytes_por_arquivo
     with zf:
+        membros = []
         for info in zf.infolist():
             if info.is_dir():
                 continue
             nome_base = Path(info.filename).name
             if not nome_base or nome_base.startswith((".", "_")):
                 continue
-            sufixo = Path(nome_base).suffix.lower()
-            if sufixo not in _EXTENSOES_TABELA:
+            if Path(nome_base).suffix.lower() not in _EXTENSOES_TABELA:
                 continue
             if info.file_size > limite_bytes_por_arquivo:
                 raise SchemaError(
                     f"'{nome_base}' dentro do .zip tem {info.file_size / (1024 * 1024):.1f}MB, "
                     f"acima do limite de {limite_bytes_por_arquivo // (1024 * 1024)}MB por arquivo."
                 )
+            membros.append((nome_base, info))
+        if len(membros) > MAX_PLANILHAS_NO_ZIP:
+            raise SchemaError(
+                f"O .zip tem {len(membros)} planilhas; o máximo é {MAX_PLANILHAS_NO_ZIP} "
+                "(o Alfred precisa só de vendas, estoque e fornecedores)."
+            )
+        total = sum(info.file_size for _, info in membros)
+        if total > limite_total:
+            raise SchemaError(
+                f"As planilhas do .zip somam {total / (1024 * 1024):.0f}MB descompactadas no total, acima do "
+                f"limite de {limite_total // (1024 * 1024)}MB. Envie só os últimos meses de vendas."
+            )
+        extraidos: dict[str, bytes] = {}
+        for nome_base, info in membros:
             extraidos[nome_base.lower()] = zf.read(info)
 
     return extraidos

@@ -52,3 +52,35 @@ def test_zip_com_planilha_de_20_mb_descompactada_e_aceito():
     r = _post([("planilhas.zip", buffer.getvalue())])
     assert r.status_code == 200, r.text[:200]
     assert "excede" not in r.json()["reply"]
+
+
+def _zip(arquivos: dict[str, bytes]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
+        for nome, conteudo in arquivos.items():
+            zf.writestr(nome, conteudo)
+    return buffer.getvalue()
+
+
+def test_zip_que_descompacta_demais_no_total_e_recusado_antes_de_abrir():
+    # Auditoria independente de 10/11/2026: 10 x 39 MB num zip de ~400 KB
+    # (390 MB de memória). Recusado pelo tamanho declarado, sem descompactar.
+    from ingest import SchemaError, extrair_arquivos_zip
+
+    grande = b"0" * (39 * 1024 * 1024)
+    dados = _zip({f"vendas{i}.csv": grande for i in range(10)})
+    assert len(dados) < 1024 * 1024
+    import pytest
+
+    with pytest.raises(SchemaError, match="no total"):
+        extrair_arquivos_zip(dados, 40 * 1024 * 1024, limite_bytes_total=60 * 1024 * 1024)
+
+
+def test_zip_com_planilhas_demais_e_recusado():
+    import pytest
+
+    from ingest import SchemaError, extrair_arquivos_zip
+
+    dados = _zip({f"p{i}.csv": b"a,b\n1,2\n" for i in range(30)})
+    with pytest.raises(SchemaError, match="planilhas"):
+        extrair_arquivos_zip(dados, 1024 * 1024)
