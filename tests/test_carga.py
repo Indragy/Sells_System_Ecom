@@ -4,7 +4,8 @@ Cenário: 5.000 SKUs vendidos por 3 CNPJs (cada CNPJ com o seu depósito,
 então o estoque tem 15.000 linhas), 90 dias de vendas (~180.000 linhas,
 com pedidos duplicados e linhas inválidas de propósito) e 2 fornecedores
 por SKU. Mede o mesmo caminho do chat: ler as 3 planilhas (CSV) ->
-`carregar_dados` -> `analisar_skus` -> `montar_payload`.
+`carregar_dados` -> `analisar_skus` -> `montar_payload` -> conferência
+do texto da IA (`validador_ia.validar_texto`).
 
 TEMPO MÁXIMO (documentado em docs/DESEMPENHO.md): 60 segundos neste
 cenário, em uma máquina de CI comum. O tempo medido aqui é gravado no
@@ -24,7 +25,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from ai_report import montar_payload  # noqa: E402
+from ai_report import _resumo_curto, montar_payload  # noqa: E402
+from validador_ia import validar_texto  # noqa: E402
 from analysis import analisar_skus  # noqa: E402
 from ingest import carregar_dados  # noqa: E402
 
@@ -106,9 +108,14 @@ def test_carga_5000_skus_3_cnpjs_dentro_do_tempo_maximo():
     resultado = analisar_skus(dados.vendas, dados.estoque, dados.fornecedores, hoje=HOJE)
     t_analise = time.perf_counter() - inicio - t_leitura
     payload = montar_payload(resultado, HOJE)
+    t_conferencia = time.perf_counter()
+    conferencia = validar_texto(_resumo_curto(payload), payload)  # conferência do texto da IA (item 12)
+    t_conferencia = time.perf_counter() - t_conferencia
     total = time.perf_counter() - inicio
 
-    print(f"\n[carga] leitura {t_leitura:.1f}s | análise {t_analise:.1f}s | total {total:.1f}s (limite {LIMITE_SEGUNDOS:.0f}s)")
+    print(f"\n[carga] leitura {t_leitura:.1f}s | análise {t_analise:.1f}s | conferência IA {t_conferencia:.1f}s "
+          f"| total {total:.1f}s (limite {LIMITE_SEGUNDOS:.0f}s)")
+    assert conferencia.ok
 
     assert len(resultado.resumo) == N_SKUS
     assert len(payload["skus"]) == N_SKUS

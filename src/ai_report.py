@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import math
 import os
 import re
@@ -37,6 +38,9 @@ from analysis import (
     classificar_urgencia,
 )
 from historico import PERIODOS_NOMEADOS
+from validador_ia import validar_texto
+
+logger = logging.getLogger("alfred.ia")
 
 MODELO_PADRAO = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5")
 MAX_TOKENS_RESPOSTA = 4096
@@ -1061,9 +1065,7 @@ número que não esteja presente nos dados fornecidos."""
 
 
 def _gerar_relatorio_via_anthropic(payload: dict, modelo: str) -> str:
-    import anthropic
-
-    cliente = anthropic.Anthropic(timeout=TIMEOUT_SEGUNDOS_RELATORIO)
+    cliente = _criar_cliente(TIMEOUT_SEGUNDOS_RELATORIO)
     prompt = _montar_prompt(payload)
 
     resposta = cliente.messages.create(
@@ -1071,7 +1073,15 @@ def _gerar_relatorio_via_anthropic(payload: dict, modelo: str) -> str:
         max_tokens=MAX_TOKENS_RESPOSTA,
         messages=[{"role": "user", "content": prompt}],
     )
-    return "".join(bloco.text for bloco in resposta.content if bloco.type == "text").strip()
+    texto = "".join(bloco.text for bloco in resposta.content if bloco.type == "text").strip()
+    resultado = validar_texto(texto, payload)
+    if resultado.ok:
+        return texto
+    logger.warning("Relatório da IA descartado: itens que não batem com os dados: %s", resultado.resumo())
+    return (
+        "> A versão escrita pela IA foi descartada porque citava valores que não existem nos dados "
+        "calculados. Abaixo, o relatório montado só com as contas do Alfred.\n\n" + _gerar_relatorio_mock(payload)
+    )
 
 
 def _formatar_moeda(valor: float | None) -> str:
@@ -1943,6 +1953,51 @@ def _executar_ferramenta_chat(nome: str, entrada: dict, payload_atual: dict | No
     return f"Ferramenta desconhecida: {nome}", payload_atual
 
 
+def _criar_cliente(timeout: float):
+    """Cliente da Anthropic com tempo limite explícito (ver timeouts acima)."""
+    import anthropic
+
+    return anthropic.Anthropic(timeout=timeout)
+
+
+def _textos_do_historico(historico: list[dict] | None) -> list[str]:
+    textos = []
+    for m in historico or []:
+        conteudo = m.get("content") if isinstance(m, dict) else None
+        if isinstance(conteudo, str):
+            textos.append(conteudo)
+        elif isinstance(conteudo, list):
+            textos.extend(str(b.get("text") or b.get("content") or "") for b in conteudo if isinstance(b, dict))
+    return textos
+
+
+def _conferir_resposta_ia(
+    reply: str,
+    payload: dict | None,
+    mensagem: str,
+    historico: list[dict] | None,
+    textos_ferramentas: list[str],
+) -> str:
+    """Item 12: confere cada número, data e SKU do texto da IA contra os
+    dados calculados. Se algo não bater, o usuário recebe a versão
+    determinística (montada em Python), com o motivo — nunca o texto com o
+    número inventado."""
+    if reply == _RESPOSTA_VAZIA_FALLBACK:
+        return reply
+    extras = [mensagem or "", *_textos_do_historico(historico), *textos_ferramentas]
+    resultado = validar_texto(reply, payload, extras)
+    if resultado.ok:
+        return reply
+    logger.warning("Resposta da IA descartada: itens que não batem com os dados: %s", resultado.resumo())
+    base = _resumo_curto(payload) if payload and payload.get("skus") is not None and "total_skus_analisados" in payload else ""
+    return (
+        "Conferi a resposta da IA contra os seus dados e ela trouxe "
+        f"{len(resultado.numeros_invalidos) + len(resultado.skus_invalidos)} valor(es) que não batem com eles. "
+        "Para não arriscar, mostro só a versão calculada pelo Alfred"
+        + (f": {base}" if base else ". Pode reformular a pergunta?")
+    )
+
+
 def gerar_resposta_chat(
     mensagem: str,
     payload: dict | None,
@@ -1987,12 +2042,11 @@ def gerar_resposta_chat(
         reply, documentos, periodo_solicitado = _resposta_mock(mensagem, payload, arquivos_novos)
         return reply, documentos, periodo_solicitado, payload
 
-    import anthropic
-
-    cliente = anthropic.Anthropic(timeout=TIMEOUT_SEGUNDOS_CHAT)
+    cliente = _criar_cliente(TIMEOUT_SEGUNDOS_CHAT)
     conteudo_usuario = _montar_conteudo_usuario(mensagem, payload, arquivos_novos)
     mensagens = (historico or []) + [{"role": "user", "content": conteudo_usuario}]
     payload_atual = payload
+    textos_ferramentas: list[str] = []
 
     for _ in range(MAX_RODADAS_TOOL_USE):
         resposta = cliente.messages.create(
@@ -2006,6 +2060,7 @@ def gerar_resposta_chat(
         if resposta.stop_reason != "tool_use":
             texto = "".join(bloco.text for bloco in resposta.content if bloco.type == "text").strip()
             gerar_documentos, periodo_solicitado, reply = _parsear_decisao_chat(texto)
+            reply = _conferir_resposta_ia(reply, payload_atual, mensagem, historico, textos_ferramentas)
             documentos = (
                 _construir_documentos(payload_atual) if (gerar_documentos and payload_atual is not None) else {}
             )
@@ -2017,6 +2072,8 @@ def gerar_resposta_chat(
             if bloco.type != "tool_use":
                 continue
             texto_resultado, payload_atual = _executar_ferramenta_chat(bloco.name, bloco.input, payload_atual)
+            textos_ferramentas.append(texto_resultado)
+            textos_ferramentas.append(json.dumps(bloco.input, ensure_ascii=False))
             resultados.append({"type": "tool_result", "tool_use_id": bloco.id, "content": texto_resultado})
         mensagens.append({"role": "user", "content": resultados})
 

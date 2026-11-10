@@ -120,7 +120,7 @@ class _ModuloAnthropicFalso:
     def __init__(self, respostas):
         self._respostas = respostas
 
-    def Anthropic(self, timeout=None):  # assinatura igual à real (timeout=...)
+    def Anthropic(self, timeout=None, **_kwargs):  # assinatura igual à real (timeout=...)
         return _ClienteFalso(self._respostas)
 
 
