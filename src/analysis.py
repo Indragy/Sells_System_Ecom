@@ -19,6 +19,7 @@ validados por `ingest.py` e devolve DataFrames/estruturas com os resultados.
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import dataclass, field
 
 import pandas as pd
@@ -300,6 +301,38 @@ def _formatar_dias(valor: float) -> str:
     return f"{valor:.0f}"
 
 
+def taxa_prazo_pagamento_mensal() -> float:
+    """Custo do dinheiro (% ao mês) para comparar fornecedor à vista com
+    fornecedor a prazo (ALFRED_TAXA_PRAZO_PAGAMENTO_MENSAL). Padrão 0: o
+    prazo de pagamento só desempata."""
+    try:
+        return max(float(os.environ.get("ALFRED_TAXA_PRAZO_PAGAMENTO_MENSAL", "0") or 0), 0.0) / 100
+    except ValueError:
+        return 0.0
+
+
+def _motivo_preterido(r: dict, escolhido: dict, taxa_mensal: float) -> str:
+    if taxa_mensal > 0 and (r["_prazo_pagamento"] or escolhido["_prazo_pagamento"]):
+        return (
+            f"custo a valor presente R$ {r['_custo_comparavel']:.2f}/un (R$ {r['_custo_total']:.2f} pagos em "
+            f"{r['_prazo_pagamento']} dias, taxa {taxa_mensal * 100:.1f}% ao mês), maior que "
+            f"R$ {escolhido['_custo_comparavel']:.2f}/un do escolhido"
+        )
+    if round(r["_custo_comparavel"], 6) > round(escolhido["_custo_comparavel"], 6):
+        return (
+            f"custo total R$ {r['_custo_total']:.2f}/un, maior que R$ {escolhido['_custo_total']:.2f}/un do escolhido"
+        )
+    if r["lead_time_dias"] != escolhido["lead_time_dias"]:
+        return (
+            f"mesmo custo, mas chega em {int(r['lead_time_dias'])} dias contra "
+            f"{int(escolhido['lead_time_dias'])} do escolhido"
+        )
+    return (
+        f"mesmo custo e prazo de entrega, mas o pagamento é em {r['_prazo_pagamento']} dias contra "
+        f"{escolhido['_prazo_pagamento']} do escolhido"
+    )
+
+
 def selecionar_fornecedor(fornecedores_sku: pd.DataFrame, cobertura_dias: float | None) -> SelecaoFornecedor:
     """Escolhe o fornecedor de um SKU (auditoria 05/11/2026, item 3):
 
@@ -330,10 +363,13 @@ def selecionar_fornecedor(fornecedores_sku: pd.DataFrame, cobertura_dias: float 
     # fornecedores e esta função roda uma vez por SKU — com 5.000 SKUs, a
     # versão em pandas era metade do tempo da análise (ver tests/test_carga.py).
     registros = fornecedores_sku.to_dict("records")
+    taxa_mensal = taxa_prazo_pagamento_mensal()
     for posicao, r in enumerate(registros):
         impostos = float(r.get("impostos_percentual", 0.0) or 0.0)
         frete = float(r.get("frete_unitario", 0.0) or 0.0)
         r["_custo_total"] = float(r["custo_unitario"]) * (1 + impostos / 100) + frete
+        r["_prazo_pagamento"] = int(r.get("prazo_pagamento_dias", 0) or 0)
+        r["_custo_comparavel"] = r["_custo_total"] / (1 + taxa_mensal) ** (r["_prazo_pagamento"] / 30)
         r["_posicao"] = posicao
 
     def _linha(r: dict) -> pd.Series:
@@ -396,17 +432,15 @@ def selecionar_fornecedor(fornecedores_sku: pd.DataFrame, cobertura_dias: float 
             custo_total_unitario=float(mais_rapido["_custo_total"]),
         )
 
-    escolhido = sorted(viaveis, key=lambda r: (r["_custo_total"], r["lead_time_dias"]))[0]
+    # Menor custo (a valor presente, se houver taxa configurada); empate:
+    # menor prazo de entrega; depois, mais dias para pagar.
+    escolhido = sorted(
+        viaveis, key=lambda r: (round(r["_custo_comparavel"], 6), r["lead_time_dias"], -r["_prazo_pagamento"])
+    )[0]
     for r in viaveis:
         if r["fornecedor"] != escolhido["fornecedor"]:
             descartados.append(
-                {
-                    "fornecedor": str(r["fornecedor"]),
-                    "motivo": (
-                        f"custo total R$ {r['_custo_total']:.2f}/un, maior que "
-                        f"R$ {escolhido['_custo_total']:.2f}/un do escolhido"
-                    ),
-                }
+                {"fornecedor": str(r["fornecedor"]), "motivo": _motivo_preterido(r, escolhido, taxa_mensal)}
             )
     return SelecaoFornecedor(
         linha=_linha(escolhido),
@@ -662,6 +696,7 @@ def decidir_compra(
     fornecedor: str | None,
     alerta_fornecedor: str | None,
     descartados: list[dict],
+    prazo_pagamento_dias: int = 0,
 ) -> DecisaoCompra:
     """Decisão de compra de UM SKU — a única implementação, usada pela análise
     e pelos recálculos do chat (promoção planejada). Devolve também a
@@ -727,6 +762,7 @@ def decidir_compra(
             "quantidade_minima_pedido": int(quantidade_minima_pedido),
             "multiplo_caixa": multiplo,
             "custo_total_unitario": round(float(custo_total_unitario), 4),
+            "prazo_pagamento_dias": int(prazo_pagamento_dias or 0),
         },
         "calculo": {
             "ponto_pedido": round(ponto_pedido, 4),
@@ -1164,6 +1200,7 @@ def analisar_skus(
             fornecedor=selecao.nome,
             alerta_fornecedor=selecao.alerta,
             descartados=selecao.descartados,
+            prazo_pagamento_dias=int(fornecedor_recomendado.get("prazo_pagamento_dias", 0) or 0),
         )
         ponto_pedido = decisao.ponto_pedido
         quantidade_sugerida = decisao.quantidade_sugerida

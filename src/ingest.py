@@ -506,6 +506,15 @@ SINONIMOS_FORNECEDORES: dict[str, set[str]] = {
         "aliquota_impostos",
         "impostos_compra_percentual",
     },
+    # Opcional (auditoria 10/11/2026): dias para pagar o fornecedor (0 = à vista).
+    "prazo_pagamento_dias": {
+        "prazo_pagamento_dias",
+        "prazo_pagamento",
+        "prazo_de_pagamento",
+        "prazo_de_pagamento_dias",
+        "condicao_pagamento_dias",
+        "dias_para_pagamento",
+    },
     "multiplo_caixa": {
         "multiplo_caixa",
         "unidades_por_caixa",
@@ -548,6 +557,12 @@ def _normalizar_nome(nome: str) -> str:
 # mesmos dicionários de sinônimo já usados para validar cada planilha.
 # ---------------------------------------------------------------------------
 
+_COLUNAS_OBRIGATORIAS = {
+    "vendas": VENDAS_COLUNAS,
+    "estoque": ESTOQUE_COLUNAS,
+    "fornecedores": FORNECEDORES_COLUNAS,
+}
+
 _ESQUEMAS_CONHECIDOS = {
     "vendas": SINONIMOS_VENDAS,
     "estoque": SINONIMOS_ESTOQUE,
@@ -586,7 +601,9 @@ def identificar_planilha_por_conteudo(nome_arquivo: str, dados: bytes) -> str | 
 
     melhor_rotulo = max(pontuacoes, key=pontuacoes.get)
     melhor_pontos = pontuacoes[melhor_rotulo]
-    minimo_necessario = len(_ESQUEMAS_CONHECIDOS[melhor_rotulo]) / 2
+    # Metade das colunas OBRIGATÓRIAS (não de todas as conhecidas): cada coluna
+    # opcional nova não pode tornar uma planilha antes reconhecida irreconhecível.
+    minimo_necessario = len(_COLUNAS_OBRIGATORIAS[melhor_rotulo]) / 2
     if melhor_pontos < minimo_necessario:
         return None
 
@@ -1231,11 +1248,18 @@ def ler_fornecedores(
 
     # Opcionais numéricas: ausência = 0 de frete/imposto (custo já "posto") e
     # caixa de 1 unidade (sem restrição de embalagem).
-    for coluna, padrao in (("frete_unitario", 0.0), ("impostos_percentual", 0.0), ("multiplo_caixa", 1)):
+    for coluna, padrao in (
+        ("frete_unitario", 0.0),
+        ("impostos_percentual", 0.0),
+        ("multiplo_caixa", 1),
+        ("prazo_pagamento_dias", 0),
+    ):
         if coluna in df.columns:
             convertido = pd.to_numeric(_parse_numero_br(df[coluna]), errors="coerce").fillna(padrao)
             df[coluna] = (
-                convertido.round().astype("int64") if coluna == "multiplo_caixa" else convertido.astype("float64")
+                convertido.round().astype("int64")
+                if coluna in ("multiplo_caixa", "prazo_pagamento_dias")
+                else convertido.astype("float64")
             )
         else:
             df[coluna] = padrao
@@ -1249,6 +1273,7 @@ def ler_fornecedores(
         (df["multiplo_caixa"] <= 0, "multiplo_caixa deve ser 1 ou mais"),
         (df["frete_unitario"] < 0, "frete_unitario não pode ser negativo"),
         (df["impostos_percentual"] < 0, "impostos_percentual não pode ser negativo"),
+        (df["prazo_pagamento_dias"] < 0, "prazo_pagamento_dias não pode ser negativo"),
     )
     invalidas = pd.Series(False, index=df.index)
     for mascara, motivo in regras:

@@ -324,6 +324,9 @@ def _recalcular_campos_dependentes_de_velocidade(sku: dict, hoje: pd.Timestamp) 
         fornecedor=sku.get("fornecedor_recomendado"),
         alerta_fornecedor=sku.get("alerta_fornecedor"),
         descartados=sku.get("fornecedores_descartados") or [],
+        prazo_pagamento_dias=int(
+            ((sku.get("rastreabilidade") or {}).get("dados") or {}).get("prazo_pagamento_dias") or 0
+        ),
     )
     ponto_pedido = decisao.ponto_pedido
     quantidade_sugerida = decisao.quantidade_sugerida

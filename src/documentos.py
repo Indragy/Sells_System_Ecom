@@ -632,9 +632,12 @@ def _secao_rastreabilidade(a_comprar: list[dict]) -> list[str]:
         )
         linhas.append(f"- **Regra aplicada:** {r.get('regra', '')}")
         escolhido = r.get("fornecedor_escolhido") or "nenhum"
+        prazo_pagamento = d.get("prazo_pagamento_dias") or 0
+        pagamento = f"em {prazo_pagamento} dias" if prazo_pagamento else "à vista"
         linhas.append(
             f"- **Fornecedor escolhido:** {escolhido} "
-            f"(custo total {_formatar_moeda(d.get('custo_total_unitario'))}/un, com impostos e frete)."
+            f"(custo total {_formatar_moeda(d.get('custo_total_unitario'))}/un, com impostos e frete; "
+            f"pagamento {pagamento})."
         )
         if r.get("alerta_fornecedor"):
             linhas.append(f"- **Alerta:** {r['alerta_fornecedor']}")
