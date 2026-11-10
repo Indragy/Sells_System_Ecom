@@ -225,7 +225,24 @@ SINONIMOS_VENDAS: dict[str, set[str]] = {
     # demanda. Sem essa coluna, nada relacionado a promoção é calculado —
     # comportamento idêntico a antes dela existir.
     "em_promocao": {"em_promocao", "promocao", "tem_promocao", "promocional", "e_promocao"},
+    # Opcionais (auditoria 05/11/2026): custos de vender, POR UNIDADE, para a
+    # margem líquida. Sem nenhuma delas e sem configuração por canal
+    # (ALFRED_TAXAS_CANAIS), a margem sai marcada como bruta.
+    "taxa_marketplace": {
+        "taxa_marketplace",
+        "taxas_marketplace",
+        "tarifa_venda",
+        "tarifa_de_venda",
+        "comissao_valor",
+        "custo_marketplace",
+        "taxas",
+    },
+    "comissao_percentual": {"comissao_percentual", "comissao_pct", "percentual_comissao", "comissao"},
+    "tarifa_fixa": {"tarifa_fixa", "taxa_fixa", "custo_fixo_venda", "tarifa_fixa_unidade"},
+    "frete_vendedor": {"frete_vendedor", "frete_pago_vendedor", "custo_frete_venda", "frete_venda", "frete_gratis_custo"},
 }
+
+COLUNAS_TAXAS_VENDA = ("taxa_marketplace", "comissao_percentual", "tarifa_fixa", "frete_vendedor")
 
 # Só pedidos com um desses status contam para faturamento e velocidade de
 # venda — pedido Cancelado ou Devolvido não é uma venda de verdade, mesmo que
@@ -676,6 +693,10 @@ def ler_vendas_completa(
                     "vendas.csv: coluna 'em_promocao' tinha um valor não reconhecido como "
                     "booleano — ignorada (nenhum efeito de promoção será estimado)"
                 )
+
+    for coluna in COLUNAS_TAXAS_VENDA:
+        if coluna in df.columns:
+            df[coluna] = pd.to_numeric(_parse_numero_br(df[coluna]), errors="coerce").astype("float64")
 
     canais_validos = _canais_validos_configurados()
     mascara_canal_invalido = ~df["canal"].isin(canais_validos)

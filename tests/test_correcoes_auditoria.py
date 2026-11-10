@@ -190,7 +190,6 @@ def test_relatorio_usa_a_data_da_ultima_venda_e_avisa_dados_velhos():
 
 
 # --------------------------------------------------------------- margem por canal
-@pendente
 def test_margem_liquida_usa_configuracao_de_taxas_por_canal(tmp_path, monkeypatch):
     # preço 100, custo 10, ML: comissão 16% + tarifa fixa R$6 + frete R$20 -> 100-16-6-20-10 = 48.
     config = tmp_path / "taxas.json"
@@ -203,7 +202,6 @@ def test_margem_liquida_usa_configuracao_de_taxas_por_canal(tmp_path, monkeypatc
     assert abs(x["margem_bruta"] - 90) < 0.01
 
 
-@pendente
 def test_sem_taxas_informadas_a_margem_e_marcada_como_bruta():
     res, _ = _rodar_ok(b.vendas_constantes("M2", 5), [b.estoque_linha("M2", 100)], [b.forn_linha("M2")])
     assert b.linha(res, "M2")["margem_inclui_taxas"] is False

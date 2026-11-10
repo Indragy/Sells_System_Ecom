@@ -489,6 +489,72 @@ def classificar_urgencia(
     return "OK"
 
 
+def carregar_taxas_canais() -> dict[str, dict[str, float]]:
+    """Taxas por canal configuradas pelo dono (arquivo JSON apontado por
+    ALFRED_TAXAS_CANAIS), ex.: {"Mercado Livre": {"comissao_percentual": 16,
+    "tarifa_fixa": 6, "frete_unitario": 0}}. Sem arquivo: {} — o Alfred não
+    inventa taxa; a margem sai marcada como bruta."""
+    import json
+    import os
+
+    caminho = os.environ.get("ALFRED_TAXAS_CANAIS")
+    if not caminho:
+        return {}
+    try:
+        with open(caminho, encoding="utf-8") as arquivo:
+            bruto = json.load(arquivo)
+    except (OSError, ValueError):
+        return {}
+    return {str(canal): dict(valores) for canal, valores in bruto.items() if isinstance(valores, dict)}
+
+
+def calcular_taxas_venda_por_sku(vendas: pd.DataFrame, taxas_canais: dict[str, dict[str, float]]) -> pd.DataFrame:
+    """Custo de vender POR UNIDADE (comissão, tarifa fixa, frete pago pelo
+    vendedor, taxa do marketplace) por SKU, média ponderada pela quantidade.
+
+    Fonte por linha de venda: as colunas da própria planilha quando houver;
+    senão, a configuração do canal; senão, desconhecido. `cobertura_taxas` =
+    fração das unidades vendidas cujo custo de venda é conhecido — a margem
+    só é chamada de líquida quando é 1 (100% das unidades)."""
+    colunas = ["taxa_venda_unitaria", "cobertura_taxas"]
+    if vendas.empty:
+        return pd.DataFrame(columns=colunas)
+    df = vendas[["sku", "canal", "quantidade", "preco_unitario"]].copy()
+    explicitas = [c for c in ("taxa_marketplace", "comissao_percentual", "tarifa_fixa", "frete_vendedor") if c in vendas]
+    tem_explicita = pd.Series(False, index=df.index)
+    taxa_explicita = pd.Series(0.0, index=df.index)
+    for coluna in explicitas:
+        valores = vendas[coluna]
+        tem_explicita |= valores.notna()
+        if coluna == "comissao_percentual":
+            taxa_explicita += (valores.fillna(0) / 100) * df["preco_unitario"]
+        else:
+            taxa_explicita += valores.fillna(0)
+
+    def _taxa_config(linha_canal: str, preco: float) -> float | None:
+        conf = taxas_canais.get(linha_canal)
+        if not conf:
+            return None
+        return (
+            preco * float(conf.get("comissao_percentual", 0)) / 100
+            + float(conf.get("tarifa_fixa", 0))
+            + float(conf.get("frete_unitario", 0))
+        )
+
+    taxa_config = pd.Series(
+        [_taxa_config(c, p) for c, p in zip(df["canal"], df["preco_unitario"])], index=df.index, dtype="float64"
+    )
+    df["taxa"] = taxa_explicita.where(tem_explicita, taxa_config)
+    df["conhecida"] = df["taxa"].notna()
+    df["taxa_x_qtd"] = df["taxa"].fillna(0) * df["quantidade"]
+    df["qtd_conhecida"] = df["quantidade"].where(df["conhecida"], 0)
+    soma = df.groupby("sku")[["taxa_x_qtd", "qtd_conhecida", "quantidade"]].sum()
+    resultado = pd.DataFrame(index=soma.index)
+    resultado["taxa_venda_unitaria"] = (soma["taxa_x_qtd"] / soma["qtd_conhecida"]).where(soma["qtd_conhecida"] > 0)
+    resultado["cobertura_taxas"] = (soma["qtd_conhecida"] / soma["quantidade"]).where(soma["quantidade"] > 0, 0.0)
+    return resultado
+
+
 def calcular_preco_venda_medio(vendas_sku: pd.DataFrame) -> float | None:
     """Preço médio de venda (ponderado pela quantidade) do SKU em todo o histórico
     disponível. Usado como referência para estimar margem por fornecedor.
@@ -701,6 +767,9 @@ COLUNAS_RESUMO_SKU = [
     "urgencia",
     "preco_venda_medio",
     "margem_estimada",
+    "margem_bruta",
+    "taxa_venda_unitaria",
+    "margem_inclui_taxas",
     "margem_percentual",
     "n_fornecedores",
     "tem_multiplos_fornecedores",
@@ -750,6 +819,7 @@ def analisar_skus(
         dias_historico_por_sku = {}
     classes_abc_por_sku = calcular_classe_abc(vendas).to_dict()
     desvio_padrao_por_sku, pico_demanda_por_sku = _demanda_diaria_estatisticas_por_sku(vendas, hoje)
+    taxas_por_sku = calcular_taxas_venda_por_sku(vendas, carregar_taxas_canais())
 
     # Previsão de demanda (Fase 2): substitui a média móvel como motor
     # principal das contas de reposição (cobertura, ponto de pedido,
@@ -910,11 +980,24 @@ def analisar_skus(
             ponto_pedido=ponto_pedido,
         )
 
+        # Margem (item 5): bruta = preço médio − custo total de compra;
+        # líquida = bruta − custo de vender (comissão, tarifa, frete) por
+        # unidade. Só é chamada de líquida quando o custo de vender de 100%
+        # das unidades vendidas é conhecido; senão fica bruta e marcada.
         preco_venda_medio = calcular_preco_venda_medio(vendas_sku)
+        margem_bruta = preco_venda_medio - selecao.custo_total_unitario if preco_venda_medio is not None else None
+        taxa_venda_unitaria = None
+        margem_inclui_taxas = False
+        if sku in taxas_por_sku.index:
+            cobertura_taxas = float(taxas_por_sku.at[sku, "cobertura_taxas"])
+            taxa = taxas_por_sku.at[sku, "taxa_venda_unitaria"]
+            if pd.notna(taxa):
+                taxa_venda_unitaria = float(taxa)
+            margem_inclui_taxas = taxa_venda_unitaria is not None and cobertura_taxas >= 0.999
         margem_estimada = (
-            preco_venda_medio - float(fornecedor_recomendado["custo_unitario"])
-            if preco_venda_medio is not None
-            else None
+            margem_bruta - taxa_venda_unitaria
+            if (margem_bruta is not None and margem_inclui_taxas)
+            else margem_bruta
         )
         margem_percentual = (
             margem_estimada / preco_venda_medio if margem_estimada is not None and preco_venda_medio else None
@@ -989,6 +1072,9 @@ def analisar_skus(
                 "urgencia": urgencia,
                 "preco_venda_medio": preco_venda_medio,
                 "margem_estimada": margem_estimada,
+                "margem_bruta": margem_bruta,
+                "taxa_venda_unitaria": taxa_venda_unitaria,
+                "margem_inclui_taxas": margem_inclui_taxas,
                 "margem_percentual": margem_percentual,
                 "n_fornecedores": len(fornecedores_sku),
                 "tem_multiplos_fornecedores": tem_multiplos_fornecedores,
