@@ -266,22 +266,148 @@ def reconstruir_estoque_retroativo(vendas_diarias: pd.Series, estoque_atual: flo
     return estoque_atual + soma_sufixo_apos
 
 
-def escolher_fornecedor_recomendado(fornecedores_sku: pd.DataFrame) -> pd.Series:
-    """Escolhe o fornecedor recomendado para um SKU entre os ativos: menor custo
-    unitário primeiro, com o menor lead time como critério de desempate."""
-    # Atalho para o caso comum (SKU com um único fornecedor cadastrado):
-    # `sort_values`/filtro booleano têm um custo fixo por chamada que pandas
-    # paga independente do tamanho do DataFrame — chamado 1x por SKU
-    # (milhares de vezes em produção), esse custo fixo é o que dominava o
-    # tempo total, não o tamanho de `fornecedores_sku` em si.
-    if len(fornecedores_sku) == 1:
-        return fornecedores_sku.iloc[0]
+def custo_total_unitario(linha: pd.Series) -> float:
+    """Custo de colocar uma unidade no estoque: preço × (1 + impostos%) +
+    frete por unidade. Colunas ausentes valem 0 (custo já "posto")."""
+    custo = float(linha["custo_unitario"])
+    impostos = float(linha.get("impostos_percentual", 0.0) or 0.0)
+    frete = float(linha.get("frete_unitario", 0.0) or 0.0)
+    return custo * (1 + impostos / 100) + frete
 
-    ativos = fornecedores_sku[fornecedores_sku["ativo"]]
+
+@dataclass
+class SelecaoFornecedor:
+    """Resultado da escolha de fornecedor de um SKU.
+
+    `linha` é sempre um fornecedor de REFERÊNCIA (para lead time, MOQ e custo
+    usados nas contas), mesmo quando `nome` é None (nenhum ativo: não há
+    recomendação de compra). `viavel` é False quando nenhum ativo chega antes
+    da ruptura prevista — aí `nome` é o mais rápido e `alerta` explica."""
+
+    linha: pd.Series
+    nome: str | None
+    viavel: bool
+    alerta: str | None
+    descartados: list[dict]
+    custo_total_unitario: float
+
+
+def _formatar_dias(valor: float) -> str:
+    return f"{valor:.0f}"
+
+
+def selecionar_fornecedor(fornecedores_sku: pd.DataFrame, cobertura_dias: float | None) -> SelecaoFornecedor:
+    """Escolhe o fornecedor de um SKU (auditoria 05/11/2026, item 3):
+
+    1. descarta o inativo — inclusive quando é o único (o atalho antigo de
+       "um fornecedor só" recomendava fornecedor desativado);
+    2. descarta o que não chega antes da ruptura (lead time > cobertura);
+    3. entre os que sobram, o menor CUSTO TOTAL (preço + impostos + frete),
+       com o menor lead time como desempate;
+    4. se nenhum ativo chega a tempo, não esconde: indica o mais rápido como
+       melhor opção possível e alerta a ruptura provável;
+    5. se nenhum está ativo, não recomenda ninguém e alerta.
+    """
+    # Caminho rápido do caso mais comum (1 fornecedor ativo que chega a
+    # tempo): sem cópia nem ordenação — chamado uma vez por SKU, milhares de vezes.
+    if len(fornecedores_sku) == 1:
+        unico = fornecedores_sku.iloc[0]
+        if bool(unico["ativo"]) and (cobertura_dias is None or unico["lead_time_dias"] <= cobertura_dias):
+            return SelecaoFornecedor(
+                linha=unico,
+                nome=str(unico["fornecedor"]),
+                viavel=True,
+                alerta=None,
+                descartados=[],
+                custo_total_unitario=custo_total_unitario(unico),
+            )
+
+    tabela = fornecedores_sku.copy()
+    custo = tabela["custo_unitario"].astype(float)
+    impostos = tabela["impostos_percentual"].astype(float) if "impostos_percentual" in tabela else 0.0
+    frete = tabela["frete_unitario"].astype(float) if "frete_unitario" in tabela else 0.0
+    tabela["_custo_total"] = custo * (1 + impostos / 100) + frete
+    descartados: list[dict] = []
+
+    ativos = tabela[tabela["ativo"].astype(bool)]
+    for _, linha in tabela[~tabela["ativo"].astype(bool)].iterrows():
+        descartados.append({"fornecedor": str(linha["fornecedor"]), "motivo": "fornecedor inativo"})
+
     if ativos.empty:
-        ativos = fornecedores_sku  # fallback: nenhum ativo, considera todos
-    escolhido = ativos.sort_values(["custo_unitario", "lead_time_dias"]).iloc[0]
-    return escolhido
+        referencia = tabela.sort_values(["lead_time_dias", "_custo_total"]).iloc[0]
+        return SelecaoFornecedor(
+            linha=referencia,
+            nome=None,
+            viavel=False,
+            alerta=(
+                "Nenhum fornecedor ativo para este SKU (todos marcados como inativo) — sem recomendação "
+                "de compra até cadastrar ou reativar um fornecedor."
+            ),
+            descartados=descartados,
+            custo_total_unitario=float(referencia["_custo_total"]),
+        )
+
+    if cobertura_dias is None:
+        viaveis = ativos
+    else:
+        mascara_a_tempo = ativos["lead_time_dias"] <= cobertura_dias
+        viaveis = ativos[mascara_a_tempo]
+        for _, linha in ativos[~mascara_a_tempo].iterrows():
+            descartados.append(
+                {
+                    "fornecedor": str(linha["fornecedor"]),
+                    "motivo": (
+                        f"chega em {int(linha['lead_time_dias'])} dias, depois da ruptura prevista "
+                        f"em {_formatar_dias(cobertura_dias)} dias"
+                    ),
+                }
+            )
+
+    if viaveis.empty:
+        mais_rapido = ativos.sort_values(["lead_time_dias", "_custo_total"]).iloc[0]
+        descartados = [d for d in descartados if d["fornecedor"] != str(mais_rapido["fornecedor"])]
+        falta = int(mais_rapido["lead_time_dias"]) - (cobertura_dias or 0)
+        return SelecaoFornecedor(
+            linha=mais_rapido,
+            nome=str(mais_rapido["fornecedor"]),
+            viavel=False,
+            alerta=(
+                f"Nenhum fornecedor chega antes da ruptura (estoque para {_formatar_dias(cobertura_dias or 0)} "
+                f"dias). O mais rápido, {mais_rapido['fornecedor']}, leva {int(mais_rapido['lead_time_dias'])} "
+                f"dias: falta de cerca de {_formatar_dias(falta)} dias é provável. Negocie prazo ou busque "
+                "fornecedor alternativo."
+            ),
+            descartados=descartados,
+            custo_total_unitario=float(mais_rapido["_custo_total"]),
+        )
+
+    escolhido = viaveis.sort_values(["_custo_total", "lead_time_dias"]).iloc[0]
+    for _, linha in viaveis.iterrows():
+        if linha["fornecedor"] != escolhido["fornecedor"]:
+            descartados.append(
+                {
+                    "fornecedor": str(linha["fornecedor"]),
+                    "motivo": (
+                        f"custo total R$ {linha['_custo_total']:.2f}/un, maior que "
+                        f"R$ {escolhido['_custo_total']:.2f}/un do escolhido"
+                    ),
+                }
+            )
+    return SelecaoFornecedor(
+        linha=escolhido,
+        nome=str(escolhido["fornecedor"]),
+        viavel=True,
+        alerta=None,
+        descartados=descartados,
+        custo_total_unitario=float(escolhido["_custo_total"]),
+    )
+
+
+def escolher_fornecedor_recomendado(fornecedores_sku: pd.DataFrame) -> pd.Series:
+    """Compatibilidade: fornecedor de referência sem considerar ruptura
+    (usado por backtest/relatórios antigos). Nunca devolve um inativo quando
+    existe algum ativo. A decisão de compra usa `selecionar_fornecedor`."""
+    return selecionar_fornecedor(fornecedores_sku, cobertura_dias=None).linha
 
 
 def calcular_ponto_pedido(velocidade_referencia: float, lead_time_dias: int, estoque_seguranca: int) -> float:
@@ -555,6 +681,10 @@ COLUNAS_RESUMO_SKU = [
     "cobertura_dias",
     "data_estimada_ruptura",
     "fornecedor_recomendado",
+    "fornecedor_viavel",
+    "alerta_fornecedor",
+    "fornecedores_descartados",
+    "custo_total_unitario",
     "lead_time_dias",
     "custo_unitario",
     "quantidade_minima_pedido",
@@ -664,9 +794,6 @@ def analisar_skus(
         # comprado e está chegando).
         posicao_estoque = estoque_atual + estoque_em_transito
 
-        fornecedor_recomendado = escolher_fornecedor_recomendado(fornecedores_sku)
-        lead_time_dias = int(fornecedor_recomendado["lead_time_dias"])
-
         vendas_sku = vendas_por_sku.get(sku, vendas_vazio)
         categoria_sku = categoria_por_sku.get(sku)
 
@@ -705,6 +832,17 @@ def analisar_skus(
                 avisos=[f"previsão de demanda falhou ({exc}); usando média móvel"],
             )
             velocidade_referencia = velocidade_referencia_baseline
+
+        # Fornecedor (item 3 da auditoria): escolhido DEPOIS da previsão,
+        # porque descartar quem chega depois da ruptura depende da cobertura.
+        cobertura_para_fornecedor = calcular_cobertura(estoque_atual, velocidade_referencia)
+        if estoque_em_transito > 0 and pd.notna(data_chegada_transito) and cobertura_para_fornecedor is not None:
+            ruptura_sem_transito = hoje + pd.Timedelta(days=cobertura_para_fornecedor)
+            if pd.Timestamp(data_chegada_transito) <= ruptura_sem_transito:
+                cobertura_para_fornecedor = calcular_cobertura(posicao_estoque, velocidade_referencia)
+        selecao = selecionar_fornecedor(fornecedores_sku, cobertura_para_fornecedor)
+        fornecedor_recomendado = selecao.linha
+        lead_time_dias = int(fornecedor_recomendado["lead_time_dias"])
 
         # Estoque de segurança: um valor manual informado pelo usuário em
         # estoque.csv (mesmo quando esse valor é 0 — uma decisão legítima de
@@ -756,6 +894,8 @@ def analisar_skus(
             quantidade_minima_pedido=int(fornecedor_recomendado["quantidade_minima_pedido"]),
             lead_time_dias=lead_time_dias,
         )
+        if selecao.nome is None:  # nenhum fornecedor ativo: não há de quem comprar
+            quantidade_sugerida = 0
         urgencia = classificar_urgencia(
             estoque_atual=posicao_estoque if transito_chega_a_tempo else estoque_atual,
             velocidade_referencia=velocidade_referencia,
@@ -774,7 +914,7 @@ def analisar_skus(
             margem_estimada / preco_venda_medio if margem_estimada is not None and preco_venda_medio else None
         )
 
-        custo_estimado_compra = quantidade_sugerida * float(fornecedor_recomendado["custo_unitario"])
+        custo_estimado_compra = quantidade_sugerida * selecao.custo_total_unitario
         dias_cobertura_compra, custo_mensalizado_compra = calcular_mensalizacao_compra(
             quantidade_sugerida=quantidade_sugerida,
             velocidade_referencia=velocidade_referencia,
@@ -826,7 +966,11 @@ def analisar_skus(
                 "promocao_planejada_ativa": False,
                 "cobertura_dias": cobertura_dias,
                 "data_estimada_ruptura": data_ruptura,
-                "fornecedor_recomendado": fornecedor_recomendado["fornecedor"],
+                "fornecedor_recomendado": selecao.nome,
+                "fornecedor_viavel": selecao.viavel,
+                "alerta_fornecedor": selecao.alerta,
+                "fornecedores_descartados": selecao.descartados,
+                "custo_total_unitario": selecao.custo_total_unitario,
                 "lead_time_dias": lead_time_dias,
                 "custo_unitario": float(fornecedor_recomendado["custo_unitario"]),
                 "quantidade_minima_pedido": int(fornecedor_recomendado["quantidade_minima_pedido"]),

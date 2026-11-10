@@ -325,6 +325,26 @@ SINONIMOS_FORNECEDORES: dict[str, set[str]] = {
         "preco_de_custo",
     },
     "ativo": {"ativo", "status_ativo", "fornecedor_ativo", "situacao"},
+    # Opcionais (auditoria 05/11/2026): custo total de compra = custo ×
+    # (1 + impostos%) + frete por unidade; e múltiplo de caixa (a compra
+    # sobe para o próximo múltiplo — o fornecedor só vende caixas fechadas).
+    "frete_unitario": {"frete_unitario", "frete_por_unidade", "frete", "custo_frete_unitario", "frete_compra"},
+    "impostos_percentual": {
+        "impostos_percentual",
+        "impostos",
+        "imposto_percentual",
+        "aliquota_impostos",
+        "impostos_compra_percentual",
+    },
+    "multiplo_caixa": {
+        "multiplo_caixa",
+        "unidades_por_caixa",
+        "qtd_por_caixa",
+        "caixa_com",
+        "embalagem_master",
+        "multiplo_compra",
+        "multiplo",
+    },
 }
 
 # Colunas opcionais: se realmente não existirem (nem por sinônimo), assume-se
@@ -845,36 +865,48 @@ def ler_estoque(
 
 
 def ler_fornecedores(caminho: str | Path, avisos: list[str] | None = None) -> pd.DataFrame:
-    df = _ler_planilha(caminho, "fornecedores.csv")
-    df, novos_avisos = _mapear_colunas(df, SINONIMOS_FORNECEDORES, DEFAULTS_FORNECEDORES, "fornecedores.csv")
+    nome_planilha = _nome_para_mensagem(caminho, "fornecedores")
+    df = _ler_planilha(caminho, nome_planilha)
+    df, novos_avisos = _mapear_colunas(df, SINONIMOS_FORNECEDORES, DEFAULTS_FORNECEDORES, nome_planilha)
     if avisos is not None:
         avisos.extend(novos_avisos)
 
     # `lead_time_maximo_dias` ausente copia o próprio `lead_time_dias` da
     # linha (pior caso = caso normal, já que não há dado melhor) — usado só
     # pelo método de fallback do estoque de segurança calculado quando o SKU
-    # tem pouco histórico de venda (ver analysis.py, Fase 1 item 5). Fora do
-    # dict genérico de DEFAULTS_FORNECEDORES porque o valor-padrão não é uma
-    # constante: depende de outra coluna da própria linha.
-    if "lead_time_maximo_dias" not in df.columns:
+    # tem pouco histórico de venda (ver analysis.py, Fase 1 item 5).
+    if "lead_time_maximo_dias" not in df.columns and "lead_time_dias" in df.columns:
         df["lead_time_maximo_dias"] = df["lead_time_dias"]
         if avisos is not None:
             avisos.append(
-                "fornecedores.csv: coluna 'lead_time_maximo_dias' ausente — assumido igual a "
+                f"{nome_planilha}: coluna 'lead_time_maximo_dias' ausente — assumido igual a "
                 "'lead_time_dias' (sem o pior caso real do fornecedor, o estoque de segurança "
                 "calculado por fallback de pico de demanda fica MENOS conservador do que seria "
                 "com o dado real — informe o lead time máximo já visto para um buffer mais seguro)"
             )
 
-    _validar_colunas(df, FORNECEDORES_COLUNAS, "fornecedores.csv")
-    df = _converter_tipos(df, FORNECEDORES_COLUNAS, "fornecedores.csv")
+    _validar_colunas(df, FORNECEDORES_COLUNAS, nome_planilha)
+    df = _converter_tipos(df, FORNECEDORES_COLUNAS, nome_planilha)
+
+    # Opcionais numéricas: ausência = 0 de frete/imposto (custo já "posto") e
+    # caixa de 1 unidade (sem restrição de embalagem).
+    for coluna, padrao in (("frete_unitario", 0.0), ("impostos_percentual", 0.0), ("multiplo_caixa", 1)):
+        if coluna in df.columns:
+            convertido = pd.to_numeric(_parse_numero_br(df[coluna]), errors="coerce").fillna(padrao)
+            df[coluna] = convertido.astype("int64" if coluna == "multiplo_caixa" else "float64")
+        else:
+            df[coluna] = padrao
+    if (df["multiplo_caixa"] <= 0).any():
+        raise SchemaError(f"{nome_planilha}: multiplo_caixa deve ser 1 ou mais.")
+    if ((df["frete_unitario"] < 0) | (df["impostos_percentual"] < 0)).any():
+        raise SchemaError(f"{nome_planilha}: frete_unitario e impostos_percentual não podem ser negativos.")
 
     if (df["lead_time_dias"] <= 0).any():
-        raise SchemaError("fornecedores.csv: lead_time_dias deve ser positivo.")
+        raise SchemaError(f"{nome_planilha}: lead_time_dias deve ser positivo.")
     if (df["quantidade_minima_pedido"] <= 0).any():
-        raise SchemaError("fornecedores.csv: quantidade_minima_pedido deve ser positiva.")
+        raise SchemaError(f"{nome_planilha}: quantidade_minima_pedido deve ser positiva.")
     if (df["custo_unitario"] <= 0).any():
-        raise SchemaError("fornecedores.csv: custo_unitario deve ser positivo.")
+        raise SchemaError(f"{nome_planilha}: custo_unitario deve ser positivo.")
 
     return df
 

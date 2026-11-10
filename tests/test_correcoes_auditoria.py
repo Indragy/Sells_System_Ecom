@@ -55,7 +55,6 @@ def test_linha_repetida_no_mesmo_deposito_conta_uma_vez_e_avisa():
 
 
 # --------------------------------------------------------------- fornecedor
-@pendente
 def test_unico_fornecedor_inativo_nao_e_recomendado_e_gera_alerta():
     res, _ = _rodar_ok(
         b.vendas_constantes("F1", 5), [b.estoque_linha("F1", 10)], [b.forn_linha("F1", "Desativado", ativo="nao")]
@@ -66,7 +65,6 @@ def test_unico_fornecedor_inativo_nao_e_recomendado_e_gera_alerta():
     assert "inativo" in (x["alerta_fornecedor"] or "").lower()
 
 
-@pendente
 def test_nenhum_fornecedor_chega_antes_da_ruptura_alerta_em_vez_de_recomendar_calado():
     # cobertura 12 dias; os dois fornecedores levam 30 e 40 dias.
     res, _ = _rodar_ok(
@@ -80,7 +78,6 @@ def test_nenhum_fornecedor_chega_antes_da_ruptura_alerta_em_vez_de_recomendar_ca
     assert x["fornecedor_viavel"] is False
 
 
-@pendente
 def test_escolhe_pelo_custo_total_com_frete_e_impostos():
     # A: R$10 + frete 3 + 10% imposto = 14,00 | B: R$11 + frete 0 + 10% = 12,10 -> B.
     forn = [
@@ -93,7 +90,6 @@ def test_escolhe_pelo_custo_total_com_frete_e_impostos():
     assert abs(x["custo_total_unitario"] - 12.10) < 0.01
 
 
-@pendente
 def test_alternativas_descartadas_ficam_registradas_com_motivo():
     forn = [
         b.forn_linha("F4", "Barato lento", lt=40, lt_max=45, custo=9.0),
