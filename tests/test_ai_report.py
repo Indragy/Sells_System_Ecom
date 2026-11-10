@@ -644,7 +644,7 @@ def _payload_promocao() -> dict:
             {
                 "sku": "SKU_X", "produto": "Produto X", "categoria": "Eletrônicos",
                 "estoque_atual": 0, "estoque_minimo": 10,
-                "lead_time_dias": 5, "custo_unitario": 20.0,
+                "lead_time_dias": 5, "custo_unitario": 20.0, "fornecedor_recomendado": "Fornecedor X",
                 "quantidade_minima_pedido": 1,
                 "velocidade_referencia": 10.0,
                 "previsao_demanda_diaria": 10.0,
@@ -660,7 +660,7 @@ def _payload_promocao() -> dict:
             {
                 "sku": "SKU_Y", "produto": "Produto Y", "categoria": "Eletrônicos",
                 "estoque_atual": 50, "estoque_minimo": 2,
-                "lead_time_dias": 5, "custo_unitario": 10.0,
+                "lead_time_dias": 5, "custo_unitario": 10.0, "fornecedor_recomendado": "Fornecedor Y",
                 "quantidade_minima_pedido": 1,
                 "velocidade_referencia": 5.0,
                 "previsao_demanda_diaria": 5.0,

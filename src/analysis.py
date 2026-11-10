@@ -33,6 +33,7 @@ CANAIS = {"Mercado Livre": "ml", "Shopee": "shopee"}
 # curto prazo, mas sem ignorar a tendência de 30 dias.
 PESOS_VELOCIDADE_REFERENCIA = {7: 0.5, 14: 0.3, 30: 0.2}
 
+_TOLERANCIA_CONTA = 1e-6
 HORIZONTE_COBERTURA_ALVO_DIAS = 30  # até quantos dias de estoque a compra sugerida deve cobrir
 LIMIAR_EXCESSO_DIAS = 60  # cobertura acima disso é considerada estoque parado
 
@@ -450,15 +451,19 @@ def calcular_quantidade_sugerida(
     explicação. Usando `max(horizonte_cobertura_alvo_dias, lead_time_dias)`, sempre
     que `estoque_atual <= ponto_pedido` a quantidade sugerida é garantidamente > 0.
     """
-    if estoque_atual > ponto_pedido:
+    # Tolerância de ponto flutuante: 150 un / 30 dias vira 4,999999999999996
+    # e o ponto de pedido 69,99999…; a regra é "comprar quando posição <=
+    # ponto de pedido", e o limite exato não pode virar "não comprar".
+    if estoque_atual > ponto_pedido + _TOLERANCIA_CONTA:
         return 0
 
     horizonte_efetivo = max(horizonte_cobertura_alvo_dias, lead_time_dias)
     necessidade_bruta = velocidade_referencia * horizonte_efetivo + estoque_seguranca - estoque_atual
     necessidade_bruta = max(necessidade_bruta, 0.0)
 
-    if necessidade_bruta <= 0:
+    if necessidade_bruta <= _TOLERANCIA_CONTA:
         return 0
+    necessidade_bruta = round(necessidade_bruta, 6)  # 99,99999999 -> 100 (não 101 depois do teto)
 
     quantidade = math.ceil(max(necessidade_bruta, quantidade_minima_pedido))
     # Fornecedor só vende caixa fechada: sobe para o próximo múltiplo
@@ -613,6 +618,131 @@ def calcular_mensalizacao_compra(
 
     fator_mensalizacao = min(1.0, horizonte_dias / dias_cobertura_compra)
     return dias_cobertura_compra, custo_estimado_compra * fator_mensalizacao
+
+
+def _fmt(valor: float, casas: int = 1) -> str:
+    """Número no formato brasileiro, sem zeros inúteis (5,0 -> 5; 4,25 -> 4,25)."""
+    texto = f"{valor:,.{casas}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return texto.rstrip("0").rstrip(",") if "," in texto else texto
+
+
+@dataclass
+class DecisaoCompra:
+    ponto_pedido: float
+    quantidade_sugerida: int
+    urgencia: str
+    custo_estimado_compra: float
+    dias_cobertura_compra: float | None
+    custo_mensalizado_compra: float
+    rastreabilidade: dict
+
+
+def decidir_compra(
+    *,
+    velocidade_referencia: float,
+    media_30d: float,
+    estoque_atual: int,
+    estoque_em_transito: int,
+    transito_chega_a_tempo: bool,
+    cobertura_dias: float | None,
+    cobertura_com_transito: float | None,
+    lead_time_dias: int,
+    estoque_seguranca: int,
+    origem_seguranca: str | None,
+    quantidade_minima_pedido: int,
+    multiplo_caixa: int,
+    custo_total_unitario: float,
+    fornecedor: str | None,
+    alerta_fornecedor: str | None,
+    descartados: list[dict],
+) -> DecisaoCompra:
+    """Decisão de compra de UM SKU — a única implementação, usada pela análise
+    e pelos recálculos do chat (promoção planejada). Devolve também a
+    rastreabilidade (item 17): os dados usados, cada passo da conta, a regra
+    aplicada em texto e o fornecedor escolhido com as alternativas descartadas."""
+    posicao = estoque_atual + estoque_em_transito
+    multiplo = max(int(multiplo_caixa or 1), 1)
+    ponto_pedido = calcular_ponto_pedido(velocidade_referencia, lead_time_dias, estoque_seguranca)
+    quantidade = calcular_quantidade_sugerida(
+        estoque_atual=posicao,
+        velocidade_referencia=velocidade_referencia,
+        ponto_pedido=ponto_pedido,
+        estoque_seguranca=estoque_seguranca,
+        quantidade_minima_pedido=quantidade_minima_pedido,
+        lead_time_dias=lead_time_dias,
+        multiplo_caixa=multiplo,
+    )
+    if fornecedor is None:  # nenhum fornecedor ativo: não há de quem comprar
+        quantidade = 0
+    urgencia = classificar_urgencia(
+        estoque_atual=posicao if transito_chega_a_tempo else estoque_atual,
+        velocidade_referencia=velocidade_referencia,
+        cobertura_dias=cobertura_com_transito if transito_chega_a_tempo else cobertura_dias,
+        lead_time_dias=lead_time_dias,
+        ponto_pedido=ponto_pedido,
+    )
+    custo = quantidade * custo_total_unitario
+    dias_cobertura_compra, custo_mensalizado = calcular_mensalizacao_compra(
+        quantidade_sugerida=quantidade,
+        velocidade_referencia=velocidade_referencia,
+        custo_estimado_compra=custo,
+    )
+
+    horizonte = max(HORIZONTE_COBERTURA_ALVO_DIAS, lead_time_dias)
+    necessidade = round(max(velocidade_referencia * horizonte + estoque_seguranca - posicao, 0.0), 6)
+    apos_moq = math.ceil(max(necessidade, quantidade_minima_pedido)) if necessidade > 0 else 0
+    apos_caixa = math.ceil(apos_moq / multiplo) * multiplo if apos_moq else 0
+    pp = (
+        f"ponto de pedido {_fmt(ponto_pedido)} (= {_fmt(velocidade_referencia, 2)}/dia × {lead_time_dias} dias de "
+        f"lead time + {estoque_seguranca} de segurança)"
+    )
+    if fornecedor is None:
+        regra = f"Sem fornecedor ativo: nenhuma compra sugerida ({alerta_fornecedor or 'cadastre um fornecedor'})."
+    elif posicao > ponto_pedido + _TOLERANCIA_CONTA:
+        regra = f"Posição de estoque {posicao} acima do {pp}: não comprar agora."
+    else:
+        regra = (
+            f"Posição de estoque {posicao} (disponível {estoque_atual} + em trânsito {estoque_em_transito}) "
+            f"no ou abaixo do {pp}: comprar. Necessidade = {_fmt(velocidade_referencia, 2)}/dia × {horizonte} dias "
+            f"+ {estoque_seguranca} de segurança − {posicao} = {_fmt(necessidade)}; pedido mínimo "
+            f"{quantidade_minima_pedido} → {apos_moq}; caixa com {multiplo} → {apos_caixa} unidades."
+        )
+    rastreabilidade = {
+        "dados": {
+            "venda_media_diaria_30d": round(media_30d, 4),
+            "previsao_usada_por_dia": round(velocidade_referencia, 4),
+            "estoque_disponivel": int(estoque_atual),
+            "em_transito": int(estoque_em_transito),
+            "posicao_estoque": int(posicao),
+            "estoque_seguranca": int(estoque_seguranca),
+            "origem_estoque_seguranca": origem_seguranca,
+            "lead_time_dias": int(lead_time_dias),
+            "quantidade_minima_pedido": int(quantidade_minima_pedido),
+            "multiplo_caixa": multiplo,
+            "custo_total_unitario": round(float(custo_total_unitario), 4),
+        },
+        "calculo": {
+            "ponto_pedido": round(ponto_pedido, 4),
+            "horizonte_dias": horizonte,
+            "necessidade_bruta": round(necessidade, 4),
+            "apos_moq": apos_moq,
+            "apos_multiplo_caixa": apos_caixa,
+            "quantidade_sugerida": int(quantidade),
+        },
+        "regra": regra,
+        "fornecedor_escolhido": fornecedor,
+        "alerta_fornecedor": alerta_fornecedor,
+        "alternativas_descartadas": list(descartados or []),
+    }
+    return DecisaoCompra(
+        ponto_pedido=ponto_pedido,
+        quantidade_sugerida=int(quantidade),
+        urgencia=urgencia,
+        custo_estimado_compra=custo,
+        dias_cobertura_compra=dias_cobertura_compra,
+        custo_mensalizado_compra=custo_mensalizado,
+        rastreabilidade=rastreabilidade,
+    )
 
 
 def classificar_saude_compra(percentual_faturamento_comprometido: float | None) -> str:
@@ -802,6 +932,7 @@ COLUNAS_RESUMO_SKU = [
     "tem_multiplos_fornecedores",
     "valor_em_estoque_reais",
     "valor_em_excesso_reais",
+    "rastreabilidade",
 ]
 
 
@@ -1004,25 +1135,27 @@ def analisar_skus(
             and pd.notna(data_chegada_transito)
             and (data_ruptura is None or pd.Timestamp(data_chegada_transito) <= data_ruptura)
         )
-        ponto_pedido = calcular_ponto_pedido(velocidade_referencia, lead_time_dias, estoque_minimo)
-        quantidade_sugerida = calcular_quantidade_sugerida(
-            estoque_atual=posicao_estoque,
+        decisao = decidir_compra(
             velocidade_referencia=velocidade_referencia,
-            ponto_pedido=ponto_pedido,
+            media_30d=media_30d,
+            estoque_atual=estoque_atual,
+            estoque_em_transito=estoque_em_transito,
+            transito_chega_a_tempo=bool(transito_chega_a_tempo),
+            cobertura_dias=cobertura_dias,
+            cobertura_com_transito=cobertura_com_transito,
+            lead_time_dias=lead_time_dias,
             estoque_seguranca=estoque_minimo,
+            origem_seguranca=estoque_minimo_origem,
             quantidade_minima_pedido=int(fornecedor_recomendado["quantidade_minima_pedido"]),
-            lead_time_dias=lead_time_dias,
             multiplo_caixa=int(fornecedor_recomendado.get("multiplo_caixa", 1) or 1),
+            custo_total_unitario=selecao.custo_total_unitario,
+            fornecedor=selecao.nome,
+            alerta_fornecedor=selecao.alerta,
+            descartados=selecao.descartados,
         )
-        if selecao.nome is None:  # nenhum fornecedor ativo: não há de quem comprar
-            quantidade_sugerida = 0
-        urgencia = classificar_urgencia(
-            estoque_atual=posicao_estoque if transito_chega_a_tempo else estoque_atual,
-            velocidade_referencia=velocidade_referencia,
-            cobertura_dias=cobertura_com_transito if transito_chega_a_tempo else cobertura_dias,
-            lead_time_dias=lead_time_dias,
-            ponto_pedido=ponto_pedido,
-        )
+        ponto_pedido = decisao.ponto_pedido
+        quantidade_sugerida = decisao.quantidade_sugerida
+        urgencia = decisao.urgencia
 
         # Margem (item 5): bruta = preço médio − custo total de compra;
         # líquida = bruta − custo de vender (comissão, tarifa, frete) por
@@ -1045,12 +1178,9 @@ def analisar_skus(
             margem_estimada / preco_venda_medio if margem_estimada is not None and preco_venda_medio else None
         )
 
-        custo_estimado_compra = quantidade_sugerida * selecao.custo_total_unitario
-        dias_cobertura_compra, custo_mensalizado_compra = calcular_mensalizacao_compra(
-            quantidade_sugerida=quantidade_sugerida,
-            velocidade_referencia=velocidade_referencia,
-            custo_estimado_compra=custo_estimado_compra,
-        )
+        custo_estimado_compra = decisao.custo_estimado_compra
+        dias_cobertura_compra = decisao.dias_cobertura_compra
+        custo_mensalizado_compra = decisao.custo_mensalizado_compra
 
         tem_multiplos_fornecedores = len(fornecedores_sku) > 1
         if tem_multiplos_fornecedores:
@@ -1144,6 +1274,7 @@ def analisar_skus(
                 "tem_multiplos_fornecedores": tem_multiplos_fornecedores,
                 "valor_em_estoque_reais": valor_em_estoque_reais,
                 "valor_em_excesso_reais": valor_em_excesso_reais,
+                "rastreabilidade": decisao.rastreabilidade,
             }
         )
 

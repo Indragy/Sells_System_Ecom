@@ -32,12 +32,9 @@ from analysis import (
     ResultadoAnalise,
     calcular_cobertura,
     calcular_data_ruptura,
-    calcular_mensalizacao_compra,
-    calcular_ponto_pedido,
     calcular_preco_venda,
-    calcular_quantidade_sugerida,
     classificar_saude_compra,
-    classificar_urgencia,
+    decidir_compra,
 )
 from config_ia import (
     MAX_RETENTATIVAS_IA,
@@ -867,33 +864,42 @@ def _recalcular_campos_dependentes_de_velocidade(sku: dict, hoje: pd.Timestamp) 
     de reprocessar vendas/estoque/fornecedores do zero. Muta `sku` no lugar."""
     velocidade = sku["velocidade_referencia"]
     estoque_atual = sku["estoque_atual"]
-    lead_time_dias = sku["lead_time_dias"]
-    estoque_minimo = sku["estoque_minimo"]
-    custo_unitario = sku["custo_unitario"]
+    em_transito = int(sku.get("estoque_em_transito") or 0)
+    posicao = estoque_atual + em_transito
 
     cobertura_dias = calcular_cobertura(estoque_atual, velocidade)
-    ponto_pedido = calcular_ponto_pedido(velocidade, lead_time_dias, estoque_minimo)
-    quantidade_sugerida = calcular_quantidade_sugerida(
-        estoque_atual=estoque_atual,
-        velocidade_referencia=velocidade,
-        ponto_pedido=ponto_pedido,
-        estoque_seguranca=estoque_minimo,
-        quantidade_minima_pedido=sku["quantidade_minima_pedido"],
-        lead_time_dias=lead_time_dias,
+    cobertura_com_transito = calcular_cobertura(posicao, velocidade)
+    data_ruptura = calcular_data_ruptura(hoje, cobertura_dias)
+    chegada = pd.to_datetime(sku.get("data_chegada_transito"), errors="coerce")
+    transito_chega_a_tempo = bool(
+        em_transito > 0 and pd.notna(chegada) and (data_ruptura is None or chegada <= data_ruptura)
     )
-    urgencia = classificar_urgencia(
-        estoque_atual=estoque_atual,
+    decisao = decidir_compra(
         velocidade_referencia=velocidade,
+        media_30d=float(sku.get("media_30d") or 0.0),
+        estoque_atual=estoque_atual,
+        estoque_em_transito=em_transito,
+        transito_chega_a_tempo=transito_chega_a_tempo,
         cobertura_dias=cobertura_dias,
-        lead_time_dias=lead_time_dias,
-        ponto_pedido=ponto_pedido,
+        cobertura_com_transito=cobertura_com_transito,
+        lead_time_dias=sku["lead_time_dias"],
+        estoque_seguranca=sku["estoque_minimo"],
+        origem_seguranca=sku.get("estoque_minimo_origem"),
+        quantidade_minima_pedido=sku["quantidade_minima_pedido"],
+        multiplo_caixa=int(sku.get("multiplo_caixa") or 1),
+        custo_total_unitario=float(sku.get("custo_total_unitario") or sku["custo_unitario"]),
+        fornecedor=sku.get("fornecedor_recomendado"),
+        alerta_fornecedor=sku.get("alerta_fornecedor"),
+        descartados=sku.get("fornecedores_descartados") or [],
     )
-    custo_estimado_compra = quantidade_sugerida * custo_unitario
-    dias_cobertura_compra, custo_mensalizado_compra = calcular_mensalizacao_compra(
-        quantidade_sugerida=quantidade_sugerida,
-        velocidade_referencia=velocidade,
-        custo_estimado_compra=custo_estimado_compra,
-    )
+    ponto_pedido = decisao.ponto_pedido
+    quantidade_sugerida = decisao.quantidade_sugerida
+    urgencia = decisao.urgencia
+    custo_estimado_compra = decisao.custo_estimado_compra
+    dias_cobertura_compra = decisao.dias_cobertura_compra
+    custo_mensalizado_compra = decisao.custo_mensalizado_compra
+    sku["cobertura_com_transito_dias"] = cobertura_com_transito
+    sku["rastreabilidade"] = decisao.rastreabilidade
 
     sku["cobertura_dias"] = cobertura_dias
     sku["data_estimada_ruptura"] = _serializar(calcular_data_ruptura(hoje, cobertura_dias))
@@ -1519,6 +1525,54 @@ def _secao_saude_financeira(financeiro: dict) -> list[str]:
     return linhas
 
 
+def _secao_rastreabilidade(a_comprar: list[dict]) -> list[str]:
+    """Item 17: para cada SKU com compra sugerida, de onde veio o número —
+    dados usados, conta passo a passo, regra aplicada, fornecedor escolhido
+    e alternativas descartadas. Texto montado em Python a partir de
+    `rastreabilidade` (calculada em analysis.decidir_compra)."""
+    if not a_comprar:
+        return []
+    linhas = [
+        "",
+        "## Rastreabilidade das Sugestões",
+        "",
+        "_De onde vem cada quantidade: dados usados, regra aplicada e escolha do fornecedor._",
+    ]
+    for s in a_comprar:
+        r = s.get("rastreabilidade") or {}
+        d = r.get("dados") or {}
+        if not r:
+            continue
+        linhas.append("")
+        linhas.append(f"### {s['sku']} — {s.get('produto', '')}")
+        linhas.append(
+            f"- **Dados usados:** venda média {_formatar_numero_pt(d.get('venda_media_diaria_30d', 0), 2)}/dia "
+            f"(últimos 30 dias); previsão usada {_formatar_numero_pt(d.get('previsao_usada_por_dia', 0), 2)}/dia; "
+            f"disponível {d.get('estoque_disponivel')}; em trânsito {d.get('em_transito')}; "
+            f"lead time {d.get('lead_time_dias')} dias; segurança {d.get('estoque_seguranca')} "
+            f"({d.get('origem_estoque_seguranca') or 'não informado'}); pedido mínimo "
+            f"{d.get('quantidade_minima_pedido')}; caixa com {d.get('multiplo_caixa')}."
+        )
+        linhas.append(f"- **Regra aplicada:** {r.get('regra', '')}")
+        escolhido = r.get("fornecedor_escolhido") or "nenhum"
+        linhas.append(
+            f"- **Fornecedor escolhido:** {escolhido} "
+            f"(custo total {_formatar_moeda(d.get('custo_total_unitario'))}/un, com impostos e frete)."
+        )
+        if r.get("alerta_fornecedor"):
+            linhas.append(f"- **Alerta:** {r['alerta_fornecedor']}")
+        descartados = r.get("alternativas_descartadas") or []
+        if descartados:
+            linhas.append(
+                "- **Alternativas descartadas:** "
+                + "; ".join(f"{a['fornecedor']} ({a['motivo']})" for a in descartados)
+                + "."
+            )
+        else:
+            linhas.append("- **Alternativas descartadas:** nenhuma (fornecedor único cadastrado).")
+    return linhas
+
+
 def _construir_doc_compras(payload: dict) -> str:
     hoje = pd.Timestamp(payload["data_referencia"])
     skus = payload["skus"]
@@ -1648,6 +1702,8 @@ def _construir_doc_compras(payload: dict) -> str:
                 f"| {s['sku']} | {s['produto']} | {s['estoque_atual']} | "
                 f"{_formatar_moeda(s['valor_em_excesso_reais'])} |"
             )
+
+    linhas.extend(_secao_rastreabilidade(a_comprar))
 
     linhas_rejeitadas = payload.get("linhas_rejeitadas") or []
     if linhas_rejeitadas:
