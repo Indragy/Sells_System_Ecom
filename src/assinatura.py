@@ -79,7 +79,15 @@ def acesso_liberado(tenant_id: str) -> tuple[bool, str]:
     """(liberado, motivo). O motivo vai para a tela do cliente quando o
     acesso é negado — sempre dizendo o que fazer, nunca só "erro"."""
     if not cobranca_configurada():
-        return True, "cobrança desligada neste ambiente"
+        # Sem Stripe, só libera de propósito: no modo local (o próprio
+        # computador) ou com ALFRED_ACESSO_SEM_COBRANCA=1 (ex.: piloto).
+        # Antes liberava sempre — com login ligado e sem Stripe, qualquer
+        # conta nova usava de graça (auditoria de 10/11/2026).
+        from auth import modo_local_ativo
+
+        if modo_local_ativo() or os.environ.get("ALFRED_ACESSO_SEM_COBRANCA") == "1":
+            return True, "cobrança desligada neste ambiente"
+        return False, "cobranca_indisponivel"
     assinatura = obter_assinatura(tenant_id)
     if not assinatura:
         return False, "sem_assinatura"

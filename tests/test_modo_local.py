@@ -47,3 +47,23 @@ def test_com_login_configurado_o_modo_local_nao_libera_nada(monkeypatch):
     monkeypatch.setenv("SUPABASE_ANON_KEY", "anon")
     with pytest.raises(auth.NaoAutenticado):
         auth.obter_usuario(None)
+
+
+def test_login_ligado_sem_cobranca_nao_libera_acesso_de_graca(monkeypatch):
+    import assinatura
+
+    monkeypatch.delenv("ALFRED_MODO_LOCAL", raising=False)
+    monkeypatch.delenv("ALFRED_ACESSO_SEM_COBRANCA", raising=False)
+    monkeypatch.setenv("SUPABASE_URL", "https://x.supabase.co")
+    monkeypatch.setenv("SUPABASE_ANON_KEY", "anon")
+    liberado, motivo = assinatura.acesso_liberado("empresa-1")
+    assert not liberado and motivo == "cobranca_indisponivel"
+    monkeypatch.setenv("ALFRED_ACESSO_SEM_COBRANCA", "1")
+    assert assinatura.acesso_liberado("empresa-1")[0]
+
+
+def test_modo_local_sem_cobranca_continua_liberado(monkeypatch):
+    import assinatura
+
+    monkeypatch.setenv("ALFRED_MODO_LOCAL", "1")
+    assert assinatura.acesso_liberado("default")[0]
