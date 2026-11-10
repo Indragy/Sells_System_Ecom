@@ -40,9 +40,28 @@ PUBLIC_DIR = ROOT_DIR / "public"
 EVENTOS_COMERCIAIS = carregar_calendario_comercial(ROOT_DIR / "data" / "calendario_comercial.json")
 
 MAX_ARQUIVOS = 3
-MAX_BYTES_POR_ARQUIVO = 2 * 1024 * 1024  # 2MB é bastante folga para estas planilhas
-MAX_BYTES_ZIP = 8 * 1024 * 1024  # um .zip pode embutir as 3 planilhas juntas
+# Limites de envio (configuráveis). Na Vercel cada envio cabe em ~4,5 MB no
+# total; por isso o padrão é 4 MB por arquivo, e planilhas maiores vão
+# compactadas em .zip (CSV costuma ficar 5 a 10 vezes menor) — dentro do
+# .zip cada planilha pode ter até 40 MB descompactada.
+_MB = 1024 * 1024
+MAX_BYTES_POR_ARQUIVO = int(float(os.environ.get("ALFRED_MAX_MB_ARQUIVO", "4")) * _MB)
+MAX_BYTES_ZIP = int(float(os.environ.get("ALFRED_MAX_MB_ZIP", "4")) * _MB)
+MAX_BYTES_DESCOMPACTADO = int(float(os.environ.get("ALFRED_MAX_MB_DESCOMPACTADO", "40")) * _MB)
 EXTENSOES_ACEITAS = (".csv", ".xlsx", ".xls", ".zip")
+
+
+def arquivo_grande_demais(nome: str, limite_bytes: int, zip_: bool = False) -> HTTPException:
+    """400 que explica o limite e o que fazer (compactar em .zip)."""
+    limite = f"{limite_bytes / _MB:g} MB"
+    if zip_:
+        dica = "Envie as planilhas em mais de um .zip, ou só os últimos 90 dias de vendas."
+    else:
+        dica = (
+            "Compacte as planilhas num arquivo .zip (clique com o botão direito > Enviar para > Pasta "
+            "compactada): uma planilha CSV costuma ficar de 5 a 10 vezes menor."
+        )
+    return HTTPException(status_code=400, detail=f"O arquivo '{nome}' passa do limite de {limite}. {dica}")
 
 
 def _indisponivel(exc: Exception) -> HTTPException:

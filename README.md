@@ -128,8 +128,8 @@ deploy no [Vercel](https://vercel.com). Fluxo de uso:
 1. Anexe as 3 planilhas **na mesma mensagem** (`vendas`, `estoque`,
    `fornecedores`, em qualquer ordem; arquivos de mensagens anteriores não
    são somados aos de uma nova mensagem). Formatos aceitos: `.csv`,
-   `.xlsx`/`.xls` (2 MB cada), ou um único `.zip` com as 3 planilhas dentro
-   (8 MB — arquivos de sistema como `__MACOSX/`/`.DS_Store` dentro do zip
+   `.xlsx`/`.xls` (4 MB cada), ou um único `.zip` com as 3 planilhas dentro
+   (4 MB, com até 40 MB de planilhas dentro — arquivos de sistema como `__MACOSX/`/`.DS_Store` dentro do zip
    são ignorados automaticamente). Pode ser pelo botão "+" (abre o seletor
    de arquivo do sistema) ou **arrastando e soltando os arquivos em
    qualquer lugar da tela**.

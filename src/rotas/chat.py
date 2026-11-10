@@ -6,7 +6,7 @@ import os
 import time
 
 import pandas as pd
-from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, Header, UploadFile
 from fastapi.responses import JSONResponse
 
 from ai_report import (
@@ -35,6 +35,7 @@ from ingest import (
 from registro import registrar
 from rotas.comum import (
     EVENTOS_COMERCIAIS,
+    MAX_BYTES_DESCOMPACTADO,
     MAX_BYTES_POR_ARQUIVO,
     MAX_BYTES_ZIP,
     _buffer_com_nome,
@@ -42,6 +43,7 @@ from rotas.comum import (
     _parse_json_seguro,
     _usuario_assinante,
     _validar_uploads,
+    arquivo_grande_demais,
 )
 
 router = APIRouter()
@@ -79,13 +81,9 @@ async def chat(
             nome = arquivo.filename.lower()
             if nome.endswith(".zip"):
                 if len(dados) > MAX_BYTES_ZIP:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Arquivo '{arquivo.filename}' excede o limite de "
-                        f"{MAX_BYTES_ZIP // (1024 * 1024)}MB para .zip.",
-                    )
+                    raise arquivo_grande_demais(arquivo.filename, MAX_BYTES_ZIP, zip_=True)
                 try:
-                    conteudos.update(extrair_arquivos_zip(dados, MAX_BYTES_POR_ARQUIVO))
+                    conteudos.update(extrair_arquivos_zip(dados, MAX_BYTES_DESCOMPACTADO))
                 except SchemaError as exc:
                     return JSONResponse(
                         {
@@ -97,11 +95,7 @@ async def chat(
                     )
             else:
                 if len(dados) > MAX_BYTES_POR_ARQUIVO:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Arquivo '{arquivo.filename}' excede o limite de "
-                        f"{MAX_BYTES_POR_ARQUIVO // (1024 * 1024)}MB.",
-                    )
+                    raise arquivo_grande_demais(arquivo.filename, MAX_BYTES_POR_ARQUIVO)
                 conteudos[nome] = dados
 
         mapeado = _classificar_arquivos(conteudos)

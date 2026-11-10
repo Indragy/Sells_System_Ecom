@@ -34,6 +34,7 @@ from ingest import (
 from registro import registrar
 from rotas.comum import (
     EVENTOS_COMERCIAIS,
+    MAX_BYTES_DESCOMPACTADO,
     MAX_BYTES_POR_ARQUIVO,
     MAX_BYTES_ZIP,
     ROOT_DIR,
@@ -41,6 +42,7 @@ from rotas.comum import (
     _classificar_arquivos,
     _usuario_assinante,
     _validar_uploads,
+    arquivo_grande_demais,
 )
 
 router = APIRouter()
@@ -75,24 +77,16 @@ async def backtest(
         nome = arquivo.filename.lower()
         if nome.endswith(".zip"):
             if len(dados) > MAX_BYTES_ZIP:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Arquivo '{arquivo.filename}' excede o limite de "
-                    f"{MAX_BYTES_ZIP // (1024 * 1024)}MB para .zip.",
-                )
+                raise arquivo_grande_demais(arquivo.filename, MAX_BYTES_ZIP, zip_=True)
             try:
-                conteudos.update(extrair_arquivos_zip(dados, MAX_BYTES_POR_ARQUIVO))
+                conteudos.update(extrair_arquivos_zip(dados, MAX_BYTES_DESCOMPACTADO))
             except SchemaError as exc:
                 return JSONResponse(
                     {"erro": f"Não consegui ler o arquivo '{arquivo.filename}': {exc}"}, status_code=400
                 )
         else:
             if len(dados) > MAX_BYTES_POR_ARQUIVO:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Arquivo '{arquivo.filename}' excede o limite de "
-                    f"{MAX_BYTES_POR_ARQUIVO // (1024 * 1024)}MB.",
-                )
+                raise arquivo_grande_demais(arquivo.filename, MAX_BYTES_POR_ARQUIVO)
             conteudos[nome] = dados
 
     mapeado = _classificar_arquivos(conteudos)
@@ -161,24 +155,16 @@ async def backtest_comparativo(
         nome = arquivo.filename.lower()
         if nome.endswith(".zip"):
             if len(dados) > MAX_BYTES_ZIP:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Arquivo '{arquivo.filename}' excede o limite de "
-                    f"{MAX_BYTES_ZIP // (1024 * 1024)}MB para .zip.",
-                )
+                raise arquivo_grande_demais(arquivo.filename, MAX_BYTES_ZIP, zip_=True)
             try:
-                conteudos.update(extrair_arquivos_zip(dados, MAX_BYTES_POR_ARQUIVO))
+                conteudos.update(extrair_arquivos_zip(dados, MAX_BYTES_DESCOMPACTADO))
             except SchemaError as exc:
                 return JSONResponse(
                     {"erro": f"Não consegui ler o arquivo '{arquivo.filename}': {exc}"}, status_code=400
                 )
         else:
             if len(dados) > MAX_BYTES_POR_ARQUIVO:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Arquivo '{arquivo.filename}' excede o limite de "
-                    f"{MAX_BYTES_POR_ARQUIVO // (1024 * 1024)}MB.",
-                )
+                raise arquivo_grande_demais(arquivo.filename, MAX_BYTES_POR_ARQUIVO)
             conteudos[nome] = dados
 
     mapeado = _classificar_arquivos(conteudos)
