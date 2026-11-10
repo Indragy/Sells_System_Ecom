@@ -14,10 +14,14 @@ banco em `historico.py`, `chat_logs.py` e `decisoes.py` filtra por esse
 `tenant_id` — um cliente nunca enxerga o dado de outro, mesmo que conheça o
 id de um registro alheio.
 
-Sem `SUPABASE_URL`/`SUPABASE_ANON_KEY` (desenvolvimento local, testes), não
-há login: todas as requisições viram o usuário local `USUARIO_DEV`. Em
-produção isso é proibido — `api/index.py` se recusa a subir sem as chaves
-(ver `_validar_configuracao_producao`).
+Sem `SUPABASE_URL`/`SUPABASE_ANON_KEY` não há login. Aí só existe o MODO
+LOCAL, ligado de propósito com `ALFRED_MODO_LOCAL=1` (o atalho do Windows e
+os testes fazem isso): as requisições viram o usuário local `USUARIO_DEV` e
+`protecao.py` só atende o próprio computador. Sem login e sem modo local,
+nenhuma requisição é atendida e `api/index.py` se recusa a subir — em
+qualquer hospedagem (auditoria de 10/11/2026: antes a trava só olhava a
+Vercel e o deploy da Cloudflare subia aberto). Em produção na Vercel o modo
+local nunca vale.
 """
 
 from __future__ import annotations
@@ -105,11 +109,19 @@ def _consultar_supabase(token: str) -> dict:
         raise AuthIndisponivel("Não consegui falar com o serviço de login.") from exc
 
 
+def modo_local_ativo() -> bool:
+    """Modo sem login, só para o próprio computador. Precisa ser ligado de
+    propósito e nunca vale em produção na Vercel."""
+    return os.environ.get("ALFRED_MODO_LOCAL") == "1" and os.environ.get("VERCEL_ENV") != "production"
+
+
 def obter_usuario(authorization: str | None) -> Usuario:
     """Usuário dono da requisição. Levanta `NaoAutenticado` (401) ou
     `AuthIndisponivel` (503)."""
     if not auth_configurada():
-        return USUARIO_DEV
+        if modo_local_ativo():
+            return USUARIO_DEV
+        raise AuthIndisponivel("O login não está configurado neste servidor.")
 
     token = _extrair_token(authorization)
     chave = hashlib.sha256(token.encode("utf-8")).hexdigest()

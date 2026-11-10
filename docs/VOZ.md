@@ -35,9 +35,9 @@ para acertar ainda mais, `ALFRED_VOZ_MODELO=medium` (mais lento).
 
 ```
 cd api
-ALFRED_VOZ=1 ../.venv-voz/bin/python -m uvicorn index:app --host 127.0.0.1 --port 8000
+ALFRED_MODO_LOCAL=1 ALFRED_VOZ=1 ../.venv-voz/bin/python -m uvicorn index:app --host 127.0.0.1 --port 8000
 ```
-(No Windows PowerShell: `$env:ALFRED_VOZ="1"; ..\.venv-voz\Scripts\python -m uvicorn index:app --host 127.0.0.1 --port 8000`.)
+(No Windows PowerShell: `$env:ALFRED_MODO_LOCAL="1"; $env:ALFRED_VOZ="1"; ..\.venv-voz\Scripts\python -m uvicorn index:app --host 127.0.0.1 --port 8000`.)
 
 Abra http://127.0.0.1:8000/app → **Conta** (engrenagem) → **Voz neste
 computador**:

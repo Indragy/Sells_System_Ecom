@@ -116,6 +116,20 @@ def _janela_fixa(janela: int) -> int:
     return int(time.time() // janela)
 
 
+_ENDERECOS_DO_PROPRIO_COMPUTADOR = {"127.0.0.1", "::1", "localhost", "testclient"}
+
+
+def _pedido_de_fora_no_modo_local(request: Request) -> bool:
+    """No modo local não há login: qualquer pedido que não venha do próprio
+    computador (outra máquina da rede, ou passando por proxy) é recusado."""
+    from auth import auth_configurada, modo_local_ativo
+
+    if auth_configurada() or not modo_local_ativo():
+        return False
+    host = request.client.host if request.client else ""
+    return host not in _ENDERECOS_DO_PROPRIO_COMPUTADOR or bool(request.headers.get("x-forwarded-for"))
+
+
 def _limite_da_rota(caminho: str):
     for prefixo, maximo, janela in LIMITES:
         if caminho.startswith(prefixo):
@@ -184,6 +198,15 @@ def instalar(app: FastAPI, pasta_publica: Path) -> None:
         caminho = request.url.path
         ip = _ip(request)
         agora = time.monotonic()
+
+        if _pedido_de_fora_no_modo_local(request):
+            registrar("aviso", "modo_local_pedido_externo_recusado", requisicao=id_requisicao, rota=caminho, ip=ip)
+            resposta = JSONResponse(
+                {"detail": "Este Alfred está no modo local (sem login) e só atende o próprio computador."},
+                status_code=403,
+            )
+            resposta.headers["X-Request-Id"] = id_requisicao
+            return resposta
 
         prefixo, maximo, janela = _limite_da_rota(caminho)
         maximo_falhas, janela_falhas = LIMITE_FALHAS_LOGIN

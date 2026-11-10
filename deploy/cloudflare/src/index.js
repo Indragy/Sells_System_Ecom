@@ -1,9 +1,27 @@
 // Worker que encaminha toda requisição para o container do Alfred (FastAPI).
-// Os segredos (ANTHROPIC_API_KEY, APP_ACCESS_CODE, SUPABASE_*) ficam como
-// "secrets" do Worker e são repassados ao container como variáveis de ambiente.
+// Os segredos ficam como "secrets" do Worker e são repassados ao container
+// como variáveis de ambiente. Sem SUPABASE_URL + SUPABASE_ANON_KEY o Alfred
+// se recusa a subir (não existe mais modo aberto fora do computador local).
 import { Container, getContainer } from "@cloudflare/containers";
 
-const REPASSADAS = ["ANTHROPIC_API_KEY", "APP_ACCESS_CODE", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"];
+const REPASSADAS = [
+  "ANTHROPIC_API_KEY",
+  "SUPABASE_URL",
+  "SUPABASE_ANON_KEY",
+  "SUPABASE_SERVICE_ROLE_KEY",
+  "STRIPE_SECRET_KEY",
+  "STRIPE_PRICE_ID",
+  "STRIPE_WEBHOOK_SECRET",
+  "ALFRED_URL_PUBLICA",
+  "ALFRED_EMPRESA_RAZAO_SOCIAL",
+  "ALFRED_EMPRESA_CNPJ",
+  "ALFRED_EMPRESA_ENDERECO",
+  "ALFRED_DPO_NOME",
+  "ALFRED_DPO_EMAIL",
+  "ALFRED_EMAIL_SUPORTE",
+  "UPSTASH_REDIS_REST_URL",
+  "UPSTASH_REDIS_REST_TOKEN",
+];
 
 export class Alfred extends Container {
   defaultPort = 8080;

@@ -25,6 +25,8 @@ if "%ANTHROPIC_API_KEY%"=="" (
 if not "%ANTHROPIC_API_KEY%"=="" setx ANTHROPIC_API_KEY "%ANTHROPIC_API_KEY%" >nul
 
 set ALFRED_VOZ=1
+rem Sem login (Supabase) neste computador: modo local, que so atende este proprio PC.
+set ALFRED_MODO_LOCAL=1
 echo.
 echo  Abrindo o Alfred em http://127.0.0.1:8000/app ...
 echo  Para fechar o Alfred, feche esta janela.

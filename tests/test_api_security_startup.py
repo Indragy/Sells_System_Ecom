@@ -58,7 +58,7 @@ _LOGIN_COMPLETO = {
 def _rodar_import_em_subprocesso(env_extra: dict[str, str]) -> subprocess.CompletedProcess:
     import os
 
-    removidas = ("VERCEL_ENV", "APP_ACCESS_CODE", *_VARIAVEIS_LOGIN)
+    removidas = ("VERCEL_ENV", "APP_ACCESS_CODE", "ALFRED_MODO_LOCAL", *_VARIAVEIS_LOGIN)
     env = {k: v for k, v in os.environ.items() if k not in removidas}
     env.update(env_extra)
     return subprocess.run(
@@ -95,14 +95,37 @@ def test_producao_com_login_configurado_sobe_normalmente():
     assert resultado.returncode == 0, resultado.stderr
 
 
-def test_fora_de_producao_sem_login_so_avisa_e_sobe():
-    resultado = _rodar_import_em_subprocesso({})
+def test_sem_login_e_sem_modo_local_recusa_subir_em_qualquer_hospedagem():
+    # Auditoria de 10/11/2026: a trava só olhava VERCEL_ENV; na Cloudflare
+    # (ou em qualquer servidor) o Alfred subia aberto, sem login.
+    for ambiente in ({}, {"VERCEL_ENV": "preview"}):
+        resultado = _rodar_import_em_subprocesso(ambiente)
+        assert resultado.returncode != 0, ambiente
+        assert "ALFRED_MODO_LOCAL" in resultado.stderr
+
+
+def test_variaveis_do_deploy_cloudflare_sem_chave_de_login_recusam_subir():
+    # Exatamente o que deploy/cloudflare/src/index.js repassava ao container.
+    resultado = _rodar_import_em_subprocesso(
+        {"SUPABASE_URL": "https://x.supabase.co", "SUPABASE_SERVICE_ROLE_KEY": "service-role-secreta"}
+    )
+    assert resultado.returncode != 0
+    assert "SUPABASE_ANON_KEY" in resultado.stderr
+
+
+def test_modo_local_ligado_de_proposito_sobe_com_aviso():
+    resultado = _rodar_import_em_subprocesso({"ALFRED_MODO_LOCAL": "1"})
     assert resultado.returncode == 0, resultado.stderr
-    assert "aviso" in resultado.stdout.lower()
+    assert "modo_local" in resultado.stdout
 
 
-def test_preview_do_vercel_sem_login_so_avisa_e_sobe():
-    resultado = _rodar_import_em_subprocesso({"VERCEL_ENV": "preview"})
+def test_modo_local_nunca_vale_em_producao():
+    resultado = _rodar_import_em_subprocesso({"VERCEL_ENV": "production", "ALFRED_MODO_LOCAL": "1"})
+    assert resultado.returncode != 0
+
+
+def test_fora_da_vercel_com_login_configurado_sobe():
+    resultado = _rodar_import_em_subprocesso(dict(_LOGIN_COMPLETO))
     assert resultado.returncode == 0, resultado.stderr
 
 

@@ -52,18 +52,36 @@ from rotas import analises, chat, conta, historico, paginas, voz  # noqa: E402
 
 
 def _validar_configuracao_producao() -> None:
-    """Em produção (VERCEL_ENV=production, variável que o próprio Vercel
+    """Sem login configurado, o Alfred só sobe no modo local ligado de
+    propósito (ALFRED_MODO_LOCAL=1), em qualquer hospedagem.
+
+    Em produção (VERCEL_ENV=production, variável que o próprio Vercel
     injeta automaticamente) o Alfred só sobe com login de verdade
     configurado (Supabase Auth, ver src/auth.py) e com o banco onde cada
     empresa tem os próprios dados. Sem isso, levanta RuntimeError para o
     cold start da function falhar (toda requisição vira 500) até as
     variáveis serem configuradas — nunca um sistema aberto em produção.
 
-    Fora de produção (desenvolvimento local, testes), a mesma ausência só
-    gera um aviso e todas as requisições viram o usuário local
-    `auth.USUARIO_DEV`.
+    Fora de produção, a falta de cobrança ou dos dados da empresa só gera um
+    aviso (o recurso correspondente fica desligado).
     """
     em_producao = os.environ.get("VERCEL_ENV") == "production"
+    login_configurado = bool(os.environ.get("SUPABASE_URL") and os.environ.get("SUPABASE_ANON_KEY"))
+    pediu_modo_local = os.environ.get("ALFRED_MODO_LOCAL") == "1"
+    if em_producao and pediu_modo_local:
+        raise RuntimeError("ALFRED_MODO_LOCAL=1 é proibido em produção: o modo local não tem login.")
+    # Em produção, a checagem completa logo abaixo já recusa (com a lista inteira).
+    if not login_configurado and not pediu_modo_local and not em_producao:
+        raise RuntimeError(
+            "Login não configurado (faltam SUPABASE_URL e/ou SUPABASE_ANON_KEY) — recusando subir aberto. "
+            "Configure o login, ou, só no seu próprio computador, ligue o modo local com ALFRED_MODO_LOCAL=1."
+        )
+    if not login_configurado:
+        registrar(
+            "aviso",
+            "modo_local",
+            efeito="sem login: só pedidos vindos deste mesmo computador são atendidos",
+        )
     faltando = [
         nome
         for nome in (

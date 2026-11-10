@@ -246,10 +246,9 @@ execução de uma função serverless.
    - `ANTHROPIC_API_KEY` (opcional) — sem ela, o chat roda em modo mock
      (documentos gerados diretamente dos dados, sem custo de API, mas sem
      conversa livre).
-   - `APP_ACCESS_CODE` (recomendado antes de tornar a URL pública) — veja
-     a seção de Segurança abaixo.
-   - `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` (opcional) — ativa o
-     histórico persistente de pedidos, veja a seção abaixo.
+   - `SUPABASE_URL`, `SUPABASE_ANON_KEY` e `SUPABASE_SERVICE_ROLE_KEY`
+     (obrigatórias fora do seu computador) — login dos clientes e dados
+     separados por empresa; sem elas o Alfred se recusa a subir.
 5. Clique em **Deploy**. A cada novo push na branch conectada, o Vercel
    republica automaticamente.
 
@@ -257,15 +256,16 @@ execução de uma função serverless.
 
 ```bash
 pip install -r requirements.txt
-uvicorn api.index:app --reload
+ALFRED_MODO_LOCAL=1 uvicorn api.index:app --reload   # sem login: só atende este computador
 # abra http://127.0.0.1:8000 — a própria API serve o chat em "/" e o
 # endpoint em "/api/chat", exatamente como no Vercel.
 ```
 
 > Nota: cada mensagem no chat pode disparar uma chamada real à API da
 > Anthropic quando `ANTHROPIC_API_KEY` estiver configurada — isso tem
-> custo. O `APP_ACCESS_CODE` (abaixo) evita que a URL pública seja usada
-> por qualquer pessoa que a encontre.
+> custo. Fora do seu computador o Alfred só sobe com login configurado
+> (`SUPABASE_URL` + `SUPABASE_ANON_KEY`); o modo local
+> (`ALFRED_MODO_LOCAL=1`) não tem login e recusa pedidos de outras máquinas.
 
 ## Histórico persistente de pedidos (opcional)
 
