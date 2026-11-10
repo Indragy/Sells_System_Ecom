@@ -1,3 +1,9 @@
+> **Fora do produto (ADR 0001, adendo de 10/11/2026).** Ferramenta pessoal e
+> experimental: os cálculos daqui NÃO são os do Alfred vendido (núcleo em
+> `src/`), o acesso é por um único token (que no claude.ai vai na URL — trate
+> o link como senha) e não há separação por empresa. Não use com dados de
+> clientes.
+
 # Alfred MCP — Agente de Compras
 
 Servidor MCP que conecta o **Alfred** ao Claude (Desktop, claude.ai, Cowork, Claude Code).

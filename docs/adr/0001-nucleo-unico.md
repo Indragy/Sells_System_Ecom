@@ -1,4 +1,4 @@
-# ADR 0001 — Um único núcleo: `src/` (Alfred) — `alfred-saas/` fica arquivado
+# ADR 0001 — Um único núcleo: `src/` (Alfred) — `alfred-saas/` e `alfred-mcp/` fora do produto
 
 - **Data:** 10/11/2026
 - **Status:** aceita
@@ -36,3 +36,17 @@ diferentes entre eles) e confunde quem compra ou mantém o produto.
   `DataSourceAdapter` planejada no protótipo).
 - Apagar `alfred-saas/` de vez fica para quando o dono confirmar que não quer
   nada dele (decisão do dono, não técnica).
+
+## Adendo — 10/11/2026: `alfred-mcp/`
+
+A auditoria independente de 10/11/2026 apontou um terceiro motor de cálculo:
+`alfred-mcp/src/analises.ts` (TypeScript), com regras próprias e diferentes
+das do núcleo, e autenticação por um token único (aceito até na URL, porque
+o conector do claude.ai não envia cabeçalho).
+
+Decisão: `alfred-mcp/` é uma **ferramenta pessoal experimental do dono**,
+fora do produto vendido — não é instalada para clientes, não recebe dados de
+clientes e seus números não valem como recomendação do Alfred. Continua no
+CI só para manter as dependências sem vulnerabilidade (npm audit). Se um dia
+virar produto, deve chamar a API do núcleo (que já tem login por empresa) em
+vez de calcular por conta própria.
