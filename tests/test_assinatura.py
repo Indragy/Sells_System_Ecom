@@ -333,3 +333,29 @@ def test_resumo_da_assinatura_para_a_tela_de_conta(banco):
     assert resumo["liberado"] is True
     assert resumo["status"] == "trialing"
     assert resumo["tem_cliente_stripe"] is True
+
+
+# --- Auditoria independente de 10/11/2026 (P2) --------------------------------
+
+
+def _evento_com_data(tipo, status, criado, price="price_mensal"):
+    evento = json.loads(_evento_assinatura(tipo, status))
+    evento["created"] = criado
+    evento["data"]["object"]["items"]["data"][0]["price"]["id"] = price
+    return json.dumps(evento).encode()
+
+
+def test_evento_atrasado_nao_reativa_assinatura_cancelada(banco):
+    cancelado = _evento_com_data("customer.subscription.deleted", "canceled", criado=2000)
+    assert _enviar_webhook(cancelado, _assinar(cancelado)).status_code == 200
+    atrasado = _evento_com_data("customer.subscription.updated", "active", criado=1000)
+    assert _enviar_webhook(atrasado, _assinar(atrasado)).status_code == 200
+    assinatura._cache.clear()
+    assert assinatura.acesso_liberado("empresa-a") == (False, "cancelada")
+
+
+def test_assinatura_de_outro_plano_nao_libera_acesso(banco):
+    outro = _evento_com_data("customer.subscription.created", "active", criado=1000, price="price_de_outro_produto")
+    assert _enviar_webhook(outro, _assinar(outro)).status_code == 200
+    assinatura._cache.clear()
+    assert assinatura.acesso_liberado("empresa-a") == (False, "plano_invalido")

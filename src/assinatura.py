@@ -92,6 +92,14 @@ def acesso_liberado(tenant_id: str) -> tuple[bool, str]:
     if not assinatura:
         return False, "sem_assinatura"
     status = assinatura.get("status")
+    aceitos = {
+        p.strip()
+        for p in (os.environ.get("STRIPE_PRICE_IDS_ACEITOS") or os.environ.get("STRIPE_PRICE_ID") or "").split(",")
+        if p.strip()
+    }
+    if aceitos and assinatura.get("price_id") and assinatura["price_id"] not in aceitos:
+        # Assinatura de outro produto da mesma conta Stripe não libera o Alfred.
+        return False, "plano_invalido"
     if status in STATUS_COM_ACESSO:
         return True, status
     if status in ("past_due", "unpaid", "incomplete"):
@@ -158,7 +166,9 @@ def _iso(timestamp: int | None) -> str | None:
     return datetime.fromtimestamp(int(timestamp), tz=timezone.utc).isoformat()
 
 
-def _salvar_assinatura(assinatura_stripe: dict, tenant_id: str | None = None) -> str | None:
+def _salvar_assinatura(
+    assinatura_stripe: dict, tenant_id: str | None = None, evento_criado_em: int | None = None
+) -> str | None:
     metadata = assinatura_stripe.get("metadata") or {}
     tenant_id = tenant_id or metadata.get("tenant_id")
     if not tenant_id:
@@ -167,6 +177,15 @@ def _salvar_assinatura(assinatura_stripe: dict, tenant_id: str | None = None) ->
         # liberar acesso para alguém por adivinhação.
         registrar("aviso", "assinatura_sem_tenant_ignorada", assinatura=assinatura_stripe.get("id"))
         return None
+    # Evento atrasado (o Stripe não garante ordem): se já aplicamos um evento
+    # mais novo desta empresa, este é ignorado — um "updated" velho não
+    # reativa uma assinatura cancelada (auditoria independente de 10/11/2026).
+    if evento_criado_em:
+        resposta = _client_obrigatorio().table(TABELA).select("*").eq("tenant_id", tenant_id).execute()
+        atual = (resposta.data or [None])[0] or {}
+        if int(atual.get("ultimo_evento_em") or 0) > int(evento_criado_em):
+            registrar("aviso", "webhook_evento_antigo_ignorado", tenant=tenant_id, evento_em=evento_criado_em)
+            return tenant_id
     itens = (assinatura_stripe.get("items") or {}).get("data") or [{}]
     item = itens[0]
     registro = {
@@ -177,6 +196,7 @@ def _salvar_assinatura(assinatura_stripe: dict, tenant_id: str | None = None) ->
         "price_id": (item.get("price") or {}).get("id"),
         "periodo_atual_fim": _iso(item.get("current_period_end") or assinatura_stripe.get("current_period_end")),
         "cancelar_no_fim_do_periodo": bool(assinatura_stripe.get("cancel_at_period_end")),
+        "ultimo_evento_em": int(evento_criado_em) if evento_criado_em else None,
         "atualizado_em": datetime.now(timezone.utc).isoformat(),
     }
     _client_obrigatorio().table(TABELA).upsert(registro, on_conflict="tenant_id").execute()
@@ -225,7 +245,7 @@ def processar_webhook(corpo: bytes, cabecalho_assinatura: str | None) -> str:
     tipo = evento["type"]
     objeto = evento["data"]["object"]
     if tipo in EVENTOS_DE_ASSINATURA:
-        _salvar_assinatura(objeto)
+        _salvar_assinatura(objeto, evento_criado_em=evento.get("created"))
     elif tipo == "checkout.session.completed" and objeto.get("subscription"):
         assinatura = _stripe().Subscription.retrieve(objeto["subscription"])
         _salvar_assinatura(_como_dict(assinatura), tenant_id=objeto.get("client_reference_id"))

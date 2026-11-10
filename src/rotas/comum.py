@@ -95,6 +95,7 @@ _MENSAGENS_PAYWALL = {
     ),
     "pagamento_pendente": "O último pagamento não foi aprovado. Atualize o cartão para continuar usando o Alfred.",
     "cancelada": "Sua assinatura foi encerrada. Assine de novo para voltar a usar o Alfred.",
+    "plano_invalido": "A assinatura desta conta não é de um plano do Alfred. Fale com o suporte.",
     "cobranca_indisponivel": (
         "A assinatura ainda não está disponível neste endereço. Fale com o suporte do Alfred para liberar seu acesso."
     ),

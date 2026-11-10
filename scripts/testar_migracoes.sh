@@ -47,8 +47,8 @@ values ('t1', 'a1', 'v', 'robusta', 'A', 'Geral', 'Shopee', 'Central', 10, 5, 2,
 update public.decisoes_compra set resultado_calculado_em = now(), resultado_vendeu_qtd = 80, resultado_rompeu = false,
   resultado_sobrou_qtd = 10 where tenant_id = 't1';
 insert into public.assinaturas (tenant_id, stripe_customer_id, stripe_subscription_id, status, price_id,
-  periodo_atual_fim, cancelar_no_fim_do_periodo, atualizado_em)
-values ('t1', 'cus_x', 'sub_x', 'active', 'price_x', now(), false, now())
+  periodo_atual_fim, cancelar_no_fim_do_periodo, atualizado_em, ultimo_evento_em)
+values ('t1', 'cus_x', 'sub_x', 'active', 'price_x', now(), false, now(), 1700000000)
 on conflict (tenant_id) do update set status = excluded.status;
 SQL
 echo "gravação de exemplo em todas as tabelas: ok"
