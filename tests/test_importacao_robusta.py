@@ -113,3 +113,61 @@ def test_coluna_obrigatoria_ausente_continua_erro_estrutural_com_nome_real_do_ar
     sem_canal = "data,sku,quantidade,preco_unitario\n2026-10-01,A,1,10\n"
     with pytest.raises(SchemaError, match="relatorio_ml.csv"):
         _carregar(sem_canal, nomes=("relatorio_ml.csv", "estoque.csv", "fornecedores.csv"))
+
+
+# ----------------------------------------------------------------- item 10
+def test_detecta_cabecalho_depois_de_titulo_e_conta_a_linha_real():
+    texto = "Relatório de vendas - Loja X\nGerado em 01/11/2026\n\n" + _vendas_csv()
+    texto += "2026-10-30,X1,A,Mercado Livre,abc,50.0,Entregue\n"
+    dados = _carregar(texto)
+    assert len(dados.vendas) == 30
+    assert dados.linhas_rejeitadas[0]["linha"] == 4 + 30 + 1  # título(1) gerado(2) branco(3) cabeçalho(4)
+    assert any("cabeçalho" in a and "linha 4" in a for a in dados.avisos)
+
+
+def test_detecta_separador_ponto_e_virgula_com_numero_brasileiro():
+    linhas = ["data;id_pedido;sku;canal;quantidade;preco_unitario"]
+    for i in range(30):
+        d = HOJE - pd.Timedelta(days=30 - i)
+        linhas.append(f"{d:%d/%m/%Y};P{i};A;Mercado Livre;2;1.234,50")
+    dados = _carregar("\n".join(linhas))
+    assert len(dados.vendas) == 30
+    assert dados.vendas["preco_unitario"].iloc[0] == pytest.approx(1234.5)
+
+
+def test_xlsx_com_titulo_acima_do_cabecalho():
+    df = pd.read_csv(io.StringIO(_vendas_csv()))
+    buffer = io.BytesIO()
+    with pd.ExcelWriter(buffer) as escritor:
+        pd.DataFrame([["Vendas por marketplace"]]).to_excel(escritor, index=False, header=False, startrow=0)
+        df.to_excel(escritor, index=False, startrow=2)
+    buffer.seek(0)
+    buffer.name = "vendas.xlsx"
+    dados = carregar_dados(buffer, _arquivo(ESTOQUE, "estoque.csv"), _arquivo(FORN, "fornecedores.csv"))
+    assert len(dados.vendas) == 30
+
+
+def test_avisos_de_vendas_usam_o_nome_real_do_arquivo():
+    texto = _vendas_csv().replace("Entregue", "Cancelado", 1)
+    dados = _carregar(texto, nomes=("export_ml_outubro.csv", "estoque.csv", "fornecedores.csv"))
+    textos = " ".join(dados.avisos)
+    assert "export_ml_outubro.csv" in textos
+    assert "vendas.csv" not in textos
+
+
+def test_identifica_o_tipo_da_planilha_mesmo_com_titulo_e_ponto_e_virgula():
+    from ingest import identificar_planilha_por_conteudo
+
+    texto = "Estoque em 01/11/2026\n\nsku;produto;categoria;estoque_atual;deposito\nA;Produto A;Geral;10;Central\n"
+    assert identificar_planilha_por_conteudo("arquivo1.csv", texto.encode("utf-8")) == "estoque"
+
+
+def test_rejeicao_em_xlsx_aponta_a_linha_do_excel():
+    df = pd.read_csv(io.StringIO(_vendas_csv(dias=3)))
+    df.loc[len(df)] = ["2026-10-30", "X1", "A", "Mercado Livre", "abc", 50.0, "Entregue"]
+    buffer = io.BytesIO()
+    df.to_excel(buffer, index=False, startrow=1)  # linha 1 vazia, cabeçalho na 2
+    buffer.seek(0)
+    buffer.name = "vendas.xlsx"
+    dados = carregar_dados(buffer, _arquivo(ESTOQUE, "estoque.csv"), _arquivo(FORN, "fornecedores.csv"))
+    assert [r["linha"] for r in dados.linhas_rejeitadas] == [6]  # cabeçalho 2, dados 3-5, ruim na 6

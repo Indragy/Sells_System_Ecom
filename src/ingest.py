@@ -48,18 +48,103 @@ def _nome_para_mensagem(caminho, rotulo: str) -> str:
     return nome or f"{rotulo}.csv"
 
 
-def _ler_planilha_bruta(caminho, nome_planilha: str) -> pd.DataFrame:
+_SEPARADORES = (",", ";", "\t", "|")
+_MAX_LINHAS_PROCURA_CABECALHO = 30
+
+
+def _nomes_de_coluna_conhecidos() -> set[str]:
+    conhecidos: set[str] = set()
+    for sinonimos in (SINONIMOS_VENDAS, SINONIMOS_ESTOQUE, SINONIMOS_FORNECEDORES):
+        for canonico, variantes in sinonimos.items():
+            conhecidos.add(canonico)
+            conhecidos.update(variantes)
+    return conhecidos
+
+
+def _pontuar_cabecalho(celulas, conhecidos: set[str]) -> int:
+    return sum(1 for c in celulas if _normalizar_nome(str(c).strip().strip('"').strip("'")) in conhecidos)
+
+
+def _bytes_do_arquivo(caminho) -> bytes:
+    if hasattr(caminho, "read"):
+        if hasattr(caminho, "seek"):
+            caminho.seek(0)
+        dados = caminho.read()
+        return dados.encode("utf-8") if isinstance(dados, str) else dados
+    return Path(caminho).read_bytes()
+
+
+def _decodificar(dados: bytes, nome_planilha: str) -> str:
+    # Excel no Windows em português salva CSV em cp1252 (Latin-1), não UTF-8:
+    # tenta UTF-8 primeiro e, se falhar, cp1252 — nunca derruba o upload por
+    # causa de um "ç" ou "ã".
+    for codificacao in ("utf-8-sig", "cp1252"):
+        try:
+            return dados.decode(codificacao)
+        except UnicodeDecodeError:
+            continue
+    raise SchemaError(
+        f"{nome_planilha}: não consegui ler o texto do arquivo (codificação desconhecida) — "
+        "salve a planilha novamente como CSV UTF-8 e envie de novo."
+    )
+
+
+def _achar_cabecalho_csv(linhas: list[str]) -> tuple[int, str]:
+    """Procura, nas primeiras linhas, a que tem mais nomes de coluna conhecidos
+    (cabeçalho) e o separador que a divide melhor. Planilha exportada com
+    título ("Relatório de vendas - Loja X") e linha em branco antes do
+    cabeçalho é comum; o separador ";" é o padrão do Excel em português."""
+    conhecidos = _nomes_de_coluna_conhecidos()
+    melhor = (0, 0, ",")  # (pontos, índice da linha, separador)
+    for indice, texto in enumerate(linhas[:_MAX_LINHAS_PROCURA_CABECALHO]):
+        for sep in _SEPARADORES:
+            pontos = _pontuar_cabecalho(texto.split(sep), conhecidos)
+            if pontos > melhor[0]:
+                melhor = (pontos, indice, sep)
+    if melhor[0] >= 2:
+        return melhor[1], melhor[2]
+    primeira = next((t for t in linhas if t.strip()), "")
+    sep = max(_SEPARADORES, key=lambda c: primeira.count(c)) if primeira else ","
+    return 0, sep if primeira.count(sep) else ","
+
+
+def _limpar_tabela(df: pd.DataFrame, linha_cabecalho: int, nome_planilha: str) -> pd.DataFrame:
+    """Numera as linhas pelo arquivo (cabeçalho em `linha_cabecalho`, contando
+    de 1), remove linhas totalmente vazias e colunas sem nome e sem dado."""
+    df = df.copy()
+    df[COLUNA_LINHA] = range(linha_cabecalho + 1, linha_cabecalho + 1 + len(df))
+    dados = df.drop(columns=[COLUNA_LINHA])
+    vazias = dados.isna().all(axis=1)
+    df = df.loc[~vazias].reset_index(drop=True)
+    sem_nome = [c for c in df.columns if str(c).startswith("Unnamed:") and df[c].isna().all()]
+    df = df.drop(columns=sem_nome)
+    avisos = []
+    if linha_cabecalho > 1:
+        avisos.append(
+            f"{nome_planilha}: cabeçalho encontrado na linha {linha_cabecalho} — as linhas acima dele "
+            "(título, observações) foram ignoradas."
+        )
+    df.attrs["avisos_leitura"] = avisos
+    return df
+
+
+def _ler_planilha(caminho, nome_planilha: str) -> pd.DataFrame:
     """Lê `caminho` (um path de arquivo real, ou um buffer em memória com o
     atributo `.name` setado para o nome original do upload) como .csv ou
-    Excel (.xlsx/.xls), decidindo pela extensão do nome do arquivo. Mantém a
-    mesma tolerância de sempre para tudo que vem depois (sinônimos de coluna,
-    números/datas em formato brasileiro etc.) — só a leitura bruta muda.
+    Excel (.xlsx/.xls), decidindo pela extensão do nome do arquivo.
+
+    Acha sozinho a linha do cabeçalho (planilha com título em cima) e o
+    separador do CSV ("," ou ";" do Excel brasileiro, tab ou "|"). Grava em
+    `_linha` o número de cada linha NO ARQUIVO, como aparece no Excel, para
+    que toda rejeição aponte a linha certa.
     """
     nome_arquivo = getattr(caminho, "name", None) or str(caminho)
     sufixo = Path(nome_arquivo).suffix.lower()
     if sufixo in _EXTENSOES_EXCEL:
         try:
-            return pd.read_excel(caminho)
+            if hasattr(caminho, "seek"):
+                caminho.seek(0)
+            bruto = pd.read_excel(caminho, header=None)
         except ImportError as exc:
             raise SchemaError(
                 f"{nome_planilha}: para ler arquivos Excel (.xlsx/.xls) é necessário o pacote "
@@ -70,36 +155,33 @@ def _ler_planilha_bruta(caminho, nome_planilha: str) -> pd.DataFrame:
                 f"{nome_planilha}: não consegui abrir o arquivo como planilha Excel — ele pode estar "
                 "corrompido, protegido por senha ou não ser realmente um .xlsx/.xls."
             ) from exc
+        if bruto.empty:
+            raise SchemaError(f"{nome_planilha}: a planilha está vazia.")
+        conhecidos = _nomes_de_coluna_conhecidos()
+        topo = bruto.head(_MAX_LINHAS_PROCURA_CABECALHO)
+        pontos = [_pontuar_cabecalho([c for c in linha if pd.notna(c)], conhecidos) for linha in topo.itertuples(index=False)]
+        indice = max(range(len(pontos)), key=lambda k: (pontos[k], -k)) if max(pontos) >= 2 else 0
+        colunas = [str(c).strip() if pd.notna(c) else f"Unnamed: {k}" for k, c in enumerate(bruto.iloc[indice])]
+        df = pd.DataFrame(bruto.iloc[indice + 1:].values, columns=colunas).infer_objects()
+        # Com header=None o pandas mantém as linhas vazias do topo: o
+        # índice + 1 é a linha do cabeçalho na contagem do Excel.
+        return _limpar_tabela(df, indice + 1, nome_planilha)
 
-    # Excel no Windows em português salva CSV em cp1252 (Latin-1), não UTF-8:
-    # tenta UTF-8 primeiro e, se a decodificação falhar, relê em cp1252 em vez
-    # de derrubar o upload inteiro por causa de um "ç" ou "ã".
-    for codificacao in ("utf-8-sig", "cp1252"):
-        if hasattr(caminho, "seek"):
-            caminho.seek(0)
-        try:
-            return pd.read_csv(caminho, encoding=codificacao)
-        except UnicodeDecodeError:
-            continue
-        except pd.errors.EmptyDataError as exc:
-            raise SchemaError(f"{nome_planilha}: o arquivo está vazio.") from exc
-        except (pd.errors.ParserError, ValueError) as exc:
-            raise SchemaError(
-                f"{nome_planilha}: não consegui ler o arquivo como CSV — verifique se ele é uma "
-                "planilha separada por vírgulas e não um arquivo de outro tipo."
-            ) from exc
-    raise SchemaError(
-        f"{nome_planilha}: não consegui ler o texto do arquivo (codificação desconhecida) — "
-        "salve a planilha novamente como CSV UTF-8 e envie de novo."
-    )
-
-
-def _ler_planilha(caminho, nome_planilha: str) -> pd.DataFrame:
-    """Lê a planilha e grava em `_linha` o número de cada linha no arquivo
-    (como no Excel), para que toda rejeição aponte a linha certa."""
-    df = _ler_planilha_bruta(caminho, nome_planilha)
-    df[COLUNA_LINHA] = range(2, len(df) + 2)
-    return df
+    texto = _decodificar(_bytes_do_arquivo(caminho), nome_planilha)
+    if not texto.strip():
+        raise SchemaError(f"{nome_planilha}: o arquivo está vazio.")
+    linhas = texto.splitlines()
+    indice, sep = _achar_cabecalho_csv(linhas)
+    try:
+        df = pd.read_csv(io.StringIO("\n".join(linhas[indice:])), sep=sep, skip_blank_lines=False)
+    except pd.errors.EmptyDataError as exc:
+        raise SchemaError(f"{nome_planilha}: o arquivo está vazio.") from exc
+    except (pd.errors.ParserError, ValueError) as exc:
+        raise SchemaError(
+            f"{nome_planilha}: não consegui ler o arquivo como CSV — verifique se ele é uma planilha "
+            "separada por vírgula ou ponto e vírgula e não um arquivo de outro tipo."
+        ) from exc
+    return _limpar_tabela(df, indice + 1, nome_planilha)
 
 
 def extrair_arquivos_zip(dados: bytes, limite_bytes_por_arquivo: int) -> dict[str, bytes]:
@@ -758,6 +840,9 @@ def ler_vendas_completa(
     exclusivamente `ler_vendas` (só pedidos válidos)."""
     nome_planilha = _nome_para_mensagem(caminho, "vendas")
     df = _ler_planilha(caminho, nome_planilha)
+    if avisos is not None:
+        avisos.extend(df.attrs.get("avisos_leitura", []))
+    df.attrs.pop("avisos_leitura", None)
     df, novos_avisos = _mapear_colunas(df, SINONIMOS_VENDAS, None, nome_planilha)
     if avisos is not None:
         avisos.extend(novos_avisos)
@@ -903,6 +988,9 @@ def ler_estoque(
 ) -> pd.DataFrame:
     nome_planilha = _nome_para_mensagem(caminho, "estoque")
     df = _ler_planilha(caminho, nome_planilha)
+    if avisos is not None:
+        avisos.extend(df.attrs.get("avisos_leitura", []))
+    df.attrs.pop("avisos_leitura", None)
     df, novos_avisos = _mapear_colunas(df, SINONIMOS_ESTOQUE, DEFAULTS_ESTOQUE, nome_planilha)
     if avisos is not None:
         avisos.extend(novos_avisos)
@@ -986,6 +1074,9 @@ def ler_fornecedores(
 ) -> pd.DataFrame:
     nome_planilha = _nome_para_mensagem(caminho, "fornecedores")
     df = _ler_planilha(caminho, nome_planilha)
+    if avisos is not None:
+        avisos.extend(df.attrs.get("avisos_leitura", []))
+    df.attrs.pop("avisos_leitura", None)
     df, novos_avisos = _mapear_colunas(df, SINONIMOS_FORNECEDORES, DEFAULTS_FORNECEDORES, nome_planilha)
     if avisos is not None:
         avisos.extend(novos_avisos)
