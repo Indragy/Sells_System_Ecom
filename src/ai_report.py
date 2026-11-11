@@ -24,6 +24,7 @@ import time
 
 import pandas as pd
 
+import rag
 from analysis import (
     ErroPrecificacao,
     ResultadoAnalise,
@@ -68,9 +69,6 @@ from documentos import (  # noqa: F401 — reexportado: ai_report continua a por
 )
 from historico import PERIODOS_NOMEADOS
 from ia_prompts import (  # noqa: F401 — reexportado: ai_report continua a porta de entrada
-    ARQUIVOS_CONHECIMENTO,
-    CONHECIMENTO_DOMINIO,
-    DIR_CONHECIMENTO,
     FERRAMENTAS_CHAT,
     MAX_RODADAS_TOOL_USE,
     MAX_TOKENS_CHAT,
@@ -78,7 +76,6 @@ from ia_prompts import (  # noqa: F401 — reexportado: ai_report continua a por
     SECOES_OBRIGATORIAS,
     SYSTEM_PROMPT_CHAT,
     _bloco_dados_nao_confiaveis,
-    _carregar_conhecimento_dominio,
     _montar_conteudo_usuario,
     _montar_prompt,
     _montar_system_chat,
@@ -395,6 +392,7 @@ def _conferir_resposta_ia(
     mensagem: str,
     historico: list[dict] | None,
     textos_ferramentas: list[str],
+    ids_recuperados: set[str] | None = None,
 ) -> str:
     """Item 12: confere cada número, data e SKU do texto da IA contra os
     dados calculados. Se algo não bater, o usuário recebe a versão
@@ -408,17 +406,28 @@ def _conferir_resposta_ia(
     do_usuario = [m for m in _historico_seguro(historico) if m["role"] == "user"]
     extras = [mensagem or "", *_textos_do_historico(do_usuario), *textos_ferramentas]
     resultado = validar_texto(reply, payload, extras)
-    if resultado.ok:
+    # Citações da base de conhecimento: só valem ids recuperados nesta mensagem.
+    citacoes_invalidas = rag.validar_citacoes(reply, ids_recuperados or set())
+    if resultado.ok and not citacoes_invalidas:
         return reply
-    logger.warning("Resposta da IA descartada: itens que não batem com os dados: %s", resultado.resumo())
+    logger.warning(
+        "Resposta da IA descartada: itens que não batem com os dados: %s; citações inválidas: %s",
+        resultado.resumo(),
+        citacoes_invalidas,
+    )
     base = (
         _resumo_curto(payload)
         if payload and payload.get("skus") is not None and "total_skus_analisados" in payload
         else ""
     )
+    problemas = []
+    n_valores = len(resultado.numeros_invalidos) + len(resultado.skus_invalidos) + len(resultado.contradicoes)
+    if n_valores:
+        problemas.append(f"{n_valores} valor(es) que não batem com eles")
+    if citacoes_invalidas:
+        problemas.append(f"{len(citacoes_invalidas)} citação(ões) da base de conhecimento que não foram consultadas")
     return (
-        "Conferi a resposta da IA contra os seus dados e ela trouxe "
-        f"{len(resultado.numeros_invalidos) + len(resultado.skus_invalidos)} valor(es) que não batem com eles. "
+        f"Conferi a resposta da IA contra os seus dados e ela trouxe {' e '.join(problemas)}. "
         "Para não arriscar, mostro só a versão calculada pelo Alfred"
         + (f": {base}" if base else ". Pode reformular a pergunta?")
     )
@@ -446,6 +455,7 @@ def gerar_resposta_chat(
     uso: dict | None = None,
     prazo: float | None = None,
     permitir_ia: bool = True,
+    empresa: str | None = None,
 ) -> tuple[str, dict[str, str], str | None, dict | None]:
     """Responde uma mensagem de chat. `payload` é o resultado já calculado
     (de planilhas recém-enviadas nesta mensagem, ou de uma análise anterior
@@ -506,10 +516,20 @@ def gerar_resposta_chat(
         reply, documentos, _, payload_ok = _resposta_sem_ia(mensagem, payload, RuntimeError("cota"))
         reply = reply.replace("A IA não respondeu agora", "O limite diário de uso da IA desta conta foi atingido")
         return reply, documentos, None, payload_ok
-    conteudo_usuario = _montar_conteudo_usuario(mensagem, payload, arquivos_novos)
+    # Base de conhecimento (src/rag.py): trechos buscados a partir dos fatos
+    # calculados e da pergunta, num bloco próprio; sem base, segue sem RAG.
+    textos_ferramentas: list[str] = []
+    busca = rag.recuperar(payload, mensagem, empresa)
+    registro_uso["rag_trechos"] = [t.id for t in busca.trechos]
+    registro_uso["rag_ms"] = round(busca.milissegundos, 2)
+    registro_uso["rag_aviso"] = busca.aviso
+    if busca.aviso:
+        logger.warning("Chat sem base de conhecimento: %s", busca.aviso)
+    ids_recuperados = {t.id for t in busca.trechos}
+    textos_ferramentas.extend(t.texto for t in busca.trechos)
+    conteudo_usuario = _montar_conteudo_usuario(mensagem, payload, arquivos_novos, rag.montar_bloco(busca.trechos))
     mensagens = _historico_seguro(historico) + [{"role": "user", "content": conteudo_usuario}]
     payload_atual = payload
-    textos_ferramentas: list[str] = []
     cliente = None
     plano_cliente = None
 
@@ -552,7 +572,9 @@ def gerar_resposta_chat(
         if resposta.stop_reason != "tool_use":
             texto = "".join(bloco.text for bloco in resposta.content if bloco.type == "text").strip()
             gerar_documentos, periodo_solicitado, reply = _parsear_decisao_chat(texto)
-            conferido = _conferir_resposta_ia(reply, payload_atual, mensagem, historico, textos_ferramentas)
+            conferido = _conferir_resposta_ia(
+                reply, payload_atual, mensagem, historico, textos_ferramentas, ids_recuperados
+            )
             registro_uso["resposta_descartada_pela_conferencia"] = conferido != reply
             reply = conferido
             documentos = (

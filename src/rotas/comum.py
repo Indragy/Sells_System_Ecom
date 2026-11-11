@@ -32,7 +32,7 @@ ROOT_DIR = Path(__file__).resolve().parents[2]
 PUBLIC_DIR = ROOT_DIR / "public"
 
 # Calendário comercial (Fase 2, item 1.5): lido uma única vez na importação
-# do módulo, igual a `ai_report._carregar_conhecimento_dominio` — arquivo
+# do módulo — arquivo
 # ausente/ilegível devolve lista vazia (ver `forecast.carregar_calendario_comercial`),
 # nunca quebra o cold start. Editável pelo cliente em data/calendario_comercial.json;
 # o fator de cada evento é sempre calculado do histórico de vendas, nunca

@@ -1,0 +1,536 @@
+[
+ {
+  "id": "Q01",
+  "pergunta": "Quando devo fazer um novo pedido para o fornecedor?",
+  "documentos": [
+   "ponto-de-pedido",
+   "regras-de-calculo-do-alfred"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q02",
+  "pergunta": "Como sei se o estoque vai acabar antes da mercadoria chegar?",
+  "documentos": [
+   "ponto-de-pedido",
+   "lead-time",
+   "excesso-x-ruptura"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q03",
+  "pergunta": "Quanto estoque de segurança eu deveria ter?",
+  "documentos": [
+   "estoque-de-seguranca"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q04",
+  "pergunta": "Qual a fórmula estatística do estoque mínimo com nível de serviço?",
+  "documentos": [
+   "estoque-de-seguranca"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q05",
+  "pergunta": "O fornecedor atrasa às vezes, como me proteger disso?",
+  "documentos": [
+   "lead-time",
+   "estoque-de-seguranca"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q06",
+  "pergunta": "O prazo do fornecedor inclui o tempo de conferência no galpão?",
+  "documentos": [
+   "lead-time"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q07",
+  "pergunta": "Quantos dias de estoque eu tenho desse produto?",
+  "documentos": [
+   "giro-e-cobertura",
+   "regras-de-calculo-do-alfred"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q08",
+  "pergunta": "Como calcular o giro de estoque da loja?",
+  "documentos": [
+   "giro-e-cobertura"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q09",
+  "pergunta": "Quais produtos são os mais importantes para o faturamento?",
+  "documentos": [
+   "curva-abc"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q10",
+  "pergunta": "O que significa um produto ser curva A?",
+  "documentos": [
+   "curva-abc",
+   "matriz-abc-xyz"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q11",
+  "pergunta": "Como medir se a demanda de um item é previsível ou instável?",
+  "documentos": [
+   "curva-xyz"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q12",
+  "pergunta": "Que política usar para item caro e de venda irregular?",
+  "documentos": [
+   "matriz-abc-xyz"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q13",
+  "pergunta": "O fornecedor só vende em lote mínimo de 500 peças, o que fazer?",
+  "documentos": [
+   "moq-e-multiplo-de-caixa"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q14",
+  "pergunta": "Como negociar uma quantidade mínima de pedido menor?",
+  "documentos": [
+   "moq-e-multiplo-de-caixa"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q15",
+  "pergunta": "Ele só vende caixa fechada com 12 unidades",
+  "documentos": [
+   "moq-e-multiplo-de-caixa",
+   "regras-de-calculo-do-alfred"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q16",
+  "pergunta": "Qual é a quantidade ideal por pedido para reduzir custos?",
+  "documentos": [
+   "lote-economico-eoq"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q17",
+  "pergunta": "Comprar mais barato em grande quantidade compensa?",
+  "documentos": [
+   "compra-maior-x-capital-parado"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q18",
+  "pergunta": "Vale a pena aceitar desconto para pagar à vista?",
+  "documentos": [
+   "prazo-x-a-vista"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q19",
+  "pergunta": "O que é ciclo financeiro e por que importa?",
+  "documentos": [
+   "prazo-x-a-vista"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q20",
+  "pergunta": "Pagar o fornecedor em 60 dias é melhor que à vista?",
+  "documentos": [
+   "prazo-x-a-vista",
+   "regras-de-calculo-do-alfred"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q21",
+  "pergunta": "É perigoso depender de um único fornecedor?",
+  "documentos": [
+   "fornecedor-alternativo"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q22",
+  "pergunta": "Preciso de fornecedor alternativo para meus principais produtos?",
+  "documentos": [
+   "fornecedor-alternativo"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q23",
+  "pergunta": "Como o Alfred escolhe o fornecedor recomendado?",
+  "documentos": [
+   "regras-de-calculo-do-alfred"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q24",
+  "pergunta": "Por que o Alfred não sugeriu o fornecedor mais barato?",
+  "documentos": [
+   "regras-de-calculo-do-alfred"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q25",
+  "pergunta": "Tenho muito produto parado no estoque, como identificar?",
+  "documentos": [
+   "excesso-x-ruptura",
+   "giro-e-cobertura"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q26",
+  "pergunta": "Como saber se tenho excesso ou risco de falta?",
+  "documentos": [
+   "excesso-x-ruptura"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q27",
+  "pergunta": "Quanto custa ficar sem produto no Mercado Livre?",
+  "documentos": [
+   "ruptura-e-datas-fortes",
+   "reputacao-nos-marketplaces"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q28",
+  "pergunta": "Quando comprar para a Black Friday?",
+  "documentos": [
+   "ruptura-e-datas-fortes",
+   "sazonalidade-em-e-commerce"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q29",
+  "pergunta": "Como ajustar a compra para o Natal?",
+  "documentos": [
+   "sazonalidade-em-e-commerce",
+   "ruptura-e-datas-fortes"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q30",
+  "pergunta": "As vendas sobem no Dia das Mães, como planejar?",
+  "documentos": [
+   "sazonalidade-em-e-commerce",
+   "ruptura-e-datas-fortes"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q31",
+  "pergunta": "Produto novo sem histórico, quanto comprar para a data comemorativa?",
+  "documentos": [
+   "ruptura-e-datas-fortes"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q32",
+  "pergunta": "O estoque que está no Full serve para vender na Shopee?",
+  "documentos": [
+   "full-fba"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q33",
+  "pergunta": "Vale a pena mandar produto de giro baixo para o Full?",
+  "documentos": [
+   "full-fba"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q34",
+  "pergunta": "Como planejar envios para o centro de distribuição do marketplace?",
+  "documentos": [
+   "full-fba"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q35",
+  "pergunta": "O que é FBA da Amazon?",
+  "documentos": [
+   "full-fba",
+   "glossario"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q36",
+  "pergunta": "Qual o ROAS mínimo para não ter prejuízo com anúncio?",
+  "documentos": [
+   "roas-minimo"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q37",
+  "pergunta": "Quanto posso gastar em ads por venda?",
+  "documentos": [
+   "roas-minimo"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q38",
+  "pergunta": "Aumentar os anúncios pode esgotar meu estoque?",
+  "documentos": [
+   "roas-minimo"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q39",
+  "pergunta": "O que é DIFAL e quando pago?",
+  "documentos": [
+   "difal-icms-st"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q40",
+  "pergunta": "Como o ICMS-ST afeta o custo da compra?",
+  "documentos": [
+   "difal-icms-st"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q41",
+  "pergunta": "Vender para outro estado paga mais imposto?",
+  "documentos": [
+   "difal-icms-st"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q42",
+  "pergunta": "O que derruba minha reputação no Mercado Livre?",
+  "documentos": [
+   "reputacao-nos-marketplaces"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q43",
+  "pergunta": "Cancelar venda por falta de estoque prejudica a conta?",
+  "documentos": [
+   "reputacao-nos-marketplaces"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q44",
+  "pergunta": "Estoque negativo no sistema, o que significa?",
+  "documentos": [
+   "reputacao-nos-marketplaces"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q45",
+  "pergunta": "Quais as taxas do Mercado Livre e da Shopee?",
+  "documentos": [
+   "operacao-mercado-livre-e-shopee"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q46",
+  "pergunta": "Quanto tempo o marketplace demora para repassar o dinheiro?",
+  "documentos": [
+   "operacao-mercado-livre-e-shopee",
+   "devolucoes-e-repasse"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q47",
+  "pergunta": "Pedido cancelado entra na média de vendas?",
+  "documentos": [
+   "operacao-mercado-livre-e-shopee"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q48",
+  "pergunta": "Como as devoluções afetam a reposição?",
+  "documentos": [
+   "devolucoes-e-repasse"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q49",
+  "pergunta": "Produto devolvido volta direto para o estoque?",
+  "documentos": [
+   "devolucoes-e-repasse",
+   "operacao-mercado-livre-e-shopee"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q50",
+  "pergunta": "Qual a diferença entre markup e margem?",
+  "documentos": [
+   "markup-vs-margem"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q51",
+  "pergunta": "Como formar o preço de venda a partir do custo?",
+  "documentos": [
+   "markup-vs-margem",
+   "margem-de-contribuicao"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q52",
+  "pergunta": "Esse produto dá lucro depois das taxas?",
+  "documentos": [
+   "margem-de-contribuicao"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q53",
+  "pergunta": "Como calcular a margem de contribuição por canal?",
+  "documentos": [
+   "margem-de-contribuicao"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q54",
+  "pergunta": "O que é GMROI?",
+  "documentos": [
+   "gmroi"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q55",
+  "pergunta": "Meu estoque está dando retorno sobre o dinheiro investido?",
+  "documentos": [
+   "gmroi"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q56",
+  "pergunta": "Quanto do meu capital de giro está preso em compras?",
+  "documentos": [
+   "capital-de-giro"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q57",
+  "pergunta": "Posso comprar tudo isso sem apertar o caixa?",
+  "documentos": [
+   "capital-de-giro",
+   "compra-maior-x-capital-parado"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q58",
+  "pergunta": "O que significa lead time?",
+  "documentos": [
+   "lead-time",
+   "glossario"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q59",
+  "pergunta": "O que é ruptura de estoque?",
+  "documentos": [
+   "ruptura-e-datas-fortes",
+   "excesso-x-ruptura",
+   "glossario"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q60",
+  "pergunta": "Como o Alfred calcula a venda média?",
+  "documentos": [
+   "regras-de-calculo-do-alfred"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q61",
+  "pergunta": "Por que a sugestão de compra respeita o pedido mínimo?",
+  "documentos": [
+   "regras-de-calculo-do-alfred",
+   "moq-e-multiplo-de-caixa"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q62",
+  "pergunta": "Mercadoria em trânsito entra na conta da compra?",
+  "documentos": [
+   "regras-de-calculo-do-alfred"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "Q63",
+  "pergunta": "Como lidar com sazonalidade semanal nas vendas?",
+  "documentos": [
+   "sazonalidade-em-e-commerce"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "Q64",
+  "pergunta": "O que é ponto de reposição?",
+  "documentos": [
+   "ponto-de-pedido"
+  ],
+  "conjunto": "reservado"
+ }
+]

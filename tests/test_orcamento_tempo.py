@@ -21,7 +21,7 @@ def test_vercel_json_declara_tempo_maximo_maior_que_o_orcamento_do_pedido():
     assert "builds" not in cfg  # "functions" não pode ser usado junto com "builds"
     funcao = cfg["functions"]["api/index.py"]
     assert funcao["maxDuration"] >= config_ia.ORCAMENTO_SEGUNDOS_PEDIDO + 5
-    for pasta in ("data", "src", "public"):
+    for pasta in ("data", "src", "public", "knowledge"):
         assert pasta in funcao["includeFiles"]
     assert cfg["rewrites"] == [{"source": "/(.*)", "destination": "/api/index.py"}]
 

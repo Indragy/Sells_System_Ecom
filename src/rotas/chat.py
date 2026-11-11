@@ -217,6 +217,7 @@ async def chat(
             uso=uso_ia,
             prazo=prazo_ia,
             permitir_ia=not cota_ia.excedeu(usuario.tenant_id),
+            empresa=usuario.tenant_id,
         )
     except Exception as exc:  # noqa: BLE001 — falha aqui é registrada e nunca derruba o fluxo principal
         # O detalhe vai só para o registro do servidor; o cliente recebe uma

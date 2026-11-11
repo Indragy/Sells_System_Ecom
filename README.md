@@ -447,28 +447,22 @@ visualização de dados (separação perceptível para daltonismo, contraste
 mínimo contra o fundo do Alfred em claro e escuro) — nunca reaproveita a cor
 de marca (`--accent`) para codificar dado, só para elementos de interface.
 
-## Base de conhecimento de domínio (estoque, compras e e-commerce)
+## Base de conhecimento (RAG)
 
-`data/conhecimento/` guarda 3 arquivos Markdown com fórmulas, frameworks e
-regras de negócio de gestão de estoque (curva ABC/XYZ, ponto de reposição,
-estoque de segurança, EOQ, giro), compras/fornecedores/marketplace (MOQ,
-condições de pagamento, sazonalidade, taxas do Mercado Livre e da Shopee) e
-indicadores financeiros (markup vs. margem, margem de contribuição, GMROI,
-capital de giro) — cada um termina com uma seção "Nossas regras específicas"
-para preencher com as políticas reais do negócio.
+`knowledge/` tem a base de conhecimento do Alfred: 27 documentos de texto
+próprio (ponto de pedido, cobertura, estoque de segurança, lead time, curva
+ABC/XYZ, MOQ e caixa, fornecedor alternativo, prazo x à vista, ruptura e
+datas fortes, Full/FBA, margem e markup, ROAS mínimo, devoluções, DIFAL e
+ICMS-ST, reputação, operação nos marketplaces e as regras de cálculo do
+próprio Alfred), cada um com cabeçalho de origem e validade.
 
-`ai_report._carregar_conhecimento_dominio()` lê os 3 arquivos uma vez na
-importação do módulo e `_montar_system_chat()` anexa esse texto ao final de
-`SYSTEM_PROMPT_CHAT`, como um único bloco `system` com
-`cache_control: {"type": "ephemeral"}` — a Anthropic cobra o preço cheio só
-na primeira mensagem de cada janela de cache; as seguintes leem o prefixo já
-cacheado a ~10% do custo. Optou-se por isso em vez de RAG (embeddings +
-banco vetorial) porque o corpus inteiro (~10 mil tokens) cabe folgado no
-contexto — RAG só compensaria se a base crescesse a dezenas de arquivos.
-A regra inegociável do prompt continua valendo integralmente: esse material
-explica o raciocínio (fórmulas, frameworks), mas nenhum número sugerido ao
-usuário pode vir daqui — todo número sempre vem do payload calculado em
-Python.
+A cada mensagem, `src/rag.py` busca até 5 trechos relevantes (a partir dos
+alertas da análise e da pergunta) e manda à IA num bloco separado dos dados.
+A IA cita o trecho usado, por exemplo `[lead-time#2]`; citação de trecho que
+não foi enviado faz a resposta ser trocada pela versão calculada. Regras
+próprias de um cliente ficam em `knowledge/empresas/<id da empresa>/` e só
+aparecem para essa empresa. Decisões e medições: `docs/adr/0002-rag.md`;
+avaliação: `python avaliacao/rag/avaliar.py reservado`.
 
 ## Segurança
 

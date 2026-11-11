@@ -11,6 +11,7 @@ COPY api /app/api
 COPY src /app/src
 COPY public /app/public
 COPY data /app/data
+COPY knowledge /app/knowledge
 WORKDIR /app/api
 EXPOSE 8080
 CMD ["python", "-m", "uvicorn", "index:app", "--host", "0.0.0.0", "--port", "8080"]
