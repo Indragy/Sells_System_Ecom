@@ -13,6 +13,8 @@ import lucro_maximo
 import modos
 import parametros_financeiros
 from contexto_assinado import conferir
+from mercado import conteudo, pipeline
+from mercado.conectores import conectores_padrao
 from rotas.comum import _usuario_assinante
 
 router = APIRouter()
@@ -83,3 +85,45 @@ def lucro_ranking(corpo: dict = Body(default={}), authorization: str | None = He
             detail="Nenhum produto para avaliar: analise as planilhas no chat ou informe os produtos.",
         )
     return lucro_maximo.avaliar_e_ranquear(produtos, parametros)
+
+
+@router.get("/api/mercado/fontes")
+def mercado_fontes(authorization: str | None = Header(default=None)) -> dict:
+    _usuario_assinante(authorization)
+    return {"fontes": [c.status() for c in conectores_padrao()]}
+
+
+@router.post("/api/mercado/analise")
+def mercado_analise(corpo: dict = Body(default={}), authorization: str | None = Header(default=None)) -> dict:
+    usuario = _usuario_assinante(authorization)
+    itens = [i for i in (corpo.get("itens") or []) if isinstance(i, dict)]
+    try:
+        return pipeline.analisar_mercado(itens, parametros_financeiros.carregar(usuario.tenant_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/api/rascunhos")
+def rascunhos_listar(authorization: str | None = Header(default=None)) -> dict:
+    usuario = _usuario_assinante(authorization)
+    return {"rascunhos": conteudo.listar(usuario.tenant_id)}
+
+
+@router.post("/api/rascunhos")
+def rascunhos_gerar(corpo: dict = Body(default={}), authorization: str | None = Header(default=None)) -> dict:
+    """Gera os rascunhos-modelo de um produto e salva. Nada é publicado."""
+    usuario = _usuario_assinante(authorization)
+    produto = str(corpo.get("produto") or "")
+    try:
+        rascunhos = conteudo.gerar_rascunhos(produto, corpo.get("publico"), corpo.get("diferencial"))
+        return {"rascunhos": conteudo.salvar(usuario.tenant_id, rascunhos, produto=produto, origem="modelo do Alfred")}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.delete("/api/rascunhos/{rascunho_id}")
+def rascunhos_apagar(rascunho_id: str, authorization: str | None = Header(default=None)) -> dict:
+    usuario = _usuario_assinante(authorization)
+    if not conteudo.apagar(usuario.tenant_id, rascunho_id):
+        raise HTTPException(status_code=404, detail="Rascunho não encontrado.")
+    return {"apagado": True}

@@ -10,6 +10,7 @@ from collections.abc import Callable
 import cotacao
 import lucro_maximo
 import parametros_financeiros
+from mercado import conteudo, pipeline
 
 _FORNECEDORES_SCHEMA = {
     "type": "array",
@@ -105,6 +106,63 @@ DEFINICOES: dict[str, dict] = {
             "required": ["canal", "preco_venda", "custo_desembarcado_unitario", "quantidade", "demanda_diaria"],
         },
     },
+    "analisar_mercado": {
+        "name": "analisar_mercado",
+        "description": (
+            "Pipeline de mercado: concorrência (Shopee/Mercado Livre), anúncios pagos (Meta Ad Library, TikTok "
+            "Creative Center) e tendências (TikTok/Instagram) pelas fontes oficiais ou autorizadas configuradas, "
+            "cruzadas com a margem real ao preço de mercado. Devolve oportunidades ranqueadas, evidências com "
+            "fonte e data, viabilidade e avisos das fontes que faltaram."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "itens": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "termo": {"type": "string", "description": "Produto ou tendência a pesquisar."},
+                            "custo_desembarcado_unitario": {"type": "number"},
+                            "preco_venda": {"type": "number", "description": "Só se o usuário informou."},
+                            "canal": {"type": "string"},
+                        },
+                        "required": ["termo"],
+                    },
+                }
+            },
+            "required": ["itens"],
+        },
+    },
+    "gerar_rascunhos_conteudo": {
+        "name": "gerar_rascunhos_conteudo",
+        "description": (
+            "Gera e SALVA como rascunho 3 roteiros curtos e 3 ideias de criativo para um produto. Nada é publicado."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "produto": {"type": "string"},
+                "publico": {"type": "string"},
+                "diferencial": {"type": "string", "description": "Diferencial real dito pelo usuário."},
+            },
+            "required": ["produto"],
+        },
+    },
+    "salvar_rascunho_conteudo": {
+        "name": "salvar_rascunho_conteudo",
+        "description": "Salva como RASCUNHO um roteiro ou ideia de criativo que você escreveu. Nunca publica.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "produto": {"type": "string"},
+                "titulo": {"type": "string"},
+                "texto": {"type": "string"},
+                "tipo": {"type": "string", "enum": ["roteiro", "ideia_criativo"]},
+            },
+            "required": ["produto", "texto"],
+        },
+    },
 }
 
 # A IA lê um resumo (sem a projeção semana a semana inteira, que vai para o painel).
@@ -151,7 +209,7 @@ def sku_do_payload(payload: dict | None, sku: str | None) -> dict | None:
     return next((s for s in payload.get("skus") or [] if str(s.get("sku", "")).lower() == alvo), None)
 
 
-def _executar_cotacao(entrada: dict, payload: dict | None, parametros: dict) -> dict:
+def _executar_cotacao(entrada: dict, payload: dict | None, parametros: dict, empresa: str) -> dict:
     demanda = entrada.get("demanda_diaria")
     estoque = entrada.get("estoque_atual")
     fonte = "cotação informada pelo usuário no chat"
@@ -170,7 +228,7 @@ def _executar_cotacao(entrada: dict, payload: dict | None, parametros: dict) -> 
     )
 
 
-def _executar_ranking(entrada: dict, payload: dict | None, parametros: dict) -> dict:
+def _executar_ranking(entrada: dict, payload: dict | None, parametros: dict, empresa: str) -> dict:
     produtos = produtos_da_analise(payload, str(entrada.get("canal") or ""), entrada.get("skus"))
     if not produtos:
         return {
@@ -186,17 +244,44 @@ def _executar_ranking(entrada: dict, payload: dict | None, parametros: dict) -> 
     }
 
 
-def _executar_avaliacao(entrada: dict, payload: dict | None, parametros: dict) -> dict:
+def _executar_avaliacao(entrada: dict, payload: dict | None, parametros: dict, empresa: str) -> dict:
     avaliacao = lucro_maximo.avaliar_produto(
         {**entrada, "fonte": "números informados pelo usuário no chat"}, parametros
     )
     return resumo_avaliacao(avaliacao)
 
 
-EXECUTORES: dict[str, Callable[[dict, dict | None, dict], dict]] = {
+def _executar_mercado(entrada: dict, payload: dict | None, parametros: dict, empresa: str) -> dict:
+    relatorio = pipeline.analisar_mercado(entrada.get("itens") or [], parametros)
+    # A IA não precisa das fichas de configuração de cada fonte, só do que faltou.
+    relatorio.pop("fontes", None)
+    return relatorio
+
+
+def _executar_gerar_rascunhos(entrada: dict, payload: dict | None, parametros: dict, empresa: str) -> dict:
+    produto = str(entrada.get("produto") or "")
+    rascunhos = conteudo.gerar_rascunhos(produto, entrada.get("publico"), entrada.get("diferencial"))
+    salvos = conteudo.salvar(empresa, rascunhos, produto=produto, origem="modelo do Alfred (chat)")
+    return {"salvos_como_rascunho": salvos, "publicado": False}
+
+
+def _executar_salvar_rascunho(entrada: dict, payload: dict | None, parametros: dict, empresa: str) -> dict:
+    salvos = conteudo.salvar(
+        empresa,
+        [{"tipo": entrada.get("tipo"), "titulo": entrada.get("titulo"), "texto": entrada.get("texto")}],
+        produto=str(entrada.get("produto") or ""),
+        origem="escrito pela IA no chat",
+    )
+    return {"salvos_como_rascunho": salvos, "publicado": False}
+
+
+EXECUTORES: dict[str, Callable[[dict, dict | None, dict, str], dict]] = {
     "calcular_cotacao": _executar_cotacao,
     "ranquear_produtos": _executar_ranking,
     "avaliar_compra": _executar_avaliacao,
+    "analisar_mercado": _executar_mercado,
+    "gerar_rascunhos_conteudo": _executar_gerar_rascunhos,
+    "salvar_rascunho_conteudo": _executar_salvar_rascunho,
 }
 ERROS_DE_ENTRADA = (cotacao.CotacaoInvalida, lucro_maximo.ProdutoInvalido, ValueError)
 
@@ -210,8 +295,9 @@ def executar(nome: str, entrada: dict, payload: dict | None, empresa: str | None
     executor = EXECUTORES.get(nome)
     if executor is None:
         return None
-    parametros = parametros_financeiros.carregar(empresa or "local")
+    empresa = empresa or "local"
+    parametros = parametros_financeiros.carregar(empresa)
     try:
-        return json.dumps(executor(entrada or {}, payload, parametros), ensure_ascii=False)
+        return json.dumps(executor(entrada or {}, payload, parametros, empresa), ensure_ascii=False)
     except ERROS_DE_ENTRADA as exc:
         return f"Não consegui calcular: {exc} Peça ao usuário o dado que falta ou está errado."
