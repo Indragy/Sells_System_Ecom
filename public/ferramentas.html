@@ -1,0 +1,608 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#14110F">
+<title>Ferramentas dos modos — Alfred</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23221D19'/%3E%3Ctext x='13' y='46' font-family='Georgia' font-size='46' fill='%23C8793A'%3Ea.%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,400;9..144,500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script>
+try { document.documentElement.dataset.theme = localStorage.getItem('alfred-theme') || 'dark'; }
+catch { document.documentElement.dataset.theme = 'dark'; }
+</script>
+<style>
+:root {
+  color-scheme:dark;
+  --bg:#14110F; --surface:#221D19; --surface2:#1C1815; --surface3:#2A231D;
+  --ink:#EDE6DA; --muted:#B5A799; --accent:#C8793A; --accent-text:#EDA66E;
+  --green:#B4C69F; --red:#F0A393; --yellow:#EAC082; --blue:#BCC5AE;
+  --line:rgba(237,230,218,.13); --control-line:#746456; --focus:#EDB888; --on-accent:#1B120B;
+  --serif:'Fraunces',Georgia,serif; --sans:'DM Sans',system-ui,sans-serif; --mono:'JetBrains Mono',ui-monospace,monospace;
+  --radius:12px;
+}
+:root[data-theme="light"] {
+  color-scheme:light;
+  --bg:#F1EBE1; --surface:#FFFDF8; --surface2:#F7F1E8; --surface3:#EEE4D7;
+  --ink:#2C2119; --muted:#685A4D; --accent:#C8793A; --accent-text:#874518;
+  --green:#40582E; --red:#A53F2F; --yellow:#865910; --blue:#4D6241;
+  --line:rgba(44,33,25,.14); --control-line:#887563; --focus:#874518;
+}
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+body { margin:0; background:var(--bg); color:var(--ink); font:400 15px/1.55 var(--sans); }
+a { color:var(--accent-text); }
+:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+.sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+header { display:flex; flex-wrap:wrap; align-items:center; gap:12px 20px; padding:14px 20px; border-bottom:1px solid var(--line); }
+header h1 { font:400 22px/1.2 var(--serif); margin:0; flex:1 1 auto; }
+.modo-ativo { font:500 12px/1.3 var(--mono); color:var(--accent-text); border:1px solid var(--line); border-radius:999px; padding:6px 12px; }
+main { max-width:1180px; margin:0 auto; padding:18px 16px 60px; }
+[role=tablist] { display:flex; gap:6px; flex-wrap:wrap; border-bottom:1px solid var(--line); margin-bottom:18px; }
+[role=tab] { font:600 14px var(--sans); color:var(--muted); background:none; border:0; border-bottom:2px solid transparent; padding:10px 12px; min-height:44px; cursor:pointer; }
+[role=tab][aria-selected=true] { color:var(--ink); border-bottom-color:var(--accent); }
+section[role=tabpanel] { display:grid; gap:16px; }
+/* Itens de grid encolhem: tabela larga rola dentro do cartão, não a página. */
+section[role=tabpanel] > *, .card, .grid > * { min-width:0; }
+td input, td select { min-width:96px; }
+.card { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:16px; }
+.card h2, .card h3 { font:500 18px/1.3 var(--serif); margin:0 0 10px; }
+.card h3 { font-size:16px; }
+.muted { color:var(--muted); }
+.grid { display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); }
+label.campo { display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--muted); }
+input, select, textarea {
+  font:400 14px var(--sans); color:var(--ink); background:var(--surface2);
+  border:1px solid var(--control-line); border-radius:8px; padding:8px 10px; min-height:40px; width:100%;
+}
+textarea { min-height:110px; font-family:var(--mono); font-size:13px; }
+button { font:600 14px var(--sans); border-radius:9px; padding:9px 14px; min-height:40px; cursor:pointer; border:1px solid var(--control-line); background:var(--surface3); color:var(--ink); }
+button.primario { background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
+button.perigo { color:var(--red); }
+button:disabled { opacity:.55; cursor:not-allowed; }
+.acoes { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:10px; }
+/* position:relative: os rótulos só para leitor de tela (.sr-only, absolutos) ficam dentro da rolagem da tabela. */
+.tabela { overflow-x:auto; position:relative; }
+table { border-collapse:collapse; width:100%; font-size:14px; }
+th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+th { font:500 12px var(--mono); color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
+td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+tr.clicavel { cursor:pointer; } tr.clicavel:hover, tr.selecionado { background:var(--surface3); }
+.selo { display:inline-block; font:600 12px var(--mono); padding:2px 8px; border-radius:999px; border:1px solid currentColor; }
+.ok { color:var(--green); } .bloqueado, .erro-texto { color:var(--red); } .aviso { color:var(--yellow); }
+.estado { padding:18px; border:1px dashed var(--line); border-radius:var(--radius); color:var(--muted); text-align:center; }
+.estado.erro { border-style:solid; border-color:var(--red); color:var(--red); text-align:left; }
+.carregando::before { content:''; display:inline-block; width:14px; height:14px; margin-right:8px; vertical-align:-2px;
+  border:2px solid var(--muted); border-top-color:var(--accent); border-radius:50%; animation:gira 800ms linear infinite; }
+@keyframes gira { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) { .carregando::before { animation:none; } }
+.fornecedor { border:1px solid var(--line); border-radius:10px; padding:12px; display:grid; gap:10px; }
+.faixa { display:grid; grid-template-columns:1fr 1fr auto; gap:8px; align-items:end; }
+.recomendacao { border-left:3px solid var(--accent); }
+ul.compacta { margin:6px 0; padding-left:18px; } ul.compacta li { margin:2px 0; }
+.legenda { display:flex; flex-wrap:wrap; gap:12px; font-size:13px; color:var(--muted); }
+.legenda i { display:inline-block; width:14px; height:3px; vertical-align:middle; margin-right:5px; }
+svg.grafico { width:100%; height:auto; max-height:280px; }
+details summary { cursor:pointer; color:var(--accent-text); min-height:32px; }
+.rascunho { border:1px solid var(--line); border-radius:10px; padding:12px; white-space:pre-wrap; }
+.rascunho header { padding:0; border:0; gap:8px; }
+.rascunho strong { flex:1; }
+</style>
+</head>
+<body>
+<header>
+  <a href="/app">← Voltar ao chat</a>
+  <h1>Ferramentas dos modos</h1>
+  <span class="modo-ativo" id="modoAtivo" aria-live="polite">Modo: carregando…</span>
+  <button type="button" id="tema" aria-label="Alternar tema claro ou escuro">Tema</button>
+</header>
+<main>
+  <div role="tablist" aria-label="Ferramentas">
+    <button role="tab" id="aba-cotacao" aria-controls="painel-cotacao" aria-selected="true">Cotação</button>
+    <button role="tab" id="aba-lucro" aria-controls="painel-lucro" aria-selected="false" tabindex="-1">Lucro e projeção</button>
+    <button role="tab" id="aba-mercado" aria-controls="painel-mercado" aria-selected="false" tabindex="-1">Mercado e conteúdo</button>
+    <button role="tab" id="aba-parametros" aria-controls="painel-parametros" aria-selected="false" tabindex="-1">Parâmetros</button>
+  </div>
+  <p class="sr-only" id="anuncio" role="status" aria-live="polite"></p>
+
+  <!-- COTAÇÃO -->
+  <section role="tabpanel" id="painel-cotacao" aria-labelledby="aba-cotacao">
+    <div class="card">
+      <h2>Calculadora de cotação</h2>
+      <p class="muted">Compara o custo desembarcado por unidade (preço da faixa + frete + impostos + taxas). O Alfred só sugere: a compra é sua decisão.</p>
+      <div class="grid">
+        <label class="campo">SKU da análise (opcional)<select id="cotSku"><option value="">— nenhum —</option></select></label>
+        <label class="campo">Produto / SKU<input id="cotProduto" autocomplete="off"></label>
+        <label class="campo">Venda média diária (un.)<input id="cotDemanda" type="number" min="0" step="any" inputmode="decimal"></label>
+        <label class="campo">Estoque atual (un.)<input id="cotEstoque" type="number" min="0" step="any" inputmode="decimal"></label>
+        <label class="campo">Cobertura máxima (dias)<input id="cotCobertura" type="number" min="0" step="any" inputmode="decimal" placeholder="dos parâmetros"></label>
+        <label class="campo">Quantidade fixa (opcional)<input id="cotQuantidade" type="number" min="1" step="1" inputmode="numeric"></label>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Fornecedores</h3>
+      <div id="fornecedores" class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))"></div>
+      <div class="acoes">
+        <button type="button" id="addFornecedor">+ Fornecedor</button>
+      </div>
+      <details>
+        <summary>Importar cotações (colar CSV ou tabela da planilha)</summary>
+        <p class="muted">Colunas: fornecedor, quantidade_minima_faixa, preco_unitario, moq, frete_total, impostos_percentual, outras_taxas_total, prazo_entrega_dias, prazo_pagamento_dias. Uma linha por faixa.</p>
+        <label class="campo">Conteúdo<textarea id="cotImportar" spellcheck="false"></textarea></label>
+        <div class="acoes"><button type="button" id="btnImportar">Importar</button></div>
+        <div id="importarResultado" aria-live="polite"></div>
+      </details>
+      <div class="acoes"><button type="button" class="primario" id="btnCotar">Calcular cotação</button></div>
+    </div>
+    <div id="cotResultado" aria-live="polite"><div class="estado">Preencha os fornecedores e clique em Calcular cotação.</div></div>
+  </section>
+
+  <!-- LUCRO -->
+  <section role="tabpanel" id="painel-lucro" aria-labelledby="aba-lucro" hidden>
+    <div class="card">
+      <h2>Ranking por lucro e projeção de caixa</h2>
+      <p class="muted">Margem, ROI, giro, payback e impacto no caixa, com os pesos e limites dos parâmetros. Compras que ferem margem mínima, payback máximo ou caixa mínimo são bloqueadas com o ajuste calculado.</p>
+      <div class="grid">
+        <label class="campo">Canal de venda<select id="lucroCanal"></select></label>
+        <label class="campo" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="lucroUsarAnalise" style="width:auto;min-height:auto" checked> Usar SKUs da análise do chat</label>
+      </div>
+      <h3 style="margin-top:14px">Produtos informados à mão</h3>
+      <div class="tabela"><table>
+        <thead><tr><th>SKU</th><th>Produto</th><th class="num">Preço venda</th><th class="num">Custo desemb./un.</th><th class="num">Quantidade</th><th class="num">Venda/dia</th><th class="num">Estoque</th><th class="num">Lead time</th><th class="num">Prazo pgto.</th><th><span class="sr-only">Remover</span></th></tr></thead>
+        <tbody id="lucroProdutos"></tbody>
+      </table></div>
+      <div class="acoes">
+        <button type="button" id="addProduto">+ Produto</button>
+        <button type="button" class="primario" id="btnRanking">Calcular ranking</button>
+      </div>
+    </div>
+    <div id="lucroResultado" aria-live="polite"><div class="estado">Calcule o ranking para ver as recomendações.</div></div>
+    <div id="lucroDetalhe"></div>
+  </section>
+
+  <!-- MERCADO -->
+  <section role="tabpanel" id="painel-mercado" aria-labelledby="aba-mercado" hidden>
+    <div class="card">
+      <h2>Análise de mercado</h2>
+      <p class="muted">Só fontes oficiais ou fornecedores autorizados. Fonte não configurada é avisada e a análise segue sem ela.</p>
+      <div id="fontes"><div class="estado carregando">Carregando fontes…</div></div>
+    </div>
+    <div class="card">
+      <h3>Produtos ou tendências</h3>
+      <div class="tabela"><table>
+        <thead><tr><th>Produto / termo</th><th class="num">Custo desemb./un.</th><th class="num">Preço pretendido</th><th>Canal</th><th><span class="sr-only">Remover</span></th></tr></thead>
+        <tbody id="mercadoItens"></tbody>
+      </table></div>
+      <div class="acoes">
+        <button type="button" id="addItem">+ Produto</button>
+        <button type="button" class="primario" id="btnMercado">Analisar mercado</button>
+      </div>
+    </div>
+    <div id="mercadoResultado" aria-live="polite"><div class="estado">Informe ao menos um produto e clique em Analisar mercado.</div></div>
+    <div class="card">
+      <h2>Rascunhos de conteúdo</h2>
+      <p class="muted">Roteiros curtos e ideias de criativo. Ficam como <b>rascunho</b>: o Alfred nunca publica nada.</p>
+      <div class="grid">
+        <label class="campo">Produto<input id="rascProduto"></label>
+        <label class="campo">Público (opcional)<input id="rascPublico"></label>
+        <label class="campo">Diferencial real (opcional)<input id="rascDiferencial"></label>
+      </div>
+      <div class="acoes"><button type="button" class="primario" id="btnRascunhos">Gerar rascunhos</button></div>
+      <div id="rascunhos" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <!-- PARÂMETROS -->
+  <section role="tabpanel" id="painel-parametros" aria-labelledby="aba-parametros" hidden>
+    <div id="parametros"><div class="estado carregando">Carregando parâmetros…</div></div>
+  </section>
+</main>
+
+<script src="/auth.js"></script>
+<script>
+(()=>{'use strict';
+const $=s=>document.querySelector(s);
+const brl=v=>v==null?'—':new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(v);
+const num=(v,d=1)=>v==null?'—':new Intl.NumberFormat('pt-BR',{maximumFractionDigits:d}).format(v);
+const pct=v=>v==null?'—':num(v,1)+'%';
+const anunciar=t=>{$('#anuncio').textContent=t};
+
+/* Cria elementos sem innerHTML: todo texto vindo do servidor ou do usuário vira texto. */
+function h(tag,attrs,...filhos){
+  const e=document.createElement(tag);
+  for(const [k,v] of Object.entries(attrs||{})){
+    if(v==null||v===false)continue;
+    if(k.startsWith('on'))e.addEventListener(k.slice(2),v);
+    else if(k==='class')e.className=v;
+    else if(k==='text')e.textContent=v;
+    else e.setAttribute(k,v===true?'':v);
+  }
+  for(const f of filhos.flat()){ if(f!=null&&f!==false)e.append(f instanceof Node?f:String(f)); }
+  return e;
+}
+const estado=(texto,tipo)=>h('div',{class:'estado'+(tipo?' '+tipo:''),role:tipo==='erro'?'alert':null},texto);
+const lista=itens=>itens&&itens.length?h('ul',{class:'compacta'},itens.map(i=>h('li',{},i))):h('p',{class:'muted'},'Nenhuma.');
+
+async function api(url,opcoes={}){
+  const r=await fetch(url,{...opcoes,headers:{'Content-Type':'application/json',...(opcoes.headers||{})}});
+  let corpo=null;try{corpo=await r.json()}catch{}
+  if(!r.ok){
+    const d=corpo&&corpo.detail;
+    const msg=typeof d==='string'?d:(d&&d.mensagem)||(corpo&&corpo.erro)||('Erro '+r.status);
+    throw new Error(msg);
+  }
+  return corpo;
+}
+async function comEstado(alvo,texto,fn){
+  const el=$(alvo);el.replaceChildren(estado(texto,'carregando'));el.setAttribute('aria-busy','true');
+  try{await fn(el)}catch(e){el.replaceChildren(estado('Não deu certo: '+e.message,'erro'))}
+  finally{el.removeAttribute('aria-busy')}
+}
+
+/* Bloco obrigatório de toda recomendação: premissas, fonte, confiança e lacunas. */
+function transparencia(r){
+  return h('details',{},h('summary',{},`Premissas, fonte e confiança (${r.confianca||'—'})`),
+    h('p',{},h('b',{},'Fonte: '),r.fonte||'—'),
+    h('p',{},h('b',{},'Confiança: '),r.confianca||'—'),
+    h('div',{},h('b',{},'Premissas'),lista(r.premissas)),
+    h('div',{},h('b',{class:'aviso'},'Lacunas (dados que faltam)'),lista(r.lacunas)));
+}
+
+/* Análise feita no chat (guardada neste navegador pela tela do chat). */
+function contextoDoChat(){
+  try{
+    for(let i=0;i<localStorage.length;i++){
+      const k=localStorage.key(i);
+      if(k&&k.startsWith('alfred-conversation')){const v=JSON.parse(localStorage.getItem(k));if(v&&v.context)return v.context;}
+    }
+  }catch{}
+  return null;
+}
+
+/* Abas acessíveis (setas, Home, End). */
+const abas=[...document.querySelectorAll('[role=tab]')];
+function ativar(aba,focar=true){
+  abas.forEach(a=>{const sel=a===aba;a.setAttribute('aria-selected',sel);a.tabIndex=sel?0:-1;$('#'+a.getAttribute('aria-controls')).hidden=!sel});
+  if(focar)aba.focus();try{history.replaceState(null,'','#'+aba.id.replace('aba-',''))}catch{}
+}
+abas.forEach((a,i)=>{
+  a.addEventListener('click',()=>ativar(a));
+  a.addEventListener('keydown',e=>{
+    const j={ArrowRight:i+1,ArrowLeft:i-1,Home:0,End:abas.length-1}[e.key];
+    if(j!=null){e.preventDefault();ativar(abas[(j+abas.length)%abas.length])}
+  });
+});
+
+$('#tema').onclick=()=>{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;try{localStorage.setItem('alfred-theme',t)}catch{}};
+
+let PARAMS=null, MODOS=null;
+const valor=sel=>{const v=$(sel).value.trim();return v===''?null:Number(v)};
+
+/* ---------------- Aprovar / Ajustar (registro de decisões) ---------------- */
+async function decidir(item,decisao,saida){
+  const ctx=contextoDoChat();
+  const corpo={decisoes:[{
+    analise_id:(ctx&&ctx._analise_id)||('manual-'+new Date().toISOString().slice(0,10)),
+    sku:item.sku, decisao, quantidade_sugerida:item.quantidade, quantidade_final:item.quantidade,
+    fornecedor_sugerido:item.fornecedor||null, fornecedor_final:item.fornecedor||null,
+    comentario:item.comentario||null
+  }]};
+  saida.replaceChildren(estado('Registrando a decisão…','carregando'));
+  try{
+    await api('/api/decisoes',{method:'POST',body:JSON.stringify(corpo)});
+    saida.replaceChildren(h('p',{class:'ok',role:'status'},decisao==='aceitou'
+      ?'Aprovado e registrado. A compra em si continua sendo feita por você, fora do Alfred.'
+      :'Ajuste registrado.'));
+  }catch(e){saida.replaceChildren(estado('Não consegui registrar: '+e.message,'erro'))}
+}
+function botoesDecisao(item,{bloqueado,motivo,ajustar}){
+  const saida=h('div',{'aria-live':'polite'});
+  const semSku=!item.sku;
+  return h('div',{},
+    h('div',{class:'acoes'},
+      h('button',{type:'button',class:'primario',disabled:bloqueado||semSku,
+        'aria-describedby':null,onclick:()=>decidir(item,'aceitou',saida)},'Aprovar'),
+      h('button',{type:'button',onclick:ajustar},'Ajustar')),
+    bloqueado?h('p',{class:'bloqueado'},'Aprovação bloqueada: '+motivo):null,
+    semSku&&!bloqueado?h('p',{class:'muted'},'Informe o SKU para poder registrar a aprovação.'):null,
+    saida);
+}
+
+/* ---------------- COTAÇÃO ---------------- */
+function linhaFaixa(f={}){
+  const linha=h('div',{class:'faixa'},
+    h('label',{class:'campo'},'A partir de (un.)',h('input',{type:'number',min:1,step:1,value:f.quantidade_minima??1,'data-c':'quantidade_minima'})),
+    h('label',{class:'campo'},'Preço unitário (R$)',h('input',{type:'number',min:0,step:'any',value:f.preco_unitario??'','data-c':'preco_unitario'})),
+    h('button',{type:'button',class:'perigo','aria-label':'Remover faixa',onclick:()=>linha.remove()},'×'));
+  return linha;
+}
+function cartaoFornecedor(f={}){
+  const faixas=h('div',{class:'faixas'},(f.faixas&&f.faixas.length?f.faixas:[{}]).map(linhaFaixa));
+  const campo=(rot,c,tipo='number')=>h('label',{class:'campo'},rot,h('input',{type:tipo,min:tipo==='number'?0:null,step:'any','data-c':c,value:f[c]??''}));
+  const card=h('fieldset',{class:'fornecedor'},
+    h('legend',{class:'sr-only'},'Fornecedor'),
+    h('div',{class:'grid'},campo('Fornecedor','nome','text'),campo('MOQ (un.)','moq'),campo('Frete do pedido (R$)','frete_total'),
+      campo('Impostos (%)','impostos_percentual'),campo('Outras taxas (R$)','outras_taxas_total'),
+      campo('Prazo entrega (dias)','prazo_entrega_dias'),campo('Prazo pgto. (dias)','prazo_pagamento_dias')),
+    h('div',{},h('b',{},'Preço por faixa'),faixas),
+    h('div',{class:'acoes'},h('button',{type:'button',onclick:()=>faixas.append(linhaFaixa())},'+ Faixa'),
+      h('button',{type:'button',class:'perigo',onclick:()=>card.remove()},'Remover fornecedor')));
+  return card;
+}
+function lerFornecedores(){
+  return [...document.querySelectorAll('#fornecedores .fornecedor')].map(card=>{
+    const f={};card.querySelectorAll('.grid input').forEach(i=>{const v=i.value.trim();if(v!=='')f[i.dataset.c]=i.type==='number'?Number(v):v});
+    f.faixas=[...card.querySelectorAll('.faixa')].map(l=>({quantidade_minima:Number(l.querySelector('[data-c=quantidade_minima]').value||1),preco_unitario:l.querySelector('[data-c=preco_unitario]').value===''?null:Number(l.querySelector('[data-c=preco_unitario]').value)}));
+    return f;
+  });
+}
+$('#addFornecedor').onclick=()=>$('#fornecedores').append(cartaoFornecedor());
+$('#fornecedores').append(cartaoFornecedor(),cartaoFornecedor());
+
+function preencherSkus(){
+  const ctx=contextoDoChat();const skus=(ctx&&ctx.skus)||[];
+  const sel=$('#cotSku');
+  skus.forEach(s=>sel.append(new Option(`${s.sku} — ${s.produto||''}`,s.sku)));
+  sel.onchange=()=>{
+    const s=skus.find(x=>x.sku===sel.value);if(!s)return;
+    $('#cotProduto').value=s.sku;$('#cotDemanda').value=s.previsao_demanda_diaria??'';
+    $('#cotEstoque').value=s.posicao_estoque??s.estoque_atual??'';
+    anunciar('Demanda e estoque do SKU '+s.sku+' preenchidos a partir da análise.');
+  };
+  if(!skus.length)sel.disabled=true;
+}
+
+$('#btnImportar').onclick=()=>comEstado('#importarResultado','Importando…',async el=>{
+  const r=await api('/api/cotacao/importar',{method:'POST',body:JSON.stringify({texto:$('#cotImportar').value})});
+  if(r.fornecedores.length){$('#fornecedores').replaceChildren(...r.fornecedores.map(cartaoFornecedor))}
+  el.replaceChildren(h('p',{class:r.fornecedores.length?'ok':'muted'},`${r.fornecedores.length} fornecedor(es) importado(s).`),
+    r.erros.length?h('div',{class:'estado erro',role:'alert'},h('b',{},'Linhas com problema:'),lista(r.erros)):null);
+});
+
+function renderCotacao(r){
+  const rec=r.recomendacao, eco=r.economia_estimada;
+  const tabela=h('div',{class:'tabela'},h('table',{},
+    h('caption',{class:'sr-only'},'Comparação de fornecedores'),
+    h('thead',{},h('tr',{},['Fornecedor','Quantidade','Preço da faixa','Custo desemb./un.','Custo total','Cobertura','Entrega','Alerta'].map((t,i)=>h('th',{class:i&&i<7?'num':null},t)))),
+    h('tbody',{},r.comparacao.map(l=>h('tr',{},
+      h('td',{},l.fornecedor),h('td',{class:'num'},num(l.quantidade,0)),h('td',{class:'num'},brl(l.preco_unitario_faixa)),
+      h('td',{class:'num'},brl(l.custo_desembarcado_unitario)),h('td',{class:'num'},brl(l.custo_total)),
+      h('td',{class:'num'},l.cobertura_dias==null?'—':num(l.cobertura_dias)+' d'),
+      h('td',{class:'num'},l.prazo_entrega_dias==null?'—':num(l.prazo_entrega_dias,0)+' d'),
+      h('td',{class:'aviso'},l.alerta_capital_parado||'')))) ));
+  const item={sku:$('#cotProduto').value.trim()||null,quantidade:rec.quantidade,fornecedor:rec.fornecedor};
+  return h('div',{class:'card recomendacao'},
+    h('h2',{},'Recomendação: ',rec.fornecedor,' — ',num(rec.quantidade,0),' un.'),
+    h('p',{},`Custo desembarcado ${brl(rec.custo_desembarcado_unitario)}/un. · total ${brl(rec.custo_total)}`),
+    eco?h('p',{class:'ok'},`Economia estimada: ${brl(eco.reais)} (${pct(eco.percentual)}) em relação a ${eco.comparado_com}.`):h('p',{class:'muted'},'Só um fornecedor: sem comparação de economia.'),
+    rec.alerta_capital_parado?h('p',{class:'aviso',role:'alert'},rec.alerta_capital_parado):null,
+    tabela, transparencia(r),
+    botoesDecisao(item,{bloqueado:false,ajustar:()=>{$('#cotQuantidade').focus();anunciar('Ajuste a quantidade ou os fornecedores e calcule de novo.')}}));
+}
+$('#btnCotar').onclick=()=>comEstado('#cotResultado','Calculando a cotação…',async el=>{
+  const corpo={fornecedores:lerFornecedores(),demanda_diaria:valor('#cotDemanda'),estoque_atual:valor('#cotEstoque')||0,
+    quantidade_desejada:valor('#cotQuantidade')};
+  const cob=valor('#cotCobertura');if(cob!=null)corpo.cobertura_maxima_dias=cob;
+  const r=await api('/api/cotacao',{method:'POST',body:JSON.stringify(corpo)});
+  el.replaceChildren(renderCotacao(r));anunciar('Cotação calculada.');
+});
+
+/* ---------------- LUCRO ---------------- */
+const CAMPOS_PRODUTO=[['sku','text'],['produto','text'],['preco_venda'],['custo_desembarcado_unitario'],['quantidade'],['demanda_diaria'],['estoque_atual'],['lead_time_dias'],['prazo_pagamento_dias']];
+function linhaProduto(p={}){
+  const tr=h('tr',{},CAMPOS_PRODUTO.map(([c,t])=>h('td',{},h('input',{type:t||'number',min:t?null:0,step:'any','data-c':c,value:p[c]??'','aria-label':c.replaceAll('_',' ')}))),
+    h('td',{},h('button',{type:'button',class:'perigo','aria-label':'Remover produto',onclick:()=>tr.remove()},'×')));
+  return tr;
+}
+$('#addProduto').onclick=()=>$('#lucroProdutos').append(linhaProduto());
+function lerProdutos(){
+  return [...document.querySelectorAll('#lucroProdutos tr')].map(tr=>{
+    const p={};tr.querySelectorAll('input').forEach(i=>{const v=i.value.trim();if(v!=='')p[i.dataset.c]=i.type==='number'?Number(v):v});return p;
+  }).filter(p=>Object.keys(p).length);
+}
+
+function grafico(projecao,semCompra){
+  const series=[['conservador','var(--red)'],['base','var(--accent)'],['otimista','var(--green)']]
+    .map(([k,cor])=>({nome:k,cor,v:projecao[k].map(s=>s.saldo_final)}));
+  series.push({nome:'sem a compra',cor:'var(--muted)',v:semCompra.map(s=>s.saldo_final),tracejado:true});
+  const todos=series.flatMap(s=>s.v),min=Math.min(0,...todos),max=Math.max(...todos),W=640,H=240,P=36;
+  const n=series[0].v.length,x=i=>P+i*(W-2*P)/Math.max(n-1,1),y=v=>H-P-(v-min)*(H-2*P)/((max-min)||1);
+  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.setAttribute('class','grafico');svg.setAttribute('role','img');
+  svg.setAttribute('aria-label','Caixa semanal projetado por cenário; a tabela abaixo traz os mesmos valores.');
+  const linha=(x1,y1,x2,y2,cor,dash)=>{const l=document.createElementNS(ns,'line');Object.entries({x1,y1,x2,y2,stroke:cor,'stroke-dasharray':dash||''}).forEach(([k,v])=>l.setAttribute(k,v));svg.append(l)};
+  linha(P,y(0),W-P,y(0),'var(--line)','4 4');
+  const txt=(t,xx,yy)=>{const e=document.createElementNS(ns,'text');e.setAttribute('x',xx);e.setAttribute('y',yy);e.setAttribute('fill','var(--muted)');e.setAttribute('font-size','11');e.textContent=t;svg.append(e)};
+  txt(brl(max),2,P-6);txt(brl(min),2,H-P+14);txt('semana 1',P,H-6);txt('semana '+n,W-P-50,H-6);
+  for(const s of series){
+    const p=document.createElementNS(ns,'polyline');
+    p.setAttribute('points',s.v.map((v,i)=>`${x(i)},${y(v)}`).join(' '));
+    p.setAttribute('fill','none');p.setAttribute('stroke',s.cor);p.setAttribute('stroke-width','2.2');
+    if(s.tracejado)p.setAttribute('stroke-dasharray','6 4');svg.append(p);
+  }
+  const legenda=h('div',{class:'legenda'},series.map(s=>h('span',{},h('i',{style:`background:${s.cor}`}),s.nome)));
+  return h('div',{},svg,legenda);
+}
+function tabelaProjecao(a){
+  const base=a.projecao.base, cons=a.projecao.conservador, sem=a.projecao_sem_compra;
+  return h('details',{},h('summary',{},'Ver a projeção semana a semana (antes e depois da chegada)'),
+    h('div',{class:'tabela'},h('table',{},h('thead',{},h('tr',{},['Semana','Chegou?','Estoque (base)','Cobertura (base)','Caixa conservador','Caixa base','Caixa otimista','Caixa sem a compra'].map((t,i)=>h('th',{class:i>1?'num':null},t)))),
+      h('tbody',{},base.map((s,i)=>h('tr',{},h('td',{},s.semana),h('td',{},s.mercadoria_chegou?'sim':'não'),
+        h('td',{class:'num'},num(s.estoque_final,0)),h('td',{class:'num'},s.cobertura_dias==null?'—':num(s.cobertura_dias)+' d'),
+        h('td',{class:'num'},brl(cons[i].saldo_final)),h('td',{class:'num'},brl(s.saldo_final)),
+        h('td',{class:'num'},brl(a.projecao.otimista[i].saldo_final)),h('td',{class:'num'},brl(sem[i].saldo_final))))))));
+}
+function detalheLucro(a){
+  const bloqueado=a.decisao==='bloqueado';
+  const item={sku:a.sku,quantidade:a.quantidade,comentario:'modo Lucro Máximo, score '+a.score};
+  const ajustar=()=>{
+    const tr=[...document.querySelectorAll('#lucroProdutos tr')].find(t=>t.querySelector('[data-c=sku]').value===a.sku);
+    const linha=tr||linhaProduto({sku:a.sku,produto:a.produto,preco_venda:a.lucro.preco_venda,custo_desembarcado_unitario:a.lucro.custo_desembarcado,quantidade:a.quantidade});
+    if(!tr){$('#lucroProdutos').append(linha);$('#lucroUsarAnalise').checked=false}
+    linha.querySelector('[data-c=quantidade]').focus();anunciar('Edite quantidade, preço ou custo e calcule o ranking de novo.');
+  };
+  $('#lucroDetalhe').replaceChildren(h('div',{class:'card recomendacao',tabindex:'-1',id:'cartaoDetalhe'},
+    h('h2',{},`${a.posicao}º ${a.produto||a.sku||''} `,h('span',{class:'selo '+(bloqueado?'bloqueado':'ok')},bloqueado?'bloqueado':'aprovável')),
+    h('p',{},`Lucro ${brl(a.lucro.lucro_unitario)}/un. · margem ${pct(a.margem_percentual)} · ROI ${pct(a.roi_percentual)} · payback ${a.payback_dias==null?'não se paga':a.payback_dias+' dias'} · investimento ${brl(a.investimento)}`),
+    h('h3',{},'Caixa projetado (antes e depois da chegada)'),grafico(a.projecao,a.projecao_sem_compra),tabelaProjecao(a),
+    h('h3',{},'Riscos'),lista(a.bloqueios.length?a.bloqueios:['nenhuma regra de bloqueio violada']),
+    a.ajustes_sugeridos.length?h('div',{},h('h3',{},'Ajustes calculados'),lista(a.ajustes_sugeridos)):null,
+    transparencia(a),
+    botoesDecisao(item,{bloqueado,motivo:a.bloqueios.join('; '),ajustar})));
+  $('#cartaoDetalhe').focus();
+}
+$('#btnRanking').onclick=()=>comEstado('#lucroResultado','Calculando ranking e projeções…',async el=>{
+  $('#lucroDetalhe').replaceChildren();
+  const corpo={canal:$('#lucroCanal').value,produtos:lerProdutos()};
+  if($('#lucroUsarAnalise').checked)corpo.analysis_context=contextoDoChat();
+  const r=await api('/api/lucro/ranking',{method:'POST',body:JSON.stringify(corpo)});
+  if(!r.ranking.length){el.replaceChildren(estado('Nenhum produto pôde ser avaliado.'),r.erros.length?h('div',{class:'estado erro'},lista(r.erros)):null);return}
+  el.replaceChildren(h('div',{class:'card'},h('h2',{},'Ranking'),
+    h('div',{class:'tabela'},h('table',{},h('caption',{class:'sr-only'},'Ranking por rentabilidade; ative uma linha para ver o detalhe'),
+      h('thead',{},h('tr',{},['#','Produto','Score','Margem','ROI','Payback','Menor caixa (conserv.)','Decisão'].map((t,i)=>h('th',{class:i>1&&i<7?'num':null},t)))),
+      h('tbody',{},r.ranking.map(a=>{const tr=h('tr',{class:'clicavel',tabindex:'0',
+          onclick:()=>{document.querySelectorAll('tr.selecionado').forEach(x=>x.classList.remove('selecionado'));tr.classList.add('selecionado');detalheLucro(a)},
+          onkeydown:e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();tr.click()}}},
+        h('td',{},a.posicao),h('td',{},a.produto||a.sku||'—'),h('td',{class:'num'},num(a.score)),h('td',{class:'num'},pct(a.margem_percentual)),
+        h('td',{class:'num'},pct(a.roi_percentual)),h('td',{class:'num'},a.payback_dias==null?'—':a.payback_dias+' d'),
+        h('td',{class:'num'},brl(a.menor_caixa_conservador)),h('td',{},h('span',{class:'selo '+(a.decisao==='bloqueado'?'bloqueado':'ok')},a.decisao==='bloqueado'?'bloqueado':'aprovável')));return tr})))),
+    r.erros.length?h('div',{class:'estado erro'},h('b',{},'Não avaliados:'),lista(r.erros)):null));
+  anunciar(`${r.ranking.length} produto(s) ranqueado(s).`);
+});
+
+/* ---------------- MERCADO ---------------- */
+function linhaItem(i={}){
+  const canais=Object.keys((PARAMS&&PARAMS.canais)||{});
+  const sel=h('select',{'data-c':'canal','aria-label':'canal'},h('option',{value:''},'—'),canais.map(c=>new Option(c,c)));
+  const tr=h('tr',{},h('td',{},h('input',{'data-c':'termo','aria-label':'produto ou termo',value:i.termo||''})),
+    h('td',{},h('input',{type:'number',min:0,step:'any','data-c':'custo_desembarcado_unitario','aria-label':'custo desembarcado'})),
+    h('td',{},h('input',{type:'number',min:0,step:'any','data-c':'preco_venda','aria-label':'preço pretendido'})),
+    h('td',{},sel),h('td',{},h('button',{type:'button',class:'perigo','aria-label':'Remover produto',onclick:()=>tr.remove()},'×')));
+  return tr;
+}
+$('#addItem').onclick=()=>$('#mercadoItens').append(linhaItem());
+async function carregarFontes(){
+  await comEstado('#fontes','Carregando fontes…',async el=>{
+    const r=await api('/api/mercado/fontes');
+    el.replaceChildren(h('div',{class:'tabela'},h('table',{},h('thead',{},h('tr',{},['Fonte','Módulo','Situação','Como configurar'].map(t=>h('th',{},t)))),
+      h('tbody',{},r.fontes.map(f=>h('tr',{},h('td',{},f.nome),h('td',{},f.modulo),
+        h('td',{},h('span',{class:'selo '+(f.configurado?'ok':'aviso')},f.configurado?'configurada':'não configurada')),
+        h('td',{class:'muted'},f.configurado?'—':`${f.como_obter} (${f.variaveis.join(', ')})`)))))));
+  });
+}
+function renderOportunidade(o){
+  const v=o.viabilidade,ind=o.indicadores;
+  return h('div',{class:'card'},
+    h('h3',{},o.termo,' — score ',num(o.score)),h('p',{class:o.veredito.startsWith('vale')?'ok':(o.veredito.startsWith('não')?'bloqueado':'aviso')},o.veredito),
+    h('div',{class:'grid'},
+      h('div',{},h('b',{},'Concorrência'),h('p',{},`${ind.anuncios_concorrentes} anúncios · preço mediano ${brl(ind.preco_mediano_mercado)} · vendas estimadas ${num(ind.vendas_estimadas_total,0)}`)),
+      h('div',{},h('b',{},'Anúncios pagos ativos'),h('p',{},ind.anuncios_pagos_ativos==null?'fonte não configurada':num(ind.anuncios_pagos_ativos,0))),
+      h('div',{},h('b',{},'Tendência'),h('p',{},ind.tendencia_media==null?'fonte não configurada':num(ind.tendencia_media)+' / 100')),
+      h('div',{},h('b',{},'Viabilidade financeira'),v.calculada
+        ?h('p',{},`Margem real ${pct(v.lucro.margem_percentual)} a ${brl(v.preco_considerado)} (${v.origem_preco})`)
+        :lista(v.lacunas))),
+    h('details',{},h('summary',{},'Evidências com fonte e data'),
+      Object.entries(o.evidencias).length?Object.entries(o.evidencias).map(([m,es])=>h('div',{},h('b',{},m),h('ul',{class:'compacta'},
+        es.map(e=>h('li',{},[e.titulo||e.texto||'—',e.preco!=null?' · '+brl(e.preco):'',` · ${e.fonte}, ${e.data_coleta} `],
+          e.url&&/^https:\/\//.test(e.url)?h('a',{href:e.url,target:'_blank',rel:'noopener noreferrer'},'ver'):null)))))
+      :h('p',{class:'muted'},'Nenhuma evidência: nenhuma fonte configurada trouxe dados.')),
+    h('div',{class:'acoes'},h('button',{type:'button',onclick:()=>{$('#rascProduto').value=o.termo;$('#rascProduto').focus()}},'Gerar rascunhos para este produto')));
+}
+$('#btnMercado').onclick=()=>comEstado('#mercadoResultado','Consultando as fontes e cruzando com a margem…',async el=>{
+  const itens=[...document.querySelectorAll('#mercadoItens tr')].map(tr=>{const o={};tr.querySelectorAll('input,select').forEach(i=>{const v=i.value.trim();if(v!=='')o[i.dataset.c]=i.type==='number'?Number(v):v});return o}).filter(o=>o.termo);
+  if(!itens.length){el.replaceChildren(estado('Informe ao menos um produto.'));return}
+  const r=await api('/api/mercado/analise',{method:'POST',body:JSON.stringify({itens})});
+  el.replaceChildren(h('div',{class:'card'},h('h2',{},'Oportunidades ranqueadas'),h('p',{class:'muted'},`Relatório de ${r.data} · confiança ${r.confianca}`),
+      r.avisos.length?h('details',{},h('summary',{},`${r.avisos.length} aviso(s) de fontes`),lista(r.avisos)):null,
+      h('details',{},h('summary',{},'Premissas'),lista(r.premissas))),
+    ...r.oportunidades.map(renderOportunidade));
+  anunciar('Análise de mercado concluída.');
+});
+
+function renderRascunhos(lista_){
+  if(!lista_.length)return estado('Nenhum rascunho salvo ainda.');
+  return h('div',{class:'grid',style:'grid-template-columns:repeat(auto-fit,minmax(260px,1fr))'},lista_.map(r=>{
+    const card=h('article',{class:'rascunho'},h('header',{},h('strong',{},r.titulo),h('span',{class:'selo aviso'},'rascunho'),
+      h('button',{type:'button',class:'perigo','aria-label':'Apagar rascunho '+r.titulo,onclick:async()=>{
+        try{await api('/api/rascunhos/'+encodeURIComponent(r.id),{method:'DELETE'});card.remove();anunciar('Rascunho apagado.')}
+        catch(e){card.append(estado('Não consegui apagar: '+e.message,'erro'))}}},'Apagar')),
+      h('p',{class:'muted'},`${r.produto} · ${r.criado_em}`),r.texto);
+    return card;
+  }));
+}
+async function carregarRascunhos(){await comEstado('#rascunhos','Carregando rascunhos…',async el=>{el.replaceChildren(renderRascunhos((await api('/api/rascunhos')).rascunhos))})}
+$('#btnRascunhos').onclick=()=>comEstado('#rascunhos','Gerando rascunhos…',async el=>{
+  await api('/api/rascunhos',{method:'POST',body:JSON.stringify({produto:$('#rascProduto').value,publico:$('#rascPublico').value,diferencial:$('#rascDiferencial').value})});
+  el.replaceChildren(renderRascunhos((await api('/api/rascunhos')).rascunhos));anunciar('Rascunhos gerados e salvos. Nada foi publicado.');
+});
+
+/* ---------------- PARÂMETROS ---------------- */
+const ROTULOS={comissao_percentual:'Comissão (%)',taxa_fixa_pedido:'Taxa fixa/pedido (R$)',frete_subsidiado:'Frete subsidiado (R$)',
+  imposto_venda_percentual:'Imposto venda (%)',embalagem:'Embalagem (R$)',cac:'Anúncio por venda — CAC (R$)',
+  provisao_devolucao_percentual:'Devolução/perda (%)',prazo_repasse_dias:'Repasse (dias)',
+  margem_minima_percentual:'Margem mínima (%)',payback_maximo_dias:'Payback máximo (dias)',caixa_minimo:'Caixa mínimo (R$)',
+  cobertura_maxima_dias:'Cobertura máxima (dias)',caixa_atual:'Caixa atual (R$)',despesas_fixas_semanais:'Despesas fixas/semana (R$)',
+  margem:'Peso margem',roi:'Peso ROI',giro:'Peso giro',payback:'Peso payback',caixa:'Peso caixa',
+  conservador:'Venda conservadora (×)',base:'Venda base (×)',otimista:'Venda otimista (×)'};
+const SECOES=[['limites','Limites e regras de bloqueio'],['caixa','Caixa'],['pesos_score','Pesos do score (Lucro Máximo)'],['cenarios','Cenários (quando a análise não traz previsão P10/P90)']];
+function inputParam(secao,canal,campo,v){
+  return h('label',{class:'campo'},ROTULOS[campo]||campo,h('input',{type:'number',step:'any','data-s':secao,'data-canal':canal||'','data-c':campo,value:v??'',placeholder:'não configurado'}));
+}
+function renderParametros(p){
+  const canais=h('div',{class:'grid',style:'grid-template-columns:repeat(auto-fit,minmax(300px,1fr))'},
+    Object.entries(p.canais).map(([nome,valores])=>h('fieldset',{class:'fornecedor','data-canal-nome':nome},h('legend',{},h('b',{},nome)),
+      h('div',{class:'grid'},Object.entries(valores).map(([c,v])=>inputParam('canais',nome,c,v))))));
+  const secoes=SECOES.map(([s,t])=>h('div',{class:'card'},h('h3',{},t),h('div',{class:'grid'},Object.entries(p[s]).map(([c,v])=>inputParam(s,'',c,v)))));
+  const saida=h('div',{'aria-live':'polite'});
+  const novoCanal=h('input',{'aria-label':'Nome do novo canal',placeholder:'ex.: Amazon'});
+  return h('div',{},
+    h('div',{class:'card'},h('h2',{},'Parâmetros por canal'),
+      h('p',{class:'muted'},'Vazio = não configurado. O Alfred não inventa taxa: enquanto um campo estiver vazio, ele avisa a lacuna e conta como zero.'),
+      canais,h('div',{class:'acoes'},novoCanal,h('button',{type:'button',onclick:()=>{const n=novoCanal.value.trim();if(!n)return;
+        const vazio=Object.fromEntries(Object.keys(Object.values(p.canais)[0]||ROTULOS).map(k=>[k,null]));p.canais[n]=vazio;
+        $('#parametros').replaceChildren(renderParametros(lerParametros()))}},'+ Canal'))),
+    ...secoes,
+    h('div',{class:'acoes'},h('button',{type:'button',class:'primario',onclick:async()=>{
+      saida.replaceChildren(estado('Salvando…','carregando'));
+      try{PARAMS=await api('/api/parametros',{method:'PUT',body:JSON.stringify(lerParametros())});
+        saida.replaceChildren(h('p',{class:'ok',role:'status'},'Parâmetros salvos.'));preencherCanais()}
+      catch(e){saida.replaceChildren(estado('Não salvei: '+e.message,'erro'))}}},'Salvar parâmetros')),saida);
+}
+function lerParametros(){
+  const p={canais:{}};SECOES.forEach(([s])=>p[s]={});
+  document.querySelectorAll('#parametros input[data-s]').forEach(i=>{
+    const v=i.value.trim()===''?null:Number(i.value);
+    if(i.dataset.s==='canais'){(p.canais[i.dataset.canal]??={})[i.dataset.c]=v}else p[i.dataset.s][i.dataset.c]=v;
+  });
+  return p;
+}
+function preencherCanais(){
+  const sel=$('#lucroCanal'),atual=sel.value;sel.replaceChildren(...Object.keys(PARAMS.canais).map(c=>new Option(c,c)));
+  if(atual)sel.value=atual;
+}
+
+/* ---------------- início ---------------- */
+async function iniciar(){
+  try{
+    MODOS=await api('/api/modos');
+    let id=null;try{id=localStorage.getItem('alfred-modo')}catch{}
+    const m=MODOS.modos.find(x=>x.id===id)||MODOS.modos.find(x=>x.id===MODOS.padrao);
+    $('#modoAtivo').textContent='Modo ativo: '+(m?m.nome:'—');
+    const aba={economico:'#aba-cotacao',lucro_maximo:'#aba-lucro',analise_completa:'#aba-mercado'}[m&&m.id];
+    const hash=location.hash.slice(1);
+    const pedida=['cotacao','lucro','mercado','parametros'].includes(hash)?'#aba-'+hash:null;
+    ativar($(pedida||aba||'#aba-cotacao'),false);
+  }catch{$('#modoAtivo').textContent='Modo: não carregado'}
+  await comEstado('#parametros','Carregando parâmetros…',async el=>{PARAMS=await api('/api/parametros');el.replaceChildren(renderParametros(PARAMS));preencherCanais()});
+  $('#mercadoItens').append(linhaItem());$('#lucroProdutos').append(linhaProduto());
+  preencherSkus();carregarFontes();carregarRascunhos();
+  const ctx=contextoDoChat();if(!(ctx&&ctx.skus&&ctx.skus.length)){$('#lucroUsarAnalise').checked=false;$('#lucroUsarAnalise').disabled=true}
+}
+if(window.AlfredAuth)AlfredAuth.iniciar({aoEntrar:iniciar,aoSair:()=>location.replace('/app')});
+else iniciar();
+})();
+</script>
+</body>
+</html>

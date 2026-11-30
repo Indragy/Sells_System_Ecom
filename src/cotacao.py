@@ -13,6 +13,7 @@ import csv
 import io
 import math
 
+from documentos import _formatar_moeda as reais
 from nucleo_financeiro import cobertura_dias, custo_desembarcado_unitario
 
 MAX_FORNECEDORES = 30
@@ -169,7 +170,7 @@ def calcular_cotacao(
             capital_parado = round(excedente * unitario, 2)
             alerta = (
                 f"Capital parado: {quantidade} un. deixam {cobertura:.0f} dias de estoque (máximo {cobertura_max:g}); "
-                f"R$ {capital_parado:,.2f} ficariam imobilizados além do necessário."
+                f"{reais(capital_parado)} ficariam imobilizados além do necessário."
             )
         linhas.append(
             {

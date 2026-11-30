@@ -88,6 +88,12 @@ def _veredito(oportunidade: dict) -> str:
         return "indefinido: falta dado para medir a margem"
     if not viab["atinge_margem_minima"]:
         return "não vale entrar: a margem real ao preço de mercado fica abaixo do mínimo"
+    ind = oportunidade["indicadores"]
+    sem_mercado = (
+        not ind["anuncios_concorrentes"] and ind["tendencia_media"] is None and ind["anuncios_pagos_ativos"] is None
+    )
+    if sem_mercado:
+        return "margem ok, mas sem dados de mercado: configure as fontes para confirmar a demanda"
     if oportunidade["score"] >= 50:
         return "vale entrar"
     return "margem ok, mas sinais de mercado fracos: entre com lote pequeno ou espere"

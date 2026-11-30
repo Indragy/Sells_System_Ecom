@@ -30,5 +30,6 @@ Como agir neste modo:
 """,
         ferramentas=("ranquear_produtos", "avaliar_compra", "calcular_cotacao"),
         pontuar=pontuar,
+        ordem=2,
     )
 )

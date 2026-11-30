@@ -23,5 +23,6 @@ Como agir neste modo:
 """,
         ferramentas=("analisar_mercado", "gerar_rascunhos_conteudo", "salvar_rascunho_conteudo", "avaliar_compra"),
         pontuar=pontuar_oportunidade,
+        ordem=3,
     )
 )

@@ -21,7 +21,7 @@ def obter(modo_id: str | None) -> Modo:
 
 
 def listar() -> list[Modo]:
-    return list(_MODOS.values())
+    return sorted(_MODOS.values(), key=lambda m: (m.ordem, m.nome))
 
 
 def prompt_do_modo(modo: Modo) -> str:

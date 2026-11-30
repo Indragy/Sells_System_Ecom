@@ -17,6 +17,13 @@ dados antes de aparecer (`src/validador_ia.py`); se não bater, sai a versão
 calculada. Sem a IA (fora do ar, sem chave ou teto de gasto do dia), o
 Alfred entrega o plano só com as contas.
 
+**Modos do Alfred.** No topo do chat você escolhe o modo: **Econômico**
+(menor custo por unidade, com calculadora de cotação), **Lucro Máximo**
+(ranking por rentabilidade real, projeção de caixa e bloqueio de compras
+arriscadas) ou **Análise Completa** (mercado, tendências e rascunhos de
+conteúdo por fontes oficiais ou autorizadas). Ferramentas em `/ferramentas`.
+Detalhes em `docs/MODOS.md`.
+
 Documentos de referência: operação e falhas (`docs/OPERACAO.md`),
 desempenho (`docs/DESEMPENHO.md`), plano de saída de fornecedores
 (`docs/PLANO_DE_SAIDA.md`), decisões de arquitetura (`docs/adr/`),
@@ -27,7 +34,11 @@ licenças (`LICENSE`, rascunho; `docs/LICENCAS_TERCEIROS.md`).
 ```
 /api/index.py        monta o app FastAPI (valida configuração, proteções, rotas)
 /src
-  rotas/             rotas HTTP por assunto (chat, análises/exportação, conta, histórico, páginas, voz)
+  rotas/             rotas HTTP por assunto (chat, análises/exportação, conta, histórico, páginas, voz, modos)
+  modos/             Modos do Alfred: um arquivo por modo, registrados em modos/registro.py
+  nucleo_financeiro.py  contas dos modos (custo desembarcado, lucro real, payback, caixa semanal)
+  parametros_financeiros.py  taxas por canal e limites da empresa (editáveis na interface)
+  cotacao.py, lucro_maximo.py, mercado/, ferramentas_modos.py  modos Econômico, Lucro Máximo e Análise Completa
   fontes/            FonteDeDados: planilhas (em produção) e base dos adaptadores de marketplace
   ingest.py          leitura e validação das planilhas (rejeição por linha, cabeçalho, ";", duplicados)
   analysis.py        regras de compra (cobertura, ponto de pedido, MOQ/caixa, Full por canal, fornecedor)

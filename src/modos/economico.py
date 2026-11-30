@@ -29,5 +29,6 @@ Como agir neste modo:
 """,
         ferramentas=("calcular_cotacao",),
         pontuar=pontuar,
+        ordem=1,
     )
 )

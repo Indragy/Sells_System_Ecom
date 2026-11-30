@@ -94,8 +94,9 @@ def test_sem_nenhuma_fonte_o_pipeline_avisa_e_segue(monkeypatch):
     assert r["confianca"] == "baixa"
     op = r["oportunidades"][0]
     assert op["indicadores"]["anuncios_concorrentes"] == 0
-    # viabilidade sai pelo preço do usuário mesmo sem fonte
+    # viabilidade sai pelo preço do usuário mesmo sem fonte, mas sem mercado não diz "vale entrar"
     assert op["viabilidade"]["calculada"] and op["viabilidade"]["origem_preco"] == "informado pelo usuário"
+    assert "sem dados de mercado" in op["veredito"]
 
 
 def test_pipeline_cruza_concorrencia_tendencia_e_margem(monkeypatch):

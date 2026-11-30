@@ -84,6 +84,12 @@ def dashboard_page() -> FileResponse:
     return FileResponse(PUBLIC_DIR / "dashboard.html")
 
 
+@router.get("/ferramentas")
+def ferramentas_page() -> FileResponse:
+    """Ferramentas dos Modos do Alfred: cotação, lucro e projeção, mercado e parâmetros."""
+    return FileResponse(PUBLIC_DIR / "ferramentas.html")
+
+
 @router.get("/manifest.json")
 def manifest() -> FileResponse:
     return FileResponse(PUBLIC_DIR / "manifest.json", media_type="application/manifest+json")

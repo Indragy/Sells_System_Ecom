@@ -23,6 +23,8 @@ class Modo:
     ferramentas: tuple[str, ...] = ()
     # Pontuação de um item para ordenar recomendações deste modo: maior é melhor.
     pontuar: Callable[[dict, dict], float] = field(default=lambda item, parametros: 0.0, compare=False)
+    # Posição no seletor da interface (menor primeiro).
+    ordem: int = 100
 
     def ferramentas_permitidas(self) -> tuple[str, ...]:
         return FERRAMENTAS_BASE + self.ferramentas

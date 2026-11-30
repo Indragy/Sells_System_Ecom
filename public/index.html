@@ -247,6 +247,15 @@ svg.icon {
 .chat-head p {
   display:none; margin:5px 0 0; color:var(--muted); font-size:13px;
 }
+/* Seletor de modo do Alfred (topo do chat): modo ativo sempre visível. */
+.modo-alfred { display:flex; flex-direction:column; gap:4px; min-width:0; }
+.modo-alfred label { font:500 11px/1.2 var(--mono); letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
+.modo-alfred select {
+  font:500 14px/1.3 var(--sans); color:var(--ink); background:var(--surface2);
+  border:1px solid var(--control-line); border-radius:10px; padding:8px 30px 8px 10px; max-width:240px; min-height:40px;
+}
+.modo-alfred select:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+.modo-alfred small { color:var(--muted); font-size:12px; max-width:260px; }
 .workspace-label {
   display:none; align-items:center; gap:8px; color:var(--muted);
   font:12px var(--mono); white-space:nowrap;
@@ -821,6 +830,10 @@ details th,details td,.history th,.history td {
         title="Dashboard do banco de dados">
         <svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg>
       </a>
+      <a class="iconbtn" href="/ferramentas" aria-label="Abrir ferramentas dos modos"
+        title="Cotação, lucro e projeção, mercado e parâmetros">
+        <svg class="icon" aria-hidden="true"><use href="#i-chart"/></svg>
+      </a>
       <button class="iconbtn mobile-insights" id="panelButton" type="button"
         aria-label="Abrir análise" aria-expanded="false"
         aria-controls="insights" title="Análise">
@@ -849,6 +862,13 @@ details th,details td,.history th,.history td {
         <div class="eyebrow">Seu agente de compras</div>
         <h1 id="chatTitle">Conversa com Alfred</h1>
         <p>Vendas, estoque e fornecedores. Uma decisão bem informada.</p>
+      </div>
+      <div class="modo-alfred">
+        <label for="modoAlfred">Modo do Alfred</label>
+        <select id="modoAlfred" aria-describedby="modoAlfredDescricao">
+          <option value="economico">Alfred Econômico</option>
+        </select>
+        <small id="modoAlfredDescricao" aria-live="polite">Carregando modos…</small>
       </div>
       <div class="workspace-label">
         <svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>
@@ -1375,6 +1395,36 @@ async function baixarExportado(formato,d) {
   setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
 
+/* Modos do Alfred: seletor no topo do chat. A lista vem de /api/modos
+   (registro no servidor); a escolha fica neste navegador e vai em cada
+   mensagem como modo_alfred. */
+const ModoAlfred=(()=>{
+  const CHAVE='alfred-modo';
+  const sel=$('#modoAlfred'), desc=$('#modoAlfredDescricao');
+  let lista=[];
+  const guardado=()=>{try{return localStorage.getItem(CHAVE)}catch{return null}};
+  function mostrar(){
+    const m=lista.find(x=>x.id===sel.value);
+    desc.textContent=m?m.descricao:'';
+    try{localStorage.setItem(CHAVE,sel.value)}catch{}
+  }
+  async function carregar(){
+    try{
+      const r=await fetch('/api/modos');
+      if(!r.ok)throw new Error(String(r.status));
+      const d=await r.json();lista=d.modos||[];
+      sel.replaceChildren(...lista.map(m=>new Option(m.nome,m.id)));
+      sel.value=lista.some(m=>m.id===guardado())?guardado():d.padrao;
+      mostrar();
+    }catch{
+      desc.textContent='Não consegui carregar os modos; usando o Econômico.';
+    }
+  }
+  sel.addEventListener('change',mostrar);
+  carregar();
+  return {atual:()=>sel.value||'economico'};
+})();
+
 /* Chat: contrato original de FormData e tratamento de erros. */
 async function send() {
   if(busy)return;
@@ -1396,6 +1446,7 @@ async function send() {
   batch.forEach(f=>body.append('files',f));
   body.append('history',JSON.stringify(history));
   body.append('analysis_context',JSON.stringify(context));
+  body.append('modo_alfred',ModoAlfred.atual());
 
   try {
     let r=await enviarMensagem(body);

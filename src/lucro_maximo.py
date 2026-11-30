@@ -13,6 +13,8 @@ from __future__ import annotations
 import math
 
 import parametros_financeiros as pf
+from documentos import _formatar_moeda as reais
+from documentos import _formatar_percentual as percentual
 from nucleo_financeiro import (
     giro,
     lucro_unitario_real,
@@ -167,16 +169,17 @@ def avaliar_produto(produto: dict, parametros: dict) -> dict:
     if margem_min is None:
         lacunas.append("margem mínima não configurada: regra de margem não aplicada")
     elif lucro["margem_percentual"] is None or lucro["margem_percentual"] < margem_min:
-        bloqueios.append(f"margem real de {lucro['margem_percentual'] or 0:.1f}% abaixo do mínimo de {margem_min:g}%")
+        margem_real = percentual(lucro["margem_percentual"] or 0)
+        bloqueios.append(f"margem real de {margem_real}% abaixo do mínimo de {percentual(margem_min)}%")
     if payback_max is None:
         lacunas.append("payback máximo não configurado: regra de payback não aplicada")
     elif payback is None:
         bloqueios.append("o lote não se paga (cada venda não cobre os custos de vender)")
     elif payback > payback_max:
-        bloqueios.append(f"payback de {payback} dias acima do limite de {payback_max:g} dias")
+        bloqueios.append(f"payback de {payback} dias acima do limite de {percentual(payback_max)} dias")
     if menor_caixa < piso_caixa:
         bloqueios.append(
-            f"no cenário conservador o caixa chega a R$ {menor_caixa:,.2f}, abaixo do mínimo de R$ {piso_caixa:,.2f}"
+            f"no cenário conservador o caixa chega a {reais(menor_caixa)}, abaixo do mínimo de {reais(piso_caixa)}"
         )
 
     ajustes = _ajustes(
@@ -232,11 +235,11 @@ def _ajustes(*, bloqueios, quantidade, custo, preco, custos, margem_min, projeta
         if fracao > 0:
             preco_min = (custo + fixos) / fracao
             if preco_min > preco:
-                ajustes.append(f"preço mínimo para {margem_min:g}% de margem: R$ {preco_min:,.2f}")
+                ajustes.append(f"preço mínimo para {percentual(margem_min)}% de margem: {reais(preco_min)}")
             custo_max = preco * fracao - fixos
             if custo_max < custo:
                 if custo_max > 0:
-                    ajustes.append(f"outro fornecedor com custo desembarcado até R$ {custo_max:,.2f}/un.")
+                    ajustes.append(f"outro fornecedor com custo desembarcado até {reais(custo_max)}/un.")
                 else:
                     ajustes.append("a este preço nenhum custo de compra atinge a margem mínima")
     if projetar(quantidade) < piso_caixa:
