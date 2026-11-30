@@ -10,6 +10,7 @@ from fastapi import APIRouter, File, Form, Header, UploadFile
 from fastapi.responses import JSONResponse
 
 import cota_ia
+import modos
 from ai_report import (
     _formatar_percentual,
     aplicar_teto_orcamento,
@@ -57,6 +58,7 @@ async def chat(
     files: list[UploadFile] = File(default=[]),
     history: str = Form("[]"),
     analysis_context: str = Form("null"),
+    modo_alfred: str = Form(""),
     authorization: str | None = Header(default=None),
 ) -> JSONResponse:
     # Orçamento de tempo do pedido (item 15): conta desde a chegada, inclui
@@ -218,6 +220,7 @@ async def chat(
             prazo=prazo_ia,
             permitir_ia=not cota_ia.excedeu(usuario.tenant_id),
             empresa=usuario.tenant_id,
+            modo=modo_alfred,
         )
     except Exception as exc:  # noqa: BLE001 — falha aqui é registrada e nunca derruba o fluxo principal
         # O detalhe vai só para o registro do servidor; o cliente recebe uma
@@ -312,6 +315,7 @@ async def chat(
             "documents": [{"name": nome, "content": conteudo} for nome, conteudo in documentos.items()],
             "analysis_context": assinar(payload, usuario.tenant_id),
             "modo": modo,
+            "modo_alfred": modos.obter(modo_alfred).id,
             "uso_ia": uso_ia or None,
         }
     )

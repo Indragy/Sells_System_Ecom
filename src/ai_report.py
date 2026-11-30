@@ -24,6 +24,8 @@ import time
 
 import pandas as pd
 
+import ferramentas_modos
+import modos
 import rag
 from analysis import (
     ErroPrecificacao,
@@ -456,6 +458,7 @@ def gerar_resposta_chat(
     prazo: float | None = None,
     permitir_ia: bool = True,
     empresa: str | None = None,
+    modo: str | None = None,
 ) -> tuple[str, dict[str, str], str | None, dict | None]:
     """Responde uma mensagem de chat. `payload` é o resultado já calculado
     (de planilhas recém-enviadas nesta mensagem, ou de uma análise anterior
@@ -532,6 +535,11 @@ def gerar_resposta_chat(
     payload_atual = payload
     cliente = None
     plano_cliente = None
+    # Modo do Alfred: muda o objetivo (prompt) e as ferramentas que a IA vê.
+    modo_ativo = modos.obter(modo)
+    permitidas = modo_ativo.ferramentas_permitidas()
+    ferramentas = [f for f in FERRAMENTAS_CHAT if f["name"] in permitidas]
+    ferramentas += ferramentas_modos.definicoes_permitidas(permitidas)
 
     for _ in range(MAX_RODADAS_TOOL_USE):
         # `prazo` (relógio monotônico) = fim do orçamento de tempo do pedido
@@ -554,9 +562,9 @@ def gerar_resposta_chat(
             resposta = cliente.messages.create(
                 model=modelo,
                 max_tokens=MAX_TOKENS_CHAT,
-                system=_montar_system_chat(),
+                system=_montar_system_chat(modo_ativo),
                 messages=mensagens,
-                tools=FERRAMENTAS_CHAT,
+                tools=ferramentas,
             )
         except anthropic.APIError as exc:
             # IA fora do ar, lenta demais ou recusando: com dados calculados,
@@ -587,7 +595,12 @@ def gerar_resposta_chat(
         for bloco in resposta.content:
             if bloco.type != "tool_use":
                 continue
-            texto_resultado, payload_atual = _executar_ferramenta_chat(bloco.name, bloco.input, payload_atual)
+            if bloco.name not in permitidas:
+                texto_resultado = f"A ferramenta {bloco.name} não faz parte do modo {modo_ativo.nome}."
+            else:
+                texto_resultado = ferramentas_modos.executar(bloco.name, bloco.input, payload_atual, empresa)
+                if texto_resultado is None:
+                    texto_resultado, payload_atual = _executar_ferramenta_chat(bloco.name, bloco.input, payload_atual)
             textos_ferramentas.append(texto_resultado)
             textos_ferramentas.append(json.dumps(bloco.input, ensure_ascii=False))
             resultados.append({"type": "tool_result", "tool_use_id": bloco.id, "content": texto_resultado})

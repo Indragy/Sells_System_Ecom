@@ -225,7 +225,7 @@ com um gestor. Respostas de chat devem ser curtas e objetivas.
    Se nenhum trecho servir, responda sem citar."""
 
 
-def _montar_system_chat() -> list[dict]:
+def _montar_system_chat(modo=None) -> list[dict]:
     """Monta o `system` da chamada de chat como um único bloco cacheado.
 
     O texto (instruções + conhecimento de domínio) é sempre o mesmo entre
@@ -235,7 +235,14 @@ def _montar_system_chat() -> list[dict]:
     """
     # A base de conhecimento não vai mais inteira aqui (eram ~7 mil palavras
     # em toda mensagem): os trechos relevantes chegam por busca (src/rag.py).
-    return [{"type": "text", "text": SYSTEM_PROMPT_CHAT, "cache_control": {"type": "ephemeral"}}]
+    blocos = [{"type": "text", "text": SYSTEM_PROMPT_CHAT, "cache_control": {"type": "ephemeral"}}]
+    if modo is not None:
+        # O texto do modo vem depois do bloco cacheado: trocar de modo não
+        # invalida o cache do prompt principal.
+        from modos import prompt_do_modo
+
+        blocos.append({"type": "text", "text": prompt_do_modo(modo)})
+    return blocos
 
 
 # Tool use de verdade: a IA decide QUAL ferramenta chamar e com QUE parâmetro
