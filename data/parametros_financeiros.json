@@ -1,0 +1,12 @@
+{
+  "_leia_me": "Valores iniciais dos Modos do Alfred. Taxas e limites começam vazios (null) de propósito: o Alfred não inventa comissão nem imposto; enquanto um valor estiver vazio, ele avisa a lacuna. Edite pela tela Ferramentas > Parâmetros.",
+  "canais": {
+    "Shopee": {"comissao_percentual": null, "taxa_fixa_pedido": null, "frete_subsidiado": null, "imposto_venda_percentual": null, "embalagem": null, "cac": null, "provisao_devolucao_percentual": null, "prazo_repasse_dias": null},
+    "Mercado Livre": {"comissao_percentual": null, "taxa_fixa_pedido": null, "frete_subsidiado": null, "imposto_venda_percentual": null, "embalagem": null, "cac": null, "provisao_devolucao_percentual": null, "prazo_repasse_dias": null},
+    "Loja própria": {"comissao_percentual": null, "taxa_fixa_pedido": null, "frete_subsidiado": null, "imposto_venda_percentual": null, "embalagem": null, "cac": null, "provisao_devolucao_percentual": null, "prazo_repasse_dias": null}
+  },
+  "limites": {"margem_minima_percentual": null, "payback_maximo_dias": null, "caixa_minimo": null, "cobertura_maxima_dias": null},
+  "caixa": {"caixa_atual": null, "despesas_fixas_semanais": null},
+  "pesos_score": {"margem": 1, "roi": 1, "giro": 1, "payback": 1, "caixa": 1},
+  "cenarios": {"conservador": 0.7, "base": 1.0, "otimista": 1.3}
+}

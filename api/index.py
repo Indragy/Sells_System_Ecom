@@ -48,7 +48,7 @@ sys.path.insert(0, str(ROOT_DIR / "src"))
 from conta import VARIAVEIS_EMPRESA  # noqa: E402
 from protecao import instalar as instalar_protecao  # noqa: E402
 from registro import registrar  # noqa: E402
-from rotas import analises, chat, conta, historico, paginas, voz  # noqa: E402
+from rotas import analises, chat, conta, historico, modos, paginas, voz  # noqa: E402
 
 
 def _validar_configuracao_producao() -> None:
@@ -117,5 +117,5 @@ _validar_configuracao_producao()
 app = FastAPI(title="Alfred - API")
 instalar_protecao(app, PUBLIC_DIR)
 
-for _modulo in (paginas, conta, voz, chat, analises, historico):
+for _modulo in (paginas, conta, voz, chat, analises, historico, modos):
     app.include_router(_modulo.router)
