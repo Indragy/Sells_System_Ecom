@@ -8,6 +8,7 @@ import json
 from collections.abc import Callable
 
 import cotacao
+import lucro_maximo
 import parametros_financeiros
 
 _FORNECEDORES_SCHEMA = {
@@ -62,7 +63,85 @@ DEFINICOES: dict[str, dict] = {
             "required": ["fornecedores"],
         },
     },
+    "ranquear_produtos": {
+        "name": "ranquear_produtos",
+        "description": (
+            "Ranqueia os SKUs da análise atual pela rentabilidade real (margem, ROI, giro, payback e impacto no "
+            "caixa, com os pesos da empresa), projeta o caixa em 3 cenários e aplica as regras de bloqueio "
+            "(margem mínima, payback máximo, caixa mínimo). Devolve decisão, bloqueios e ajustes calculados. "
+            "Chame quando o usuário quiser saber o que vale mais a pena comprar."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "canal": {"type": "string", "description": "Canal de venda: Shopee, Mercado Livre, Loja própria..."},
+                "skus": {"type": "array", "items": {"type": "string"}, "description": "Só estes SKUs (opcional)."},
+                "limite": {"type": "integer", "description": "Quantos do topo devolver (padrão 10)."},
+            },
+            "required": ["canal"],
+        },
+    },
+    "avaliar_compra": {
+        "name": "avaliar_compra",
+        "description": (
+            "Avalia uma compra com números informados pelo usuário: lucro, margem e ROI reais, payback, projeção "
+            "de caixa (conservador, base, otimista), regras de bloqueio e ajustes. Use só números que o usuário deu "
+            "ou que vieram da análise; o que faltar, pergunte."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "sku": {"type": "string"},
+                "produto": {"type": "string"},
+                "canal": {"type": "string"},
+                "preco_venda": {"type": "number"},
+                "custo_desembarcado_unitario": {"type": "number"},
+                "quantidade": {"type": "number"},
+                "demanda_diaria": {"type": "number"},
+                "estoque_atual": {"type": "number"},
+                "lead_time_dias": {"type": "number"},
+                "prazo_pagamento_dias": {"type": "number"},
+            },
+            "required": ["canal", "preco_venda", "custo_desembarcado_unitario", "quantidade", "demanda_diaria"],
+        },
+    },
 }
+
+# A IA lê um resumo (sem a projeção semana a semana inteira, que vai para o painel).
+_CAMPOS_RESUMO_LUCRO = (
+    "posicao",
+    "sku",
+    "produto",
+    "score",
+    "decisao",
+    "bloqueios",
+    "ajustes_sugeridos",
+    "margem_percentual",
+    "roi_percentual",
+    "payback_dias",
+    "giro_mensal",
+    "investimento",
+    "quantidade",
+    "menor_caixa_conservador",
+    "premissas",
+    "fonte",
+    "lacunas",
+    "confianca",
+)
+
+
+def resumo_avaliacao(avaliacao: dict) -> dict:
+    return {c: avaliacao.get(c) for c in _CAMPOS_RESUMO_LUCRO if c in avaliacao}
+
+
+def produtos_da_analise(payload: dict | None, canal: str, skus: list[str] | None = None) -> list[dict]:
+    linhas = (payload or {}).get("skus") or []
+    if skus:
+        alvo = {str(s).lower() for s in skus}
+        linhas = [linha for linha in linhas if str(linha.get("sku", "")).lower() in alvo]
+    return [
+        lucro_maximo.produto_da_analise(linha, canal) for linha in linhas if (linha.get("quantidade_sugerida") or 0) > 0
+    ]
 
 
 def sku_do_payload(payload: dict | None, sku: str | None) -> dict | None:
@@ -91,10 +170,35 @@ def _executar_cotacao(entrada: dict, payload: dict | None, parametros: dict) -> 
     )
 
 
+def _executar_ranking(entrada: dict, payload: dict | None, parametros: dict) -> dict:
+    produtos = produtos_da_analise(payload, str(entrada.get("canal") or ""), entrada.get("skus"))
+    if not produtos:
+        return {
+            "ranking": [],
+            "aviso": "Não há SKUs com compra sugerida na análise atual. Envie as planilhas ou use avaliar_compra.",
+        }
+    resultado = lucro_maximo.avaliar_e_ranquear(produtos, parametros)
+    limite = int(entrada.get("limite") or 10)
+    return {
+        "ranking": [resumo_avaliacao(a) for a in resultado["ranking"][:limite]],
+        "total_avaliados": len(resultado["ranking"]),
+        "erros": resultado["erros"],
+    }
+
+
+def _executar_avaliacao(entrada: dict, payload: dict | None, parametros: dict) -> dict:
+    avaliacao = lucro_maximo.avaliar_produto(
+        {**entrada, "fonte": "números informados pelo usuário no chat"}, parametros
+    )
+    return resumo_avaliacao(avaliacao)
+
+
 EXECUTORES: dict[str, Callable[[dict, dict | None, dict], dict]] = {
     "calcular_cotacao": _executar_cotacao,
+    "ranquear_produtos": _executar_ranking,
+    "avaliar_compra": _executar_avaliacao,
 }
-ERROS_DE_ENTRADA = (cotacao.CotacaoInvalida, ValueError)
+ERROS_DE_ENTRADA = (cotacao.CotacaoInvalida, lucro_maximo.ProdutoInvalido, ValueError)
 
 
 def definicoes_permitidas(nomes: tuple[str, ...]) -> list[dict]:

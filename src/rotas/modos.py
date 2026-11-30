@@ -8,8 +8,11 @@ from __future__ import annotations
 from fastapi import APIRouter, Body, Header, HTTPException
 
 import cotacao
+import ferramentas_modos
+import lucro_maximo
 import modos
 import parametros_financeiros
+from contexto_assinado import conferir
 from rotas.comum import _usuario_assinante
 
 router = APIRouter()
@@ -59,3 +62,24 @@ def cotacao_importar(corpo: dict = Body(default={}), authorization: str | None =
     _usuario_assinante(authorization)
     fornecedores, erros = cotacao.importar_cotacoes(str(corpo.get("texto") or ""))
     return {"fornecedores": fornecedores, "erros": erros}
+
+
+@router.post("/api/lucro/ranking")
+def lucro_ranking(corpo: dict = Body(default={}), authorization: str | None = Header(default=None)) -> dict:
+    """Ranking e projeção do modo Lucro Máximo. Produtos vêm do corpo
+    (`produtos`) e/ou da análise atual (`analysis_context`, só se a
+    assinatura do servidor conferir)."""
+    usuario = _usuario_assinante(authorization)
+    parametros = parametros_financeiros.carregar(usuario.tenant_id)
+    canal = str(corpo.get("canal") or "")
+    produtos = [p for p in (corpo.get("produtos") or []) if isinstance(p, dict)][:200]
+    produtos = [{**p, "canal": p.get("canal") or canal} for p in produtos]
+    contexto = conferir(corpo.get("analysis_context"), usuario.tenant_id)
+    if contexto is not None:
+        produtos += ferramentas_modos.produtos_da_analise(contexto, canal, corpo.get("skus"))
+    if not produtos:
+        raise HTTPException(
+            status_code=422,
+            detail="Nenhum produto para avaliar: analise as planilhas no chat ou informe os produtos.",
+        )
+    return lucro_maximo.avaliar_e_ranquear(produtos, parametros)
