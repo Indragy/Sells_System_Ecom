@@ -735,6 +735,29 @@ details th,details td,.history th,.history td {
     transform:none!important;
   }
 }
+/* Toque: abaixo de 16px o iPhone dá zoom ao tocar no campo (fica no fim para valer sobre as regras acima). */
+@media (pointer:coarse) {
+  .modo-alfred select, textarea#messageInput, #vozVoz,
+  .sku-controls input, .sku-controls select, .settings input, .history select { font-size:16px; }
+}
+/* Celular em pé: o seletor de modo ganha a largura toda (o nome não corta). */
+@media (max-width:640px) {
+  .chat-head { flex-wrap:wrap; gap:10px; }
+  .chat-head > div:first-child, .modo-alfred { flex:1 1 100%; }
+  .modo-alfred select { max-width:none; width:100%; }
+  .modo-alfred small { display:none; }
+}
+/* Celular deitado (tela baixa): cabeçalho compacto, só o seletor de modo,
+   para sobrar altura para a conversa. */
+@media (max-height:520px) and (orientation:landscape) {
+  .chat-head { padding:6px 20px; }
+  .chat-head > div:first-child, .modo-alfred small, .workspace-label { display:none; }
+  .modo-alfred { flex-direction:row; align-items:center; gap:10px; }
+  .modo-alfred select { min-height:36px; padding-top:4px; padding-bottom:4px; }
+  :root { --header-h:52px; }
+  .composer { padding-top:8px; padding-bottom:8px; }
+  .hint, .upload-help { display:none; }
+}
 </style>
 <link rel="stylesheet" href="/alfred-ui.css">
 </head>
@@ -922,7 +945,7 @@ details th,details td,.history th,.history td {
             <li><b>Pergunte</b> o que quiser, por exemplo: "o que eu preciso comprar esta semana?".</li>
           </ol>
           <div class="guia-acoes">
-            <a href="/ajuda" target="_blank" rel="noopener">Ver a ajuda completa</a>
+            <a class="ui-toque" href="/ajuda" target="_blank" rel="noopener">Ver a ajuda completa</a>
             <button class="softbtn" type="button" id="guiaFechar">Entendi</button>
           </div>
         </section>

@@ -90,7 +90,7 @@ footer nav { gap:16px; }
 .balao.voce { border-radius:12px 12px 4px 12px; margin-left:auto; max-width:85%; background:rgba(200,121,58,.12); border-color:rgba(200,121,58,.3); }
 .reco { border:1px solid rgba(200,121,58,.35); border-radius:12px; padding:14px; }
 .reco h4 { margin:0 0 10px; font:500 16px/1.3 var(--serif); }
-.metricas { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+.metricas { display:grid; grid-template-columns:repeat(auto-fit,minmax(86px,1fr)); gap:8px; }
 .metricas div { background:var(--surface2); border-radius:10px; padding:10px; }
 .metricas small { display:block; color:var(--muted); font-size:11.5px; }
 .metricas strong { font:500 18px var(--serif); color:var(--ink); font-variant-numeric:tabular-nums; }
@@ -114,7 +114,8 @@ footer nav { gap:16px; }
 .final .wrap { background:radial-gradient(120% 140% at 50% 0%, rgba(200,121,58,.16), transparent 60%), var(--surface);
   border:1px solid var(--line); border-radius:22px; padding:56px 24px; }
 .final { border-top:0; }
-@media (max-width:900px) { .hero { grid-template-columns:1fr; padding:64px 16px 48px; } }
+@media (max-width:900px) { .hero { grid-template-columns:minmax(0,1fr); padding:64px 16px 48px; } }
+@media (max-width:380px) { .previa { padding:14px; } .botao { width:100%; } }
 @media (prefers-reduced-motion:reduce) { .digitando i { animation:none; } .barra i { transition:none; width:var(--valor); } }
 </style>
 <link rel="stylesheet" href="/alfred-ui.css">
@@ -124,8 +125,8 @@ footer nav { gap:16px; }
   <div class="wrap topo">
     <a class="marca" href="/"><i aria-hidden="true">a.</i><span>alfred</span></a>
     <nav aria-label="Principal">
-      <a class="link" href="#como-funciona">Como funciona</a>
-      <a class="link" href="/ajuda">Ajuda</a>
+      <a class="link ui-toque" href="#como-funciona">Como funciona</a>
+      <a class="link ui-toque" href="/ajuda">Ajuda</a>
       <a class="botao secundario" href="/app">Entrar</a>
     </nav>
   </div>
@@ -232,7 +233,7 @@ footer nav { gap:16px; }
 <footer>
   <div class="wrap">
     <span>© Alfred · Inteligência de compras</span>
-    <nav aria-label="Rodapé"><a href="/ajuda">Ajuda</a><a href="/termos">Termos de Uso</a><a href="/privacidade">Privacidade</a></nav>
+    <nav aria-label="Rodapé"><a class="ui-toque" href="/ajuda">Ajuda</a><a class="ui-toque" href="/termos">Termos de Uso</a><a class="ui-toque" href="/privacidade">Privacidade</a></nav>
   </div>
 </footer>
 <script src="/alfred-ui.js" defer></script>

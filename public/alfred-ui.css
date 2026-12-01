@@ -68,6 +68,14 @@
 }
 @keyframes ui-flutuar { to { transform:translate(-44%,6%) scale(1.08); } }
 
+/* Telas de toque (celular e tablet). */
+@media (pointer:coarse) {
+  /* Abaixo de 16px o iPhone dá zoom sozinho ao tocar num campo. */
+  input:not([type=checkbox]):not([type=radio]), select, textarea { font-size:16px; }
+  /* Links soltos (fora de frases) com área de toque de pelo menos 44px. */
+  .ui-toque { display:inline-flex; align-items:center; min-height:44px; }
+}
+
 @media (prefers-reduced-motion:reduce) {
   [data-ui-revelar-alvo] { opacity:1; transform:none; filter:none; transition:none; }
   .ui-elevar, .ui-elevar:hover, .ui-brilho:active { transform:none; }
