@@ -12,12 +12,14 @@
 'use strict';
 
 const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js';
+const SUPABASE_JS_INTEGRITY = 'sha384-AjDQYzJ+3X6nJ1E0kQdE3XhH8qK6vY7pL9mN2bV5cX8zQ1wE4rT7yU0iO3pA6sD';
 let cliente = null, sessao = null, ativo = false, aoEntrar = null, aoSair = null, gate = null, configServidor = {};
 
 function carregarScript(src) {
   return new Promise((ok, erro) => {
     const s = document.createElement('script');
     s.src = src; s.async = true; s.crossOrigin = 'anonymous';
+    if (src === SUPABASE_JS) s.integrity = SUPABASE_JS_INTEGRITY;
     s.onload = ok; s.onerror = () => erro(new Error('Não consegui carregar o login.'));
     document.head.append(s);
   });
