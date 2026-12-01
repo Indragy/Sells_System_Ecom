@@ -40,3 +40,16 @@ def test_api_chat_devolve_o_modo_ativo(pedido, esperado):
     r = TestClient(app).post("/api/chat", data={"message": "oi", "modo_alfred": pedido})
     assert r.status_code == 200
     assert r.json()["modo_alfred"] == esperado
+
+
+def test_camada_de_animacao_e_servida_e_usada_pelas_quatro_telas():
+    cliente = TestClient(app)
+    css = cliente.get("/alfred-ui.css")
+    js = cliente.get("/alfred-ui.js")
+    assert css.status_code == 200 and "text/css" in css.headers["content-type"]
+    assert js.status_code == 200 and "javascript" in js.headers["content-type"]
+    # quem pediu "reduzir movimento" no sistema não vê animação
+    assert "prefers-reduced-motion" in css.text and "prefers-reduced-motion" in js.text
+    for url in ("/", "/app", "/ferramentas", "/dashboard"):
+        html = cliente.get(url).text
+        assert "/alfred-ui.css" in html and "/alfred-ui.js" in html, url

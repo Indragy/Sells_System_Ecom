@@ -100,6 +100,17 @@ def auth_js() -> FileResponse:
     return FileResponse(PUBLIC_DIR / "auth.js", media_type="application/javascript")
 
 
+@router.get("/alfred-ui.css")
+def alfred_ui_css() -> FileResponse:
+    """Acabamento e animações compartilhados pelas telas."""
+    return FileResponse(PUBLIC_DIR / "alfred-ui.css", media_type="text/css")
+
+
+@router.get("/alfred-ui.js")
+def alfred_ui_js() -> FileResponse:
+    return FileResponse(PUBLIC_DIR / "alfred-ui.js", media_type="application/javascript")
+
+
 @router.get("/sw.js")
 def service_worker() -> FileResponse:
     return FileResponse(PUBLIC_DIR / "sw.js", media_type="application/javascript")

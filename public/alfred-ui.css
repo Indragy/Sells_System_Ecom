@@ -1,0 +1,76 @@
+/* Camada de acabamento e movimento compartilhada pelas telas do Alfred.
+   Só age onde a página pede (atributos data-ui-* no <body>, aplicados por
+   /alfred-ui.js) — nunca muda classes que as telas já usam. Usa as cores de
+   cada página (var(--accent) etc.), com valores de reserva. */
+
+:root { --ui-ease:cubic-bezier(.22,.68,0,1); --ui-acento:var(--accent,#C8793A); }
+
+/* Entrada: sobe, aparece e desfoca para nítido, em sequência (--ui-atraso). */
+[data-ui-revelar-alvo] {
+  opacity:0; transform:translateY(18px) scale(.985); filter:blur(5px);
+  transition:opacity .7s var(--ui-ease), transform .8s var(--ui-ease), filter .7s var(--ui-ease);
+  transition-delay:var(--ui-atraso,0ms);
+}
+[data-ui-revelar-alvo].ui-revelado { opacity:1; transform:none; filter:none; }
+
+/* Cartões que respondem ao cursor: elevam, ganham brilho quente na borda e
+   um reflexo que segue o mouse (--ui-x/--ui-y). */
+.ui-elevar { transition:transform .35s var(--ui-ease), box-shadow .35s var(--ui-ease), border-color .35s; }
+.ui-elevar:hover {
+  transform:translateY(-4px);
+  border-color:color-mix(in srgb, var(--ui-acento) 45%, transparent);
+  box-shadow:0 22px 48px -26px color-mix(in srgb, var(--ui-acento) 55%, transparent), 0 2px 6px rgba(0,0,0,.18);
+  /* Reflexo por cima da cor de fundo do próprio cartão, sem tocar nos filhos. */
+  background-image:radial-gradient(420px circle at var(--ui-x,50%) var(--ui-y,0%), color-mix(in srgb, var(--ui-acento) 12%, transparent), transparent 60%);
+}
+
+/* Botões principais: reflexo de luz que atravessa e leve afundar ao clicar. */
+.ui-brilho { position:relative; overflow:hidden; isolation:isolate; transition:transform .2s var(--ui-ease), box-shadow .3s; }
+.ui-brilho::after {
+  content:''; position:absolute; inset:0; z-index:-1; pointer-events:none;
+  background:linear-gradient(110deg, transparent 30%, rgba(255,255,255,.38) 50%, transparent 70%);
+  transform:translateX(-120%);
+}
+.ui-brilho:hover { box-shadow:0 10px 28px -12px color-mix(in srgb, var(--ui-acento) 80%, transparent); }
+.ui-brilho:hover::after { animation:ui-reflexo .9s var(--ui-ease); }
+.ui-brilho:active { transform:scale(.97); }
+@keyframes ui-reflexo { to { transform:translateX(120%); } }
+
+/* Carregando: faixa de luz que corre no bloco (sensação de trabalho real). */
+.ui-carregando { position:relative; overflow:hidden; }
+.ui-carregando::after {
+  content:''; position:absolute; inset:0; pointer-events:none;
+  background:linear-gradient(100deg, transparent 20%, color-mix(in srgb, var(--ui-acento) 14%, transparent) 50%, transparent 80%);
+  animation:ui-varrer 1.4s linear infinite;
+}
+@keyframes ui-varrer { from { transform:translateX(-100%); } to { transform:translateX(100%); } }
+
+/* Gráficos: as linhas se desenham da esquerda para a direita. */
+.ui-tracar { stroke-dasharray:1; stroke-dashoffset:1; animation:ui-desenhar 1.6s var(--ui-ease) forwards; }
+.ui-tracar:nth-of-type(2) { animation-delay:.12s; } .ui-tracar:nth-of-type(3) { animation-delay:.24s; }
+.ui-tracar:nth-of-type(4) { animation-delay:.36s; }
+@keyframes ui-desenhar { to { stroke-dashoffset:0; } }
+
+/* Conteúdo que acaba de chegar (resultado, troca de aba, confirmação). */
+.ui-chegou { animation:ui-chegar .55s var(--ui-ease) both; }
+@keyframes ui-chegar { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:none; } }
+.ui-sucesso { animation:ui-pulsar .6s var(--ui-ease) both; }
+@keyframes ui-pulsar { 0% { transform:scale(.92); opacity:0; } 60% { transform:scale(1.03); opacity:1; } 100% { transform:scale(1); } }
+
+/* Halo quente e lento atrás de áreas de destaque. */
+/* overflow-x:clip: no celular o brilho é mais largo que a tela e faria a página rolar de lado. */
+.ui-halo { position:relative; isolation:isolate; overflow-x:clip; }
+.ui-halo::before {
+  content:''; position:absolute; z-index:-1; pointer-events:none; width:min(720px,90vw); aspect-ratio:1;
+  left:var(--ui-halo-x,60%); top:var(--ui-halo-y,-10%); transform:translate(-50%,0);
+  background:radial-gradient(circle, color-mix(in srgb, var(--ui-acento) 26%, transparent), transparent 62%);
+  filter:blur(30px); animation:ui-flutuar 14s ease-in-out infinite alternate;
+}
+@keyframes ui-flutuar { to { transform:translate(-44%,6%) scale(1.08); } }
+
+@media (prefers-reduced-motion:reduce) {
+  [data-ui-revelar-alvo] { opacity:1; transform:none; filter:none; transition:none; }
+  .ui-elevar, .ui-elevar:hover, .ui-brilho:active { transform:none; }
+  .ui-brilho:hover::after, .ui-carregando::after, .ui-halo::before, .ui-chegou, .ui-sucesso { animation:none; }
+  .ui-tracar { animation:none; stroke-dashoffset:0; }
+}

@@ -42,6 +42,8 @@ header h1 { font:400 22px/1.2 var(--serif); margin:0; flex:1 1 auto; }
 main { max-width:1180px; margin:0 auto; padding:18px 16px 60px; }
 [role=tablist] { display:flex; gap:6px; flex-wrap:wrap; border-bottom:1px solid var(--line); margin-bottom:18px; }
 [role=tab] { font:600 14px var(--sans); color:var(--muted); background:none; border:0; border-bottom:2px solid transparent; padding:10px 12px; min-height:44px; cursor:pointer; }
+[role=tab] { transition:color .25s, border-color .35s; }
+[role=tab]:hover { color:var(--ink); }
 [role=tab][aria-selected=true] { color:var(--ink); border-bottom-color:var(--accent); }
 section[role=tabpanel] { display:grid; gap:16px; }
 /* Itens de grid encolhem: tabela larga rola dentro do cartão, não a página. */
@@ -90,8 +92,9 @@ details summary { cursor:pointer; color:var(--accent-text); min-height:32px; }
 .rascunho header { padding:0; border:0; gap:8px; }
 .rascunho strong { flex:1; }
 </style>
+<link rel="stylesheet" href="/alfred-ui.css">
 </head>
-<body>
+<body data-ui-revelar="header > *, [role=tablist], section[role=tabpanel] > .card, #cotResultado > *, #lucroResultado > *, #lucroDetalhe > *, #mercadoResultado > *, .rascunho" data-ui-elevar=".card, .rascunho, .fornecedor" data-ui-brilho="button.primario">
 <header>
   <a href="/app">← Voltar ao chat</a>
   <h1>Ferramentas dos modos</h1>
@@ -201,6 +204,7 @@ details summary { cursor:pointer; color:var(--accent-text); min-height:32px; }
 </main>
 
 <script src="/auth.js"></script>
+<script src="/alfred-ui.js" defer></script>
 <script>
 (()=>{'use strict';
 const $=s=>document.querySelector(s);
@@ -222,7 +226,7 @@ function h(tag,attrs,...filhos){
   for(const f of filhos.flat()){ if(f!=null&&f!==false)e.append(f instanceof Node?f:String(f)); }
   return e;
 }
-const estado=(texto,tipo)=>h('div',{class:'estado'+(tipo?' '+tipo:''),role:tipo==='erro'?'alert':null},texto);
+const estado=(texto,tipo)=>h('div',{class:'estado'+(tipo?' '+tipo:'')+(tipo==='carregando'?' ui-carregando':''),role:tipo==='erro'?'alert':null},texto);
 const lista=itens=>itens&&itens.length?h('ul',{class:'compacta'},itens.map(i=>h('li',{},i))):h('p',{class:'muted'},'Nenhuma.');
 
 async function api(url,opcoes={}){
@@ -264,7 +268,7 @@ function contextoDoChat(){
 /* Abas acessíveis (setas, Home, End). */
 const abas=[...document.querySelectorAll('[role=tab]')];
 function ativar(aba,focar=true){
-  abas.forEach(a=>{const sel=a===aba;a.setAttribute('aria-selected',sel);a.tabIndex=sel?0:-1;$('#'+a.getAttribute('aria-controls')).hidden=!sel});
+  abas.forEach(a=>{const sel=a===aba,p=$('#'+a.getAttribute('aria-controls'));a.setAttribute('aria-selected',sel);a.tabIndex=sel?0:-1;p.hidden=!sel;if(sel){p.classList.remove('ui-chegou');void p.offsetWidth;p.classList.add('ui-chegou')}});
   if(focar)aba.focus();try{history.replaceState(null,'','#'+aba.id.replace('aba-',''))}catch{}
 }
 abas.forEach((a,i)=>{
@@ -292,7 +296,7 @@ async function decidir(item,decisao,saida){
   saida.replaceChildren(estado('Registrando a decisão…','carregando'));
   try{
     await api('/api/decisoes',{method:'POST',body:JSON.stringify(corpo)});
-    saida.replaceChildren(h('p',{class:'ok',role:'status'},decisao==='aceitou'
+    saida.replaceChildren(h('p',{class:'ok ui-sucesso',role:'status'},decisao==='aceitou'
       ?'Aprovado e registrado. A compra em si continua sendo feita por você, fora do Alfred.'
       :'Ajuste registrado.'));
   }catch(e){saida.replaceChildren(estado('Não consegui registrar: '+e.message,'erro'))}
@@ -419,7 +423,7 @@ function grafico(projecao,semCompra){
   for(const s of series){
     const p=document.createElementNS(ns,'polyline');
     p.setAttribute('points',s.v.map((v,i)=>`${x(i)},${y(v)}`).join(' '));
-    p.setAttribute('fill','none');p.setAttribute('stroke',s.cor);p.setAttribute('stroke-width','2.2');
+    p.setAttribute('fill','none');p.setAttribute('stroke',s.cor);p.setAttribute('stroke-width','2.2');p.setAttribute('pathLength','1');p.setAttribute('class','ui-tracar');
     if(s.tracejado)p.setAttribute('stroke-dasharray','6 4');svg.append(p);
   }
   const legenda=h('div',{class:'legenda'},series.map(s=>h('span',{},h('i',{style:`background:${s.cor}`}),s.nome)));
@@ -567,7 +571,7 @@ function renderParametros(p){
     h('div',{class:'acoes'},h('button',{type:'button',class:'primario',onclick:async()=>{
       saida.replaceChildren(estado('Salvando…','carregando'));
       try{PARAMS=await api('/api/parametros',{method:'PUT',body:JSON.stringify(lerParametros())});
-        saida.replaceChildren(h('p',{class:'ok',role:'status'},'Parâmetros salvos.'));preencherCanais()}
+        saida.replaceChildren(h('p',{class:'ok ui-sucesso',role:'status'},'Parâmetros salvos.'));preencherCanais()}
       catch(e){saida.replaceChildren(estado('Não salvei: '+e.message,'erro'))}}},'Salvar parâmetros')),saida);
 }
 function lerParametros(){

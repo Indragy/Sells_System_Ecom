@@ -33,6 +33,9 @@
     .page-head h1{font:400 30px/1.2 var(--serif);margin:5px 0}
     .page-head p{color:var(--muted);margin:0;font-size:12px}
     .state{border:1px dashed var(--line);border-radius:18px;background:var(--surface);padding:36px;text-align:center;color:var(--muted);font-size:13px;line-height:1.7}
+    #content{margin-top:16px}
+    /* Ícone de gráfico no aviso de "sem dados" (cor do tema, via máscara). */
+    .state::before{content:'';display:block;width:44px;height:44px;margin:0 auto 14px;border-radius:12px;background:var(--accent);opacity:.85;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20V10M10 20V4M16 20v-7M22 20H2'/%3E%3C/svg%3E") center/24px no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20V10M10 20V4M16 20v-7M22 20H2'/%3E%3C/svg%3E") center/24px no-repeat}
     .state strong{display:block;color:var(--ink);font-size:15px;margin-bottom:6px}
     section{margin-top:30px}
     .section-title{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:14px}
@@ -75,8 +78,9 @@
     @media(max-width:900px){.kpis{grid-template-columns:1fr 1fr}.grid-2{grid-template-columns:1fr}main{padding:20px 16px 60px}.top{padding:0 16px}}
     @media(max-width:520px){.kpis{grid-template-columns:1fr}}
   </style>
+<link rel="stylesheet" href="/alfred-ui.css">
 </head>
-<body>
+<body data-ui-revelar=".page-head > *, .filtro-data, .kpi, .section-title, .panel" data-ui-elevar=".kpi, .panel" data-ui-brilho=".btn.primary" data-ui-contar=".kpi strong">
   <header class="top">
     <div class="brand"><div class="mark" aria-hidden="true">a.</div><div><strong>alfred</strong><small>Painel de vendas e decisões</small></div></div>
     <div class="top-actions">
@@ -104,6 +108,7 @@
   </main>
   <div class="tooltip" id="tooltip" role="status" aria-live="polite"></div>
 <script src="/auth.js"></script>
+<script src="/alfred-ui.js" defer></script>
 <script>
 (()=>{'use strict';
 const $=s=>document.querySelector(s);
@@ -178,7 +183,7 @@ function lineChart(serie,seriesConfig){
   seriesConfig.forEach((s,si)=>{
     const pontos=pontosPorSerie[si];
     const path=pontos.map((p,i)=>(i===0?'M':'L')+p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' ');
-    svg.append(svgEl('path',{d:path,fill:'none',stroke:s.cor,'stroke-width':2,'stroke-linecap':'round','stroke-linejoin':'round'}));
+    svg.append(svgEl('path',{d:path,fill:'none',stroke:s.cor,'stroke-width':2,'stroke-linecap':'round','stroke-linejoin':'round',pathLength:1,class:'ui-tracar'}));
     pontos.forEach(p=>svg.append(svgEl('circle',{cx:p[0],cy:p[1],r:3,fill:s.cor,stroke:'var(--surface)','stroke-width':1.5})));
     // rótulo direto no último ponto — cobre a relief rule do aqua e ajuda a ler o valor final sem hover
     const ultimo=pontos[pontos.length-1];

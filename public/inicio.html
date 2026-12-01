@@ -72,10 +72,54 @@ h2 { font:400 clamp(28px,4.5vw,40px)/1.15 var(--serif); margin:0 0 12px; }
 footer { border-top:1px solid var(--line); color:var(--muted); font-size:14px; padding:28px 0 40px; }
 footer .wrap { display:flex; flex-wrap:wrap; gap:14px 22px; justify-content:space-between; }
 footer nav { gap:16px; }
-@media (max-width:620px) { nav a.link { display:none; } .hero { padding:56px 0 40px; } }
+@media (max-width:620px) { nav a.link { display:none; } }
+
+/* --- refinamento visual (identidade quente mantida) --- */
+.hero { display:grid; gap:48px; align-items:center; grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr); padding:96px 16px 72px; }
+.hero h1 em { font-style:italic; }
+.lead { margin-bottom:34px; }
+.confianca { display:flex; flex-wrap:wrap; gap:10px 22px; margin-top:30px; color:var(--muted); font-size:14px; }
+.confianca span { display:inline-flex; align-items:center; gap:8px; }
+.confianca svg, .icone svg { width:18px; height:18px; stroke:var(--accent-text); fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.previa { background:linear-gradient(180deg, rgba(34,29,25,.96), rgba(28,24,21,.96)); border:1px solid var(--line); border-radius:18px;
+  padding:20px; box-shadow:0 40px 80px -40px rgba(0,0,0,.7), 0 0 0 1px rgba(200,121,58,.08) inset; }
+.previa-topo { display:flex; align-items:center; justify-content:space-between; gap:10px; font:500 12px ui-monospace,monospace; color:var(--muted); letter-spacing:.06em; margin-bottom:16px; }
+.previa-topo b { color:var(--accent-text); font-weight:500; }
+.previa-topo { flex-wrap:wrap; } .previa-topo span { white-space:nowrap; }
+.balao { background:var(--surface2); border:1px solid var(--line); border-radius:12px 12px 12px 4px; padding:12px 14px; font-size:14.5px; color:var(--ink); margin-bottom:12px; }
+.balao.voce { border-radius:12px 12px 4px 12px; margin-left:auto; max-width:85%; background:rgba(200,121,58,.12); border-color:rgba(200,121,58,.3); }
+.reco { border:1px solid rgba(200,121,58,.35); border-radius:12px; padding:14px; }
+.reco h4 { margin:0 0 10px; font:500 16px/1.3 var(--serif); }
+.metricas { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+.metricas div { background:var(--surface2); border-radius:10px; padding:10px; }
+.metricas small { display:block; color:var(--muted); font-size:11.5px; }
+.metricas strong { font:500 18px var(--serif); color:var(--ink); font-variant-numeric:tabular-nums; }
+.barra { height:6px; border-radius:99px; background:var(--surface2); margin:12px 0 6px; overflow:hidden; }
+.barra i { display:block; height:100%; width:0; background:linear-gradient(90deg,var(--accent),var(--accent-text)); border-radius:inherit; transition:width 1.6s cubic-bezier(.22,.68,0,1) .5s; }
+.ui-revelado .barra i, .previa.ui-revelado .barra i { width:var(--valor); }
+.nota { font-size:12px; color:var(--muted); margin:10px 0 0; }
+.digitando { display:inline-flex; gap:4px; }
+.digitando i { width:6px; height:6px; border-radius:50%; background:var(--muted); animation:pontinho 1.2s infinite ease-in-out; }
+.digitando i:nth-child(2) { animation-delay:.15s; } .digitando i:nth-child(3) { animation-delay:.3s; }
+@keyframes pontinho { 0%,80%,100% { opacity:.25; transform:translateY(0); } 40% { opacity:1; transform:translateY(-3px); } }
+.eyebrow { display:block; font:500 12px/1 ui-monospace,monospace; letter-spacing:.16em; text-transform:uppercase; color:var(--accent-text); margin-bottom:14px; }
+.icone { display:grid; place-items:center; width:40px; height:40px; border-radius:11px; margin-bottom:14px;
+  background:rgba(200,121,58,.1); border:1px solid rgba(200,121,58,.22); }
+.passos { counter-reset:passo; }
+.passos .cartao { padding-top:26px; }
+.numero { display:grid; place-items:center; width:34px; height:34px; border-radius:50%; margin-bottom:14px;
+  font:500 15px var(--serif); color:var(--on-accent); background:linear-gradient(135deg,var(--accent-text),var(--accent)); }
+.modo h3 { display:flex; align-items:center; gap:10px; }
+.modo .tag { font:500 11px ui-monospace,monospace; color:var(--accent-text); border:1px solid rgba(200,121,58,.35); border-radius:99px; padding:2px 8px; }
+.final .wrap { background:radial-gradient(120% 140% at 50% 0%, rgba(200,121,58,.16), transparent 60%), var(--surface);
+  border:1px solid var(--line); border-radius:22px; padding:56px 24px; }
+.final { border-top:0; }
+@media (max-width:900px) { .hero { grid-template-columns:1fr; padding:64px 16px 48px; } }
+@media (prefers-reduced-motion:reduce) { .digitando i { animation:none; } .barra i { transition:none; width:var(--valor); } }
 </style>
+<link rel="stylesheet" href="/alfred-ui.css">
 </head>
-<body>
+<body data-ui-revelar=".hero > *, h2, .sub, .cartao, .canais span, .final .wrap" data-ui-elevar=".cartao" data-ui-brilho=".botao.primario" data-ui-contar="[data-contar]">
 <header>
   <div class="wrap topo">
     <a class="marca" href="/"><i aria-hidden="true">a.</i><span>alfred</span></a>
@@ -88,52 +132,90 @@ footer nav { gap:16px; }
 </header>
 
 <main>
-  <div class="wrap hero">
-    <span class="selo">Inteligência de compras para e-commerce</span>
-    <h1>Saiba o que comprar, <em>quanto</em> e <em>quando</em>.</h1>
-    <p class="lead">O Alfred lê suas planilhas de vendas, estoque e fornecedores e mostra, SKU por SKU, onde vai faltar produto, onde há dinheiro parado e qual pedido fazer — com os números explicados em linguagem simples.</p>
-    <div class="acoes">
-      <a class="botao primario" href="/app">Criar minha conta</a>
-      <a class="botao secundario" href="#como-funciona">Ver como funciona</a>
+  <div class="wrap hero ui-halo">
+    <div>
+      <span class="selo">Inteligência de compras para e-commerce</span>
+      <h1>Saiba o que comprar, <em>quanto</em> e <em>quando</em>.</h1>
+      <p class="lead">O Alfred lê suas planilhas de vendas, estoque e fornecedores e mostra, SKU por SKU, onde vai faltar produto, onde há dinheiro parado e qual pedido fazer — com os números explicados em linguagem simples.</p>
+      <div class="acoes">
+        <a class="botao primario" href="/app">Criar minha conta</a>
+        <a class="botao secundario" href="#como-funciona">Ver como funciona</a>
+      </div>
+      <div class="confianca">
+        <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5L20 6"/></svg>Contas feitas por código testado</span>
+        <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/></svg>Seus dados isolados por empresa</span>
+        <span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>A decisão é sempre sua</span>
+      </div>
     </div>
+    <aside class="previa" aria-label="Exemplo ilustrativo de uma recomendação do Alfred">
+      <div class="previa-topo"><span><b>alfred</b> · modo Econômico</span><span>exemplo ilustrativo</span></div>
+      <p class="balao voce">Qual fornecedor sai mais barato para a garrafa térmica?</p>
+      <p class="balao"><span class="digitando" aria-hidden="true"><i></i><i></i><i></i></span> Comparei 3 cotações pelo custo desembarcado (preço + frete + impostos).</p>
+      <div class="reco">
+        <h4>Comprar 205 un. do Fornecedor A</h4>
+        <div class="metricas">
+          <div><small>custo/un.</small><strong data-contar>R$ 18,59</strong></div>
+          <div><small>economia</small><strong data-contar>R$ 492,00</strong></div>
+          <div><small>cobertura</small><strong data-contar>45 dias</strong></div>
+        </div>
+        <div class="barra" aria-hidden="true"><i style="--valor:75%"></i></div>
+        <p class="nota">Dentro da cobertura máxima · premissas, fonte e confiança mostradas em cada recomendação</p>
+      </div>
+    </aside>
   </div>
 
   <section id="como-funciona" aria-labelledby="t-como">
     <div class="wrap">
+      <span class="eyebrow">3 passos</span>
       <h2 id="t-como">Como funciona</h2>
       <p class="sub">Sem integração complicada: você exporta as planilhas que já tem e conversa com o Alfred.</p>
-      <div class="grade">
-        <div class="cartao"><span class="passo">1 · Envie</span><h3>As 3 planilhas</h3><p>Vendas, estoque e fornecedores, em CSV ou Excel. Colunas com nomes diferentes são reconhecidas automaticamente.</p></div>
-        <div class="cartao"><span class="passo">2 · Entenda</span><h3>As prioridades</h3><p>O Alfred calcula cobertura, ponto de pedido e estoque de segurança de cada SKU e mostra primeiro o que é urgente.</p></div>
-        <div class="cartao"><span class="passo">3 · Decida</span><h3>O pedido de compra</h3><p>Aceite, ajuste ou recuse cada sugestão. A decisão é sempre sua — o Alfred recomenda e explica o porquê.</p></div>
+      <div class="grade passos">
+        <div class="cartao"><span class="numero" aria-hidden="true">1</span><span class="passo">1 · Envie</span><h3>As 3 planilhas</h3><p>Vendas, estoque e fornecedores, em CSV ou Excel. Colunas com nomes diferentes são reconhecidas automaticamente.</p></div>
+        <div class="cartao"><span class="numero" aria-hidden="true">2</span><span class="passo">2 · Entenda</span><h3>As prioridades</h3><p>O Alfred calcula cobertura, ponto de pedido e estoque de segurança de cada SKU e mostra primeiro o que é urgente.</p></div>
+        <div class="cartao"><span class="numero" aria-hidden="true">3</span><span class="passo">3 · Decida</span><h3>O pedido de compra</h3><p>Aceite, ajuste ou recuse cada sugestão. A decisão é sempre sua — o Alfred recomenda e explica o porquê.</p></div>
       </div>
     </div>
   </section>
 
   <section aria-labelledby="t-recursos">
     <div class="wrap">
+      <span class="eyebrow">Recursos</span>
       <h2 id="t-recursos">O que você recebe</h2>
       <p class="sub">Todo número vem de cálculo determinístico e testado. A IA só explica e organiza — nunca inventa valores.</p>
       <div class="grade">
-        <div class="cartao"><h3>Previsão de demanda</h3><p>Considera tendência, sazonalidade, datas comerciais e promoções, com a confiança de cada previsão.</p></div>
-        <div class="cartao"><h3>Estoque de segurança</h3><p>Calculado pelo histórico de cada SKU e pelo prazo do fornecedor — ou o valor que você definir.</p></div>
-        <div class="cartao"><h3>Capital parado</h3><p>Quanto dinheiro está em estoque e quanto está em excesso, para você liberar caixa.</p></div>
-        <div class="cartao"><h3>Prova de resultado</h3><p>Simulação no seu próprio histórico de quanto o Alfred teria evitado em ruptura e excesso.</p></div>
-        <div class="cartao"><h3>Relatórios prontos</h3><p>Plano de compras em PDF, Excel ou CSV, para enviar ao fornecedor ou ao financeiro.</p></div>
-        <div class="cartao"><h3>Linhas com problema</h3><p>Dados inválidos não derrubam a análise: são separados e listados com o motivo.</p></div>
+        <div class="cartao"><span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg></span><h3>Previsão de demanda</h3><p>Considera tendência, sazonalidade, datas comerciais e promoções, com a confiança de cada previsão.</p></div>
+        <div class="cartao"><span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/><path d="M9 12l2 2 4-4"/></svg></span><h3>Estoque de segurança</h3><p>Calculado pelo histórico de cada SKU e pelo prazo do fornecedor — ou o valor que você definir.</p></div>
+        <div class="cartao"><span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></svg></span><h3>Capital parado</h3><p>Quanto dinheiro está em estoque e quanto está em excesso, para você liberar caixa.</p></div>
+        <div class="cartao"><span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span><h3>Prova de resultado</h3><p>Simulação no seu próprio histórico de quanto o Alfred teria evitado em ruptura e excesso.</p></div>
+        <div class="cartao"><span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/></svg></span><h3>Relatórios prontos</h3><p>Plano de compras em PDF, Excel ou CSV, para enviar ao fornecedor ou ao financeiro.</p></div>
+        <div class="cartao"><span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9L2 18a2 2 0 001.7 3h16.6A2 2 0 0022 18L13.7 3.9a2 2 0 00-3.4 0z"/></svg></span><h3>Linhas com problema</h3><p>Dados inválidos não derrubam a análise: são separados e listados com o motivo.</p></div>
       </div>
       <p class="sub" style="margin:28px 0 0">Canais aceitos:</p>
       <div class="canais" aria-label="Canais de venda aceitos"><span>Mercado Livre</span><span>Shopee</span><span>TikTok Shop</span><span>Amazon</span></div>
     </div>
   </section>
 
+  <section aria-labelledby="t-modos">
+    <div class="wrap">
+      <span class="eyebrow">Modos do Alfred</span>
+      <h2 id="t-modos">Um objetivo diferente para cada decisão</h2>
+      <p class="sub">Escolha o modo no topo do chat. Cada um muda o que o Alfred procura e como ele responde — sempre com as contas feitas por código.</p>
+      <div class="grade">
+        <div class="cartao modo"><span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 12h18M12 3v18"/><circle cx="12" cy="12" r="9"/></svg></span><h3>Econômico <span class="tag">menor custo</span></h3><p>Compara cotações pelo custo desembarcado, respeita pedido mínimo e cobertura máxima e mostra a economia em reais.</p></div>
+        <div class="cartao modo"><span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg></span><h3>Lucro Máximo <span class="tag">rentabilidade</span></h3><p>Ranqueia por margem real, ROI, giro e payback, projeta o caixa semana a semana e bloqueia compras que o põem em risco.</p></div>
+        <div class="cartao modo"><span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg></span><h3>Análise Completa <span class="tag">mercado</span></h3><p>Cruza concorrência e tendências de fontes oficiais com a sua margem real e prepara rascunhos de conteúdo.</p></div>
+      </div>
+    </div>
+  </section>
+
   <section aria-labelledby="t-seguro">
     <div class="wrap">
+      <span class="eyebrow">Segurança</span>
       <h2 id="t-seguro">Seus dados, só seus</h2>
       <div class="grade">
-        <div class="cartao"><h3>Conta individual</h3><p>Cada empresa acessa apenas os próprios dados. Senhas guardadas com criptografia forte.</p></div>
-        <div class="cartao"><h3>LGPD</h3><p>Baixe ou exclua todos os seus dados quando quiser, direto na sua conta.</p></div>
-        <div class="cartao"><h3>Pagamento seguro</h3><p>Assinatura mensal pelo Stripe. Cancele quando quiser, sem falar com ninguém.</p></div>
+        <div class="cartao"><span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg></span><h3>Conta individual</h3><p>Cada empresa acessa apenas os próprios dados. Senhas guardadas com criptografia forte.</p></div>
+        <div class="cartao"><span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg></span><h3>LGPD</h3><p>Baixe ou exclua todos os seus dados quando quiser, direto na sua conta.</p></div>
+        <div class="cartao"><span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg></span><h3>Pagamento seguro</h3><p>Assinatura mensal pelo Stripe. Cancele quando quiser, sem falar com ninguém.</p></div>
       </div>
     </div>
   </section>
@@ -153,5 +235,6 @@ footer nav { gap:16px; }
     <nav aria-label="Rodapé"><a href="/ajuda">Ajuda</a><a href="/termos">Termos de Uso</a><a href="/privacidade">Privacidade</a></nav>
   </div>
 </footer>
+<script src="/alfred-ui.js" defer></script>
 </body>
 </html>
