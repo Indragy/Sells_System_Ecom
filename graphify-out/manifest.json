@@ -330,10 +330,10 @@
     "semantic_hash": "f6ab262900359618f939d5d27aeb26da"
   },
   "public/auth.js": {
-    "mtime": 1794284935.8339787,
-    "seen": 1794385988.8225482,
-    "ast_hash": "1c1cb990d99080f834a9a158069fcbc4",
-    "semantic_hash": "1c1cb990d99080f834a9a158069fcbc4"
+    "mtime": 1796095182.4188201,
+    "seen": 1796157499.8032749,
+    "ast_hash": "05e515ab980974b939011d798820a3f3",
+    "semantic_hash": ""
   },
   "public/manifest.json": {
     "mtime": 1794385645.3023124,
@@ -558,9 +558,9 @@
     "semantic_hash": "53c3a3239d9007d2a2569ac8f112f77b"
   },
   "src/rotas/paginas.py": {
-    "mtime": 1796073361.2046049,
-    "seen": 1796073786.2534378,
-    "ast_hash": "cbb9f8c4a47a54103e53428a186eaa3e",
+    "mtime": 1796095861.9776254,
+    "seen": 1796157499.8042817,
+    "ast_hash": "f6ffa0db23d08d1c8a60c9f7e605995a",
     "semantic_hash": ""
   },
   "src/rotas/voz.py": {
@@ -1254,10 +1254,10 @@
     "semantic_hash": "747e43a422adeef0bcdc280c859fae8d"
   },
   "public/dashboard.html": {
-    "mtime": 1794385645.3015883,
-    "seen": 1794385988.8226676,
-    "ast_hash": "64df981735c691390877f6c7fd7e8334",
-    "semantic_hash": "64df981735c691390877f6c7fd7e8334"
+    "mtime": 1796156861.5633674,
+    "seen": 1796157499.8065767,
+    "ast_hash": "fc0f164a7f47cb9a7f94908550e00c70",
+    "semantic_hash": ""
   },
   "public/erro.html": {
     "mtime": 1794284935.8343291,
@@ -1266,10 +1266,10 @@
     "semantic_hash": "0cb32ae253d59894512174ad6965d7d6"
   },
   "public/inicio.html": {
-    "mtime": 1794284935.8343291,
-    "seen": 1794385988.822669,
-    "ast_hash": "532ca6ad2e7ebfbe3b6f0b611b3a61a4",
-    "semantic_hash": "532ca6ad2e7ebfbe3b6f0b611b3a61a4"
+    "mtime": 1796156861.56136,
+    "seen": 1796157499.806599,
+    "ast_hash": "fa6b6c800b451cbcb01dc73b1908bd6d",
+    "semantic_hash": ""
   },
   "public/legal.html": {
     "mtime": 1794284935.8343291,
@@ -1458,9 +1458,9 @@
     "semantic_hash": ""
   },
   "tests/test_interface_modos.py": {
-    "mtime": 1796073761.027104,
-    "seen": 1796073786.2542505,
-    "ast_hash": "35f9a5ab29ec45f94890fb680d5612c0",
+    "mtime": 1796096348.205028,
+    "seen": 1796157499.8049183,
+    "ast_hash": "98b5aad6a1f58434e33999cc971a1a6c",
     "semantic_hash": ""
   },
   "tests/test_lucro_maximo.py": {
@@ -1584,15 +1584,21 @@
     "semantic_hash": ""
   },
   "public/ferramentas.html": {
-    "mtime": 1796073666.4838011,
-    "seen": 1796073786.2558465,
-    "ast_hash": "b33a46a62ea3611e260b72d558c71976",
+    "mtime": 1796156861.5617995,
+    "seen": 1796157499.8065956,
+    "ast_hash": "f9dbd526155d3da968633795e9396977",
     "semantic_hash": ""
   },
   "public/index.html": {
-    "mtime": 1796073194.681723,
-    "seen": 1796073786.2558486,
-    "ast_hash": "35799c4c8df470e590542b08775479a4",
+    "mtime": 1796157294.0320337,
+    "seen": 1796157499.8065975,
+    "ast_hash": "a3a0c346251e12c4f03bcc364dcaee12",
+    "semantic_hash": ""
+  },
+  "public/alfred-ui.js": {
+    "mtime": 1796095859.144999,
+    "seen": 1796157499.8032718,
+    "ast_hash": "4123ded03135618f6a2927c06b44add3",
     "semantic_hash": ""
   },
   "alfred-mcp/package-lock.json": {
