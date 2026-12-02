@@ -1344,15 +1344,15 @@
     "semantic_hash": ""
   },
   "data/parametros_financeiros.json": {
-    "mtime": 1796072400.0407696,
-    "seen": 1796073786.2524893,
-    "ast_hash": "06a193b1e6c599645c1b36dff8980059",
+    "mtime": 1796171261.6987343,
+    "seen": 1796171438.298485,
+    "ast_hash": "96c3b87522fa473363274a3bc3039356",
     "semantic_hash": ""
   },
   "src/cotacao.py": {
-    "mtime": 1796073519.6005814,
-    "seen": 1796073786.2528508,
-    "ast_hash": "86400567a32368e407fc0279606e1d17",
+    "mtime": 1796171261.6975775,
+    "seen": 1796171438.2988076,
+    "ast_hash": "3d0c156563813e0fe7fe7d97f382e713",
     "semantic_hash": ""
   },
   "src/dados_empresa.py": {
@@ -1362,9 +1362,9 @@
     "semantic_hash": ""
   },
   "src/ferramentas_modos.py": {
-    "mtime": 1796073065.8734753,
-    "seen": 1796073786.2529294,
-    "ast_hash": "ab2dc0c6a4029d5ad83e52e31f47ff0d",
+    "mtime": 1796171362.486142,
+    "seen": 1796171438.2988875,
+    "ast_hash": "f4993cdc8bfb4f5c78327c32859b9b19",
     "semantic_hash": ""
   },
   "src/lucro_maximo.py": {
@@ -1440,21 +1440,21 @@
     "semantic_hash": ""
   },
   "src/parametros_financeiros.py": {
-    "mtime": 1796072452.122556,
-    "seen": 1796073786.253167,
-    "ast_hash": "bc33c940f1ee0f3b56f9ac5c27c32115",
+    "mtime": 1796171261.6984131,
+    "seen": 1796171438.2992568,
+    "ast_hash": "3f7b73fe1c98d276cac2dd25023ef0ca",
     "semantic_hash": ""
   },
   "src/rotas/modos.py": {
-    "mtime": 1796073065.874127,
-    "seen": 1796073786.2534344,
-    "ast_hash": "adcce5790362d681c0bad49a51dd2bd7",
+    "mtime": 1796171261.700479,
+    "seen": 1796171438.2994196,
+    "ast_hash": "54731d1a29d986169490f647bfbb3d56",
     "semantic_hash": ""
   },
   "tests/test_cotacao_e_modos.py": {
-    "mtime": 1796072757.5670443,
-    "seen": 1796073786.2540402,
-    "ast_hash": "71be751a3334acbbfabd17b03c2cd28e",
+    "mtime": 1796171306.5375006,
+    "seen": 1796171438.2998543,
+    "ast_hash": "0dbe82c6e674edcd64351129099b9df7",
     "semantic_hash": ""
   },
   "tests/test_interface_modos.py": {
@@ -1578,15 +1578,15 @@
     "semantic_hash": ""
   },
   "docs/MODOS.md": {
-    "mtime": 1796073700.2391002,
-    "seen": 1796073786.2551072,
-    "ast_hash": "079839a1f06c69b81013353c141792e2",
+    "mtime": 1796171433.6388779,
+    "seen": 1796171438.3011477,
+    "ast_hash": "67a34f06f42bfb9aabc70136a0296bcc",
     "semantic_hash": ""
   },
   "public/ferramentas.html": {
-    "mtime": 1796156861.5617995,
-    "seen": 1796157499.8065956,
-    "ast_hash": "f9dbd526155d3da968633795e9396977",
+    "mtime": 1796171387.55545,
+    "seen": 1796171438.3017185,
+    "ast_hash": "bca5615430030c44859d948862b153c3",
     "semantic_hash": ""
   },
   "public/index.html": {
