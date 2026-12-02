@@ -11,6 +11,7 @@
 | `CORRECOES_DO_CORRETOR.md` | o que mudou no corretor e por quê |
 | `ciclo_N/` | notas, respostas brutas, evidências e relatório de cada ciclo |
 | `RELATORIO_FINAL.md` | veredito, antes/depois, falhas e causa raiz |
+| `isolamento_supabase.py` | isolamento entre empresas num Supabase REAL (só branch; trava por `--confirmo-branch`) |
 
 ```bash
 python eval/fase2/rodar_prova.py --ciclo 4

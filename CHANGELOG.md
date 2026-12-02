@@ -20,6 +20,11 @@ sem a chave da IA: as 12 questões de IA (255 pontos) ficaram bloqueadas.
   - política de retenção em `docs/PRIVACIDADE_E_RETENCAO.md`.
 - **Banco:** migration `20261202120000` revoga o acesso direto de anon e
   authenticated a `dados_empresa`, igual às outras tabelas.
+- **Troca da chave do cofre:** `scripts/recifrar_cofre.py` decifra tudo com a chave antiga
+  e cifra com a nova, conferindo cada registro. É tudo ou nada: sem `--aplicar` só confere.
+- **Teste de isolamento no Supabase real:** `eval/fase2/isolamento_supabase.py`, só para
+  branch, com trava pelo ref do projeto. Ele limpa o que cria e reprova (sem quebrar) se
+  uma empresa ler dado de outra.
 - **Plano de incidente:** `docs/RESPOSTA_A_INCIDENTE.md` (revogação em massa, por chave).
 
 ### Cálculo (sempre em Python; a IA só chama)

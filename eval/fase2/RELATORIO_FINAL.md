@@ -83,5 +83,11 @@ Um agente que não participou da construção refez as contas e auditou o corret
    Abrir sessão nova e rodar `python eval/fase2/rodar_prova.py --ciclo 5`.
    Corrigir as questões de IA com um avaliador independente (`AVALIADOR_IA.md`).
    Revogar a chave ao final.
-2. Em paralelo: aplicar a migration nova, criar `ALFRED_CHAVE_COFRE` na Vercel (preview)
-   e marcar as 5 a 10 conversas da Oferta 1 (`docs/OFERTAS.md`).
+2. **Supabase:** aplicar a migration nova numa **branch** do Supabase e rodar lá:
+   `python eval/fase2/isolamento_supabase.py --confirmo-branch <ref-da-branch>`.
+   O teste usa empresas fictícias e confere isolamento, contatos e tokens cifrados no
+   banco e a chave pública sem acesso às 6 tabelas. No fim, apaga o que criou.
+   Só depois aplicar a migration na produção.
+3. **`ALFRED_CHAVE_COFRE`:** gerar a chave na Vercel e guardar um backup separado do banco.
+   A rotação é com `scripts/recifrar_cofre.py` (ver `docs/RESPOSTA_A_INCIDENTE.md`).
+4. Validar a fórmula do ICMS-ST com o contador e marcar as conversas da Oferta Essencial (`docs/OFERTAS.md`).

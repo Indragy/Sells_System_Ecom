@@ -50,19 +50,24 @@ def _chave() -> bytes:
             arquivo.write_text(secrets.token_urlsafe(48))
             arquivo.chmod(0o600)
         bruta = arquivo.read_text().strip()
+    return derivar_chave(bruta)
+
+
+def derivar_chave(bruta: str) -> bytes:
+    """Chave AES-256 a partir do texto da variável (usada também na troca de chave)."""
     if len(bruta) < 32:
         raise CofreIndisponivel("ALFRED_CHAVE_COFRE precisa ter pelo menos 32 caracteres.")
     return hashlib.sha256(bruta.encode()).digest()
 
 
-def cifrar(tenant_id: str, rotulo: str, valor: object) -> dict:
+def cifrar(tenant_id: str, rotulo: str, valor: object, chave: bytes | None = None) -> dict:
     nonce = os.urandom(12)
-    dados = AESGCM(_chave()).encrypt(nonce, json.dumps(valor).encode(), f"{tenant_id}|{rotulo}".encode())
+    dados = AESGCM(chave or _chave()).encrypt(nonce, json.dumps(valor).encode(), f"{tenant_id}|{rotulo}".encode())
     return {"v": 1, "nonce": base64.b64encode(nonce).decode(), "dados": base64.b64encode(dados).decode()}
 
 
-def decifrar(tenant_id: str, rotulo: str, blob: dict) -> object:
-    texto = AESGCM(_chave()).decrypt(
+def decifrar(tenant_id: str, rotulo: str, blob: dict, chave: bytes | None = None) -> object:
+    texto = AESGCM(chave or _chave()).decrypt(
         base64.b64decode(blob["nonce"]), base64.b64decode(blob["dados"]), f"{tenant_id}|{rotulo}".encode()
     )
     return json.loads(texto)

@@ -385,3 +385,163 @@ def test_cotacao_com_um_so_fornecedor_alerta_sem_plano_b():
         [{"nome": "Z", "preco_unitario": 5}, {"nome": "W", "preco_unitario": 6}], demanda_diaria=3
     )
     assert dois["alerta_fornecedor_unico"] is None
+
+
+# ------------------------------------------------------------------ troca de chave e isolamento no Supabase
+
+
+class _SupabaseFalso:
+    """Supabase em memória com o que dados_empresa e os scripts usam."""
+
+    def __init__(self):
+        self.linhas: list[dict] = []
+
+    def table(self, _nome):
+        return _ConsultaFalsa(self)
+
+
+class _ConsultaFalsa:
+    def __init__(self, banco):
+        self.banco, self.filtros, self.acao, self.linha = banco, [], "select", None
+
+    def select(self, *_):
+        return self
+
+    def eq(self, campo, valor):
+        self.filtros.append((campo, valor))
+        return self
+
+    def limit(self, *_):
+        return self
+
+    def range(self, *_):
+        return self
+
+    def delete(self):
+        self.acao = "delete"
+        return self
+
+    def upsert(self, linha, on_conflict=""):
+        self.acao, self.linha = "upsert", dict(linha)
+        return self
+
+    def execute(self):
+        casa = [x for x in self.banco.linhas if all(x.get(c) == v for c, v in self.filtros)]
+        if self.acao == "upsert":
+            chave = (self.linha["tenant_id"], self.linha["chave"])
+            self.banco.linhas = [x for x in self.banco.linhas if (x["tenant_id"], x["chave"]) != chave] + [self.linha]
+            casa = []
+        elif self.acao == "delete":
+            self.banco.linhas = [x for x in self.banco.linhas if x not in casa]
+            casa = []
+        return type("R", (), {"data": [dict(x) for x in casa]})()
+
+
+def _script(nome):
+    import importlib.util
+
+    caminho = RAIZ / ("scripts" if nome == "recifrar_cofre" else "eval/fase2") / f"{nome}.py"
+    spec = importlib.util.spec_from_file_location(nome, caminho)
+    modulo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modulo)
+    return modulo
+
+
+ANTIGA = "chave-de-teste-com-mais-de-32-caracteres-0001"  # a do fixture
+NOVA = "chave-NOVA-de-teste-com-mais-de-32-caracteres-02"
+
+
+def _dados_cifrados(tenant="default"):
+    cofre.guardar_credencial(tenant, "shopee", {"access_token": "TOKEN-SHOPEE-FAKE-123456"})
+    return fornecedores.salvar_fornecedor(tenant, {"nome": "F", "contatos": [{"email": "f@exemplo.test"}]})
+
+
+def test_recifrar_confere_sem_gravar_e_depois_troca_a_chave(monkeypatch):
+    recifrar = _script("recifrar_cofre")
+    f = _dados_cifrados()
+    monkeypatch.setenv("ALFRED_CHAVE_COFRE_ANTIGA", ANTIGA)
+    monkeypatch.setenv("ALFRED_CHAVE_COFRE_NOVA", NOVA)
+    assert recifrar.main([]) == 0
+    assert cofre.ler_credencial("default", "shopee")["access_token"] == "TOKEN-SHOPEE-FAKE-123456"  # nada gravado
+    assert recifrar.main(["--aplicar"]) == 0
+    from cryptography.exceptions import InvalidTag
+
+    with pytest.raises(InvalidTag):  # a chave antiga não abre mais
+        cofre.ler_credencial("default", "shopee")
+    monkeypatch.setenv("ALFRED_CHAVE_COFRE", NOVA)
+    assert cofre.ler_credencial("default", "shopee")["access_token"] == "TOKEN-SHOPEE-FAKE-123456"
+    assert fornecedores.listar("default")[0]["contatos"][0]["email"] == "f@exemplo.test"
+    assert fornecedores.listar("default")[0]["id"] == f["id"]
+
+
+def test_recifrar_com_chave_antiga_errada_nao_grava_nada(monkeypatch):
+    recifrar = _script("recifrar_cofre")
+    _dados_cifrados()
+    monkeypatch.setenv("ALFRED_CHAVE_COFRE_ANTIGA", "chave-ERRADA-com-mais-de-32-caracteres-0009")
+    monkeypatch.setenv("ALFRED_CHAVE_COFRE_NOVA", NOVA)
+    assert recifrar.main(["--aplicar"]) == 1
+    assert cofre.ler_credencial("default", "shopee")["access_token"] == "TOKEN-SHOPEE-FAKE-123456"
+
+
+def test_recifrar_no_supabase_percorre_todas_as_empresas(monkeypatch):
+    import dados_empresa
+
+    recifrar = _script("recifrar_cofre")
+    banco = _SupabaseFalso()
+    monkeypatch.setattr(dados_empresa, "_obter_client", lambda: banco)
+    _dados_cifrados("empresa-a")
+    _dados_cifrados("empresa-b")
+    monkeypatch.setenv("ALFRED_CHAVE_COFRE_ANTIGA", ANTIGA)
+    monkeypatch.setenv("ALFRED_CHAVE_COFRE_NOVA", NOVA)
+    assert recifrar.main(["--aplicar"]) == 0
+    monkeypatch.setenv("ALFRED_CHAVE_COFRE", NOVA)
+    for tenant in ("empresa-a", "empresa-b"):
+        assert cofre.ler_credencial(tenant, "shopee")["access_token"] == "TOKEN-SHOPEE-FAKE-123456"
+
+
+def test_isolamento_supabase_passa_limpa_e_acusa_chave_publica_aberta(monkeypatch):
+    import dados_empresa
+
+    iso = _script("isolamento_supabase")
+    banco = _SupabaseFalso()
+    monkeypatch.setattr(dados_empresa, "_obter_client", lambda: banco)
+    ok = iso.verificar(banco, lambda tabela: (401, ""))
+    assert all(r["ok"] for r in ok), [r for r in ok if not r["ok"]]
+    assert banco.linhas == []  # limpou tudo
+    aberto = iso.verificar(banco, lambda tabela: (200, '[{"tenant_id": "x"}]'))
+    assert [r["verificacao"] for r in aberto if not r["ok"]] == [f"chave pública não lê {t}" for t in iso.TABELAS]
+
+
+def test_isolamento_supabase_recusa_projeto_nao_confirmado(monkeypatch):
+    iso = _script("isolamento_supabase")
+    for var, valor in {
+        "SUPABASE_URL": "https://producao123.supabase.co",
+        "SUPABASE_SERVICE_ROLE_KEY": "x",
+        "SUPABASE_ANON_KEY": "y",
+        "ALFRED_CHAVE_COFRE": ANTIGA,
+    }.items():
+        monkeypatch.setenv(var, valor)
+    assert iso.main(["--confirmo-branch", "outrabranch"]) == 2
+
+
+def test_isolamento_supabase_acusa_vazamento_entre_empresas(monkeypatch):
+    """Bug simulado: leitura que ignora a empresa. O script tem de reprovar (não quebrar) e limpar."""
+    import dados_empresa
+
+    iso = _script("isolamento_supabase")
+    banco = _SupabaseFalso()
+    monkeypatch.setattr(dados_empresa, "_obter_client", lambda: banco)
+
+    def ler_ignorando_empresa(_tenant, chave):
+        linhas = [x for x in banco.linhas if x["chave"] == chave]
+        return linhas[0]["valor"] if linhas else None
+
+    monkeypatch.setattr(dados_empresa, "ler", ler_ignorando_empresa)
+    falhas = {r["verificacao"] for r in iso.verificar(banco, lambda t: (401, "")) if not r["ok"]}
+    assert {
+        "parâmetros: B não vê o de A",
+        "perfil: B não herda o de A",
+        "fornecedores: B não lista os de A",
+        "cofre: B não lê o token de A",
+    } <= falhas
+    assert banco.linhas == []

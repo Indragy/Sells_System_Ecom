@@ -1746,9 +1746,9 @@
     "semantic_hash": ""
   },
   "src/cofre.py": {
-    "mtime": 1796198140.7067943,
-    "seen": 1796198622.2598689,
-    "ast_hash": "9a69a7f7e2e8d6b1654a9eec779f0fe0",
+    "mtime": 1796200122.2243376,
+    "seen": 1796200300.701072,
+    "ast_hash": "af27d1e9584a014e0be3c773840f1a18",
     "semantic_hash": ""
   },
   "src/fornecedores.py": {
@@ -1776,15 +1776,15 @@
     "semantic_hash": ""
   },
   "tests/test_fase2.py": {
-    "mtime": 1796198767.2588167,
-    "seen": 1796198894.4911654,
-    "ast_hash": "49e72df4849335eee70e6e4c5d0c500c",
+    "mtime": 1796200242.4860208,
+    "seen": 1796200300.7030704,
+    "ast_hash": "5cb8bf163b163388a8366050f2773a96",
     "semantic_hash": ""
   },
   "CHANGELOG.md": {
-    "mtime": 1796198847.3408418,
-    "seen": 1796198894.4920237,
-    "ast_hash": "3fd4dbad5510901f3efb765dd04a1298",
+    "mtime": 1796200242.4795756,
+    "seen": 1796200300.7042403,
+    "ast_hash": "a47aff4764197a393783acfb124aa946",
     "semantic_hash": ""
   },
   "docs/OFERTAS.md": {
@@ -1800,9 +1800,9 @@
     "semantic_hash": ""
   },
   "docs/RESPOSTA_A_INCIDENTE.md": {
-    "mtime": 1796198022.433176,
-    "seen": 1796198622.2629495,
-    "ast_hash": "5b76e35dbde423c85c2a4d5a06b7f093",
+    "mtime": 1796200242.4788258,
+    "seen": 1796200300.705594,
+    "ast_hash": "fbe52f6bb53b6e87e33a82942cecfde4",
     "semantic_hash": ""
   },
   "eval/fase2/AVALIADOR_IA.md": {
@@ -1908,15 +1908,15 @@
     "semantic_hash": ""
   },
   "eval/fase2/README.md": {
-    "mtime": 1796198655.372253,
-    "seen": 1796198894.4925296,
-    "ast_hash": "9138f2a00c2223763b74694d4d61968d",
+    "mtime": 1796200242.4793186,
+    "seen": 1796200300.7057285,
+    "ast_hash": "1695288b38f0e74e4c50dcf522759eb2",
     "semantic_hash": ""
   },
   "eval/fase2/RELATORIO_FINAL.md": {
-    "mtime": 1796198847.3351972,
-    "seen": 1796198894.492531,
-    "ast_hash": "10e8ef6144b63d7b9344b20796c1c347",
+    "mtime": 1796200242.4790974,
+    "seen": 1796200300.7057323,
+    "ast_hash": "d0e2e64198f437f2db8f12a2a5547e43",
     "semantic_hash": ""
   },
   "eval/fase2/ciclo_4/evidencias/C2_logs.txt": {
@@ -1935,6 +1935,18 @@
     "mtime": 1796198805.782076,
     "seen": 1796198894.492639,
     "ast_hash": "50e02c3913b6df105a1a55124f77aac4",
+    "semantic_hash": ""
+  },
+  "eval/fase2/isolamento_supabase.py": {
+    "mtime": 1796200220.2771652,
+    "seen": 1796200300.7007017,
+    "ast_hash": "b9589459e4da1b1a4a33cfff0345e295",
+    "semantic_hash": ""
+  },
+  "scripts/recifrar_cofre.py": {
+    "mtime": 1796200188.866019,
+    "seen": 1796200300.7008874,
+    "ast_hash": "3101e5a9afbbbaa4307038317f188a52",
     "semantic_hash": ""
   },
   "alfred-mcp/package-lock.json": {

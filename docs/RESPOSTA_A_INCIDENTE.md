@@ -35,7 +35,7 @@ Vercel (Settings → Environment Variables) e faça novo deploy.
 | `SUPABASE_SERVICE_ROLE_KEY` e `SUPABASE_ANON_KEY` | Supabase → Project Settings → API → rotacionar o JWT secret (invalida todas as sessões) | Vercel |
 | `STRIPE_SECRET_KEY` e `STRIPE_WEBHOOK_SECRET` | Stripe → Developers → API keys → roll key; Webhooks → roll secret | Vercel |
 | `ALFRED_SEGREDO_CONTEXTO` | gerar novo valor aleatório (≥ 32 caracteres) | Vercel (análises assinadas antigas deixam de valer: é o esperado) |
-| `ALFRED_CHAVE_COFRE` | gerar nova chave; rodar a recifragem (decifrar com a antiga, cifrar com a nova) ANTES de apagar a antiga | Vercel |
+| `ALFRED_CHAVE_COFRE` | gerar nova chave; `scripts/recifrar_cofre.py` (sem `--aplicar` confere, com `--aplicar` grava; tudo ou nada) ANTES de apagar a antiga | Vercel |
 | `UPSTASH_REDIS_REST_TOKEN` | Upstash → banco → rotacionar token | Vercel |
 | `SENTRY_DSN` | Sentry → Client Keys → revogar | Vercel |
 | Tokens de marketplace dos clientes (Mercado Livre, Shopee, Upseller) | `DELETE /api/integracoes/{servico}` para cada empresa afetada (apaga do cofre) e pedir ao cliente que revogue o app no painel do marketplace | o cliente reconecta |
@@ -43,6 +43,16 @@ Vercel (Settings → Environment Variables) e faça novo deploy.
 
 Se a chave vazou pelo repositório: revogar primeiro; reescrever o histórico do
 git só depois (revogar é o que protege; apagar do histórico não basta).
+
+### Guarda e rotação da `ALFRED_CHAVE_COFRE`
+
+- **Perda = dado ilegível:** sem a chave, tokens de marketplace e contatos de fornecedores cifrados não voltam. Guarde uma cópia num cofre de senhas da empresa, **separada** do backup do banco (chave e banco juntos = dado exposto se os dois vazarem).
+- **Rotação planejada (a cada 12 meses ou na saída de quem teve acesso):**
+  1. gere a nova chave (≥ 32 caracteres aleatórios, ex.: `python -c "import secrets;print(secrets.token_urlsafe(48))"`);
+  2. `ALFRED_CHAVE_COFRE_ANTIGA=… ALFRED_CHAVE_COFRE_NOVA=… python scripts/recifrar_cofre.py` (confere, não grava);
+  3. modo manutenção, rode de novo com `--aplicar`, troque a variável na Vercel e publique;
+  4. confira uma integração e um contato no app; só então destrua a chave antiga.
+- **Rotação de emergência (vazou):** mesmos passos, sem esperar janela.
 
 ## 4. Comunicação
 
