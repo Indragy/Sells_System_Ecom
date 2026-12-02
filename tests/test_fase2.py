@@ -373,3 +373,15 @@ def test_novas_ferramentas_em_todos_os_modos():
 def test_nenhuma_ferramenta_nova_envia_ou_compra():
     proibido = ("enviar", "comprar", "send", "pagar")
     assert not [n for n in ferramentas_modos.DEFINICOES if any(p in n for p in proibido)]
+
+
+def test_cotacao_com_um_so_fornecedor_alerta_sem_plano_b():
+    # Revisão independente: o alerta tem de vir de um campo, não do nome do fornecedor.
+    import cotacao
+
+    um = cotacao.calcular_cotacao([{"nome": "Fornecedor Z", "preco_unitario": 5}], demanda_diaria=3)
+    assert "plano B" in um["alerta_fornecedor_unico"]
+    dois = cotacao.calcular_cotacao(
+        [{"nome": "Z", "preco_unitario": 5}, {"nome": "W", "preco_unitario": 6}], demanda_diaria=3
+    )
+    assert dois["alerta_fornecedor_unico"] is None

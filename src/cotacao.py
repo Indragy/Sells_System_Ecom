@@ -272,6 +272,12 @@ def calcular_cotacao(
             "motivo": motivo,
         },
         "economia_estimada": economia,
+        "alerta_fornecedor_unico": (
+            f"Só {melhor['fornecedor']} foi cotado: sem plano B nem base de comparação. "
+            "Cote ao menos mais 2 fornecedores antes de fechar."
+            if len(linhas) == 1
+            else None
+        ),
         "premissas": premissas,
         "fonte": fonte,
         "lacunas": lacunas,

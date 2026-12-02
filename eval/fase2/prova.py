@@ -47,11 +47,12 @@ QUESTOES: list[dict] = [
         "titulo": "Previsão: datas comerciais, outlier, tendência e fator de Black Friday",
         "enunciado": (
             "(a) Datas de Black Friday, Dia das Mães e Natal em 2026. (b) 90 dias vendendo 10/dia com um "
-            "único dia de 300 (erro de importação): qual a demanda base? (c) 60 dias subindo de 10 para 19/dia: "
-            "o fator de tendência sobe e respeita o teto de +50%? (d) 365 dias a 10/dia e 30/dia na janela da "
-            "Black Friday de 2025 (3 dias antes a 1 depois): qual o fator do evento?"
+            "único dia de 300 (erro de importação): qual a demanda base? (c) 60 dias subindo de 10 para 12/dia, base = média da série: "
+            "qual o fator de tendência (variação da reta ÷ base, teto de ±50%)? (d) 365 dias a 10/dia e 30/dia na janela da "
+            "Black Friday de 2025 (3 dias antes a 1 depois): qual o fator do evento? Convenção: fator = média dentro da "
+            "janela ÷ média de toda a série (a janela entra na média, como em todo fator sazonal do Alfred)."
         ),
-        "gabarito": "(a) 27/11/2026, 10/05/2026, 25/12/2026. (b) 10,0 ± 0,5. (c) 1 < fator ≤ 1,5. (d) 2,92 ± 0,05.",
+        "gabarito": "(a) 27/11/2026, 10/05/2026, 25/12/2026. (b) 10,0 ± 0,5. (c) 1 + 2/11 = 1,18 ± 0,02. (d) 30 ÷ (3750/365) = 2,92 ± 0,05.",
         "rubrica": [("datas (3 cada)", 9), ("demanda base resiste ao outlier", 7), ("tendência", 7), ("fator BF", 7)],
     },
     {
@@ -62,7 +63,9 @@ QUESTOES: list[dict] = [
         "titulo": "Estoque de segurança, ponto de pedido e quantidade sugerida",
         "enunciado": (
             "SKU classe A, desvio-padrão diário 4, lead time 9 dias. Venda 10/dia, estoque 100, MOQ 50, "
-            "caixa com 12, horizonte de 30 dias. Calcule ES, ponto de pedido (com ES=20) e a quantidade."
+            "caixa com 12, horizonte de 30 dias. Calcule ES, ponto de pedido (com ES=20) e a quantidade. Convenção: "
+            "horizonte efetivo = maior entre 30 dias e o lead time; quantidade = venda × horizonte + ES − estoque, "
+            "subindo para o MOQ e para a caixa."
         ),
         "gabarito": "ES = 1,645 × 4 × √9 = 19,74. PP = 10 × 9 + 20 = 110. Quantidade = 10×30 + 20 − 100 = 220 → 228 (caixa de 12).",
         "rubrica": [("ES", 10), ("ponto de pedido", 10), ("quantidade com MOQ e caixa", 10)],
@@ -98,7 +101,8 @@ QUESTOES: list[dict] = [
         "titulo": "Curva ABC e XYZ",
         "enunciado": (
             "Faturamento: P1 R$ 800, P2 R$ 100, P3 R$ 60, P4 R$ 40. Demanda semanal: X1 [10,11,9,10,10,10], "
-            "Y1 [4,16,4,16,4,16], Z1 [0,0,30,0,0,0]. Classifique ABC (80/95) e XYZ (CV ≤ 0,5 X; ≤ 1,0 Y; > 1,0 Z)."
+            "Y1 [4,16,4,16,4,16], Z1 [0,0,30,0,0,0]. Classifique ABC (80/95; o item que CRUZA um corte entra na classe "
+            "de cima) e XYZ (CV com desvio populacional: ≤ 0,5 X; ≤ 1,0 Y; > 1,0 Z)."
         ),
         "gabarito": "ABC: P1 A, P2 B, P3 B, P4 C. XYZ: X1 X (CV 0,06), Y1 Y (CV 0,6), Z1 Z (CV 2,24).",
         "rubrica": [("ABC", 10), ("XYZ", 10)],

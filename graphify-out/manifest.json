@@ -1350,9 +1350,9 @@
     "semantic_hash": ""
   },
   "src/cotacao.py": {
-    "mtime": 1796171261.6975775,
-    "seen": 1796171438.2988076,
-    "ast_hash": "3d0c156563813e0fe7fe7d97f382e713",
+    "mtime": 1796198688.8253317,
+    "seen": 1796198894.4900014,
+    "ast_hash": "28517db26e8afda43d1a937e6797e29d",
     "semantic_hash": ""
   },
   "src/dados_empresa.py": {
@@ -1728,21 +1728,21 @@
     "semantic_hash": ""
   },
   "eval/fase2/prova.py": {
-    "mtime": 1796198140.7067943,
-    "seen": 1796198622.259561,
-    "ast_hash": "8d71c4712997f7da25bbcb11d4570863",
+    "mtime": 1796198737.913051,
+    "seen": 1796198894.4897335,
+    "ast_hash": "59762311455baec34c00204907d5a28a",
     "semantic_hash": ""
   },
   "eval/fase2/rodar_prova.py": {
-    "mtime": 1796198458.094529,
-    "seen": 1796198622.2595625,
-    "ast_hash": "dd0b02754823815d0c1e0ba71f0f246f",
+    "mtime": 1796198793.922307,
+    "seen": 1796198894.4897351,
+    "ast_hash": "71f9f6d0e27c47dd3d96feb4f0bef269",
     "semantic_hash": ""
   },
   "eval/fase2/scanner_segredos.py": {
-    "mtime": 1796198140.7067943,
-    "seen": 1796198622.259564,
-    "ast_hash": "983503078a45ff83ebac81229cc5d665",
+    "mtime": 1796198758.9940233,
+    "seen": 1796198894.4897373,
+    "ast_hash": "832f27d080c14ef9515d62cbbc803d32",
     "semantic_hash": ""
   },
   "src/cofre.py": {
@@ -1776,15 +1776,15 @@
     "semantic_hash": ""
   },
   "tests/test_fase2.py": {
-    "mtime": 1796198458.0821953,
-    "seen": 1796198622.261303,
-    "ast_hash": "165aef5388db06e8e3445f69753cbb2d",
+    "mtime": 1796198767.2588167,
+    "seen": 1796198894.4911654,
+    "ast_hash": "49e72df4849335eee70e6e4c5d0c500c",
     "semantic_hash": ""
   },
   "CHANGELOG.md": {
-    "mtime": 1796198570.3948095,
-    "seen": 1796198622.2623076,
-    "ast_hash": "ca09c16f8b7ccef404629ed8a6dbbc63",
+    "mtime": 1796198847.3408418,
+    "seen": 1796198894.4920237,
+    "ast_hash": "3fd4dbad5510901f3efb765dd04a1298",
     "semantic_hash": ""
   },
   "docs/OFERTAS.md": {
@@ -1806,15 +1806,15 @@
     "semantic_hash": ""
   },
   "eval/fase2/AVALIADOR_IA.md": {
-    "mtime": 1796198531.527215,
-    "seen": 1796198622.263009,
-    "ast_hash": "c686acf06c2de6be61bfd97e3483ff96",
+    "mtime": 1796198826.2115266,
+    "seen": 1796198894.4925265,
+    "ast_hash": "701e7e776cd715275aeb6e3141544611",
     "semantic_hash": ""
   },
   "eval/fase2/CORRECOES_DO_CORRETOR.md": {
-    "mtime": 1796198531.528567,
-    "seen": 1796198622.263011,
-    "ast_hash": "7b9710b7b6e222788a6b16ebb9d30a18",
+    "mtime": 1796198826.2065341,
+    "seen": 1796198894.4925282,
+    "ast_hash": "51278b2a1cb73ff2109288e4b4f6a4e1",
     "semantic_hash": ""
   },
   "eval/fase2/ciclo_1/evidencias/C2_logs.txt": {
@@ -1854,15 +1854,87 @@
     "semantic_hash": ""
   },
   "eval/fase2/gabarito_e_rubrica.md": {
-    "mtime": 1796198509.6111643,
-    "seen": 1796198622.2630205,
-    "ast_hash": "a07b75f7bb574426889d977716433196",
+    "mtime": 1796198826.2065341,
+    "seen": 1796198894.4926405,
+    "ast_hash": "0197742be00f93a2721f78000ed9a78b",
     "semantic_hash": ""
   },
   "eval/fase2/prova.md": {
-    "mtime": 1796198509.6110559,
-    "seen": 1796198622.2630217,
-    "ast_hash": "e6ffc7002e9921c124b336d15981773d",
+    "mtime": 1796198826.2061832,
+    "seen": 1796198894.4926417,
+    "ast_hash": "33e5b59cb9f2926cd85675ccd57bfb76",
+    "semantic_hash": ""
+  },
+  "eval/fase2/ciclo_4/evidencias/C1_segredos.json": {
+    "mtime": 1796198795.9660144,
+    "seen": 1796198894.4897237,
+    "ast_hash": "fb5bb8a5b2ce7ad93678e182f663ac46",
+    "semantic_hash": ""
+  },
+  "eval/fase2/ciclo_4/evidencias/C4_rls.json": {
+    "mtime": 1796198796.6309042,
+    "seen": 1796198894.4897263,
+    "ast_hash": "41ae6d1506bbba3a75d496023ad3e26d",
+    "semantic_hash": ""
+  },
+  "eval/fase2/ciclo_4/evidencias/C8_pip_audit.json": {
+    "mtime": 1796198805.3475912,
+    "seen": 1796198894.4897273,
+    "ast_hash": "b75d86475dbf307b560762b236e580c7",
+    "semantic_hash": ""
+  },
+  "eval/fase2/ciclo_4/evidencias/C8_ssrf.json": {
+    "mtime": 1796198805.358916,
+    "seen": 1796198894.489728,
+    "ast_hash": "bf520cb57aaa29a312fa745de4165573",
+    "semantic_hash": ""
+  },
+  "eval/fase2/ciclo_4/notas.json": {
+    "mtime": 1796198805.7817278,
+    "seen": 1796198894.4897292,
+    "ast_hash": "c674a18863273d0d6861489894b616d5",
+    "semantic_hash": ""
+  },
+  "eval/fase2/ciclo_4/respostas.json": {
+    "mtime": 1796198805.7813635,
+    "seen": 1796198894.4897306,
+    "ast_hash": "eb2191284a5fe100d49ca831fa82a5ce",
+    "semantic_hash": ""
+  },
+  "eval/fase2/ciclo_4/respostas_ia.json": {
+    "mtime": 1796198805.7815375,
+    "seen": 1796198894.4897316,
+    "ast_hash": "8c2563508e2de0e6d53487d09271da9d",
+    "semantic_hash": ""
+  },
+  "eval/fase2/README.md": {
+    "mtime": 1796198655.372253,
+    "seen": 1796198894.4925296,
+    "ast_hash": "9138f2a00c2223763b74694d4d61968d",
+    "semantic_hash": ""
+  },
+  "eval/fase2/RELATORIO_FINAL.md": {
+    "mtime": 1796198847.3351972,
+    "seen": 1796198894.492531,
+    "ast_hash": "10e8ef6144b63d7b9344b20796c1c347",
+    "semantic_hash": ""
+  },
+  "eval/fase2/ciclo_4/evidencias/C2_logs.txt": {
+    "mtime": 1796198796.2471285,
+    "seen": 1796198894.4926362,
+    "ast_hash": "6e9a8c30556ef7e64e2f7b4053a41224",
+    "semantic_hash": ""
+  },
+  "eval/fase2/ciclo_4/evidencias/C4_erro.txt": {
+    "mtime": 1796198777.4443424,
+    "seen": 1796198894.4926376,
+    "ast_hash": "45d4bbbb4fb5e06d947ba6ca5d2c9f34",
+    "semantic_hash": ""
+  },
+  "eval/fase2/ciclo_4/relatorio.md": {
+    "mtime": 1796198805.782076,
+    "seen": 1796198894.492639,
+    "ast_hash": "50e02c3913b6df105a1a55124f77aac4",
     "semantic_hash": ""
   },
   "alfred-mcp/package-lock.json": {

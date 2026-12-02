@@ -3,7 +3,7 @@
 ## Fase II — prova de conhecimento e atualização (2026-12-02)
 
 Prova de 1000 pontos em `eval/fase2/` (prova, gabarito, rubrica, executor, notas
-por ciclo e evidências). Ciclo 1: 388. Ciclo 3: 745, que é o máximo possível
+por ciclo e evidências). Ciclo 1: 388. Ciclo 4: 745 (corretor endurecido após revisão independente), o máximo possível
 sem a chave da IA: as 12 questões de IA (255 pontos) ficaram bloqueadas.
 
 ### Segurança e privacidade
@@ -23,6 +23,7 @@ sem a chave da IA: as 12 questões de IA (255 pontos) ficaram bloqueadas.
 - **Plano de incidente:** `docs/RESPOSTA_A_INCIDENTE.md` (revogação em massa, por chave).
 
 ### Cálculo (sempre em Python; a IA só chama)
+- **Cotação:** alerta de fornecedor único (`alerta_fornecedor_unico`), achado pela revisão independente.
 - **Margem negativa:** prejuízo por unidade bloqueia a compra sempre, mesmo sem margem mínima configurada.
 - **Novas contas:**
   - lote econômico (EOQ);
@@ -53,4 +54,4 @@ sem a chave da IA: as 12 questões de IA (255 pontos) ficaram bloqueadas.
   - rascunho de cotação para o comprador enviar. O Alfred não envia mensagens.
 
 ### Testes
-- `tests/test_fase2.py`: cada falha da prova virou teste de regressão. A suíte tem 724 testes passando.
+- `tests/test_fase2.py`: cada falha da prova virou teste de regressão.

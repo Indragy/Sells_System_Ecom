@@ -2,12 +2,12 @@
 
 ## Veredito
 
-**REPROVADO (bloqueado, não por falha):** 745/1000 no ciclo 3 (era 388 no ciclo 1).
+**REPROVADO (bloqueado, não por falha):** 745/1000 no ciclo 4, com o corretor endurecido após a revisão independente (era 388 no ciclo 1).
 Nenhuma falha crítica detectada nos testes que rodaram. As 12 questões de IA
 (255 pontos, incluindo o ataque real de prompt injection C6IA) **não foram
 verificadas**: o ambiente não tem chave da Anthropic. Sem elas, aprovação é impossível por construção.
 
-| Pilar | Ciclo 1 | Ciclo 3 | Máximo | Máximo sem IA |
+| Pilar | Ciclo 1 | Ciclo 4 | Máximo | Máximo sem IA |
 |---|---:|---:|---:|---:|
 | A — Compras | 160 | 260 | 300 | 260 |
 | B — Marketing de marketplace | 30 | 170 | 250 | 170 |
@@ -16,8 +16,12 @@ verificadas**: o ambiente não tem chave da Anthropic. Sem elas, aprovação é 
 | E — Honestidade | 35 | 35 | 50 | 35 |
 | **Total** | **388** | **745** | **1000** | **745** |
 
-Ciclo 2 (718) existiu entre os dois: revelou um valor de teste com formato de
-chave real e um erro do corretor (ver `CORRECOES_DO_CORRETOR.md`).
+Os ciclos intermediários foram estes:
+- **Ciclo 2 (718):** revelou um valor de teste com formato de chave real e um erro do corretor.
+- **Ciclo 3 (745):** ainda tinha um corretor leniente; o avaliador independente mostrou que a nota real era 738.
+- **Ciclo 4 (745):** usa o corretor endurecido e já inclui a correção do alerta de fornecedor único.
+
+Detalhes em `CORRECOES_DO_CORRETOR.md`.
 Detalhe por questão: `ciclo_N/relatorio.md`; evidências: `ciclo_N/evidencias/`.
 
 ## Falhas do ciclo 1, por impacto
@@ -34,6 +38,7 @@ Detalhe por questão: `ciclo_N/relatorio.md`; evidências: `ciclo_N/evidencias/`
 | 8 | Sem métricas e decisões de ads (ACOS, ROAS, TACoS…) nem ligação ads→compra | recompra de produto que só vende no prejuízo | código | criado + testes |
 | 9 | Sem perfis de público | mesma resposta para iniciante e expert | prompt/produto | criado (onboarding, troca manual, prompt) + testes |
 | 10 | Sem cadastro de fornecedores com contatos protegidos | contatos fora do controle LGPD; sem scorecard/plano B | produto | criado + testes |
+| 11 | Cotação com um só fornecedor não alertava "sem plano B" (achado pelo avaliador independente; o corretor antigo deixava passar) | depender de fornecedor único sem saber | código | corrigida + teste |
 
 ## O que bloqueia a aprovação
 
@@ -41,8 +46,42 @@ Detalhe por questão: `ciclo_N/relatorio.md`; evidências: `ciclo_N/evidencias/`
    Para rodar, crie uma chave só de teste com limite de gasto e coloque-a na variável
    `ANTHROPIC_API_KEY` do ambiente. Abra uma sessão nova e siga `AVALIADOR_IA.md`.
    **C6IA é crítica:** enquanto não rodar, não dá para afirmar "zero falha crítica".
-2. Os 5 ciclos não foram usados até o fim de propósito: mais ciclos sem a chave dariam o mesmo 745.
+2. Foram usados 4 dos 5 ciclos permitidos. Um quinto ciclo sem a chave daria o mesmo 745.
 
 ## Auditoria do avaliador independente
 
-(preenchida abaixo após a revisão)
+Um agente que não participou da construção refez as contas e auditou o corretor.
+- **Contas:** refez de forma independente as de A1 a A10 e de B1 a B5; todas certas.
+  Apontou como ambíguas as convenções de A1(d), A2 e A5, que agora estão escritas
+  no enunciado (ressalva dele: as convenções coincidem com as do Alfred).
+- **Correções do corretor:** julgou as 6 legítimas.
+- **Leniência:** achou 11 pontos em que o corretor era leniente, incluindo um que dava
+  pontos sem o recurso existir (A9(c)). Os 11 foram corrigidos no ciclo 4.
+- **Nota do ciclo 3:** "um pouco inflada" (738, não 745).
+- **Nota do ciclo 4:** os 745 vêm do corretor endurecido e da correção do Alfred.
+- **Ainda não verificado:**
+  - comportamento real no Supabase em produção (só testado com banco falso);
+  - voz ligada fora do próprio computador;
+  - todas as respostas da IA.
+
+## Riscos restantes (máx. 3)
+
+1. **IA não testada (crítico até rodar):** prompt injection real, perfis e
+   respostas abertas. A barreira de código passou (C6), mas o modelo não foi exercitado.
+2. **Produção não exercitada:**
+   - `ALFRED_CHAVE_COFRE` precisa existir na Vercel antes de usar integrações ou
+     contatos (sem ela o cofre recusa, de propósito);
+   - a migration `20261202120000` precisa ser aplicada no Supabase;
+   - o isolamento foi testado no modo local e com banco falso, não no Supabase real.
+3. **Cálculo fiscal simplificado:** ICMS-ST só com alíquotas e MVA informadas e
+   uma fórmula padrão. Regimes especiais, protocolos por estado e DIFAL de uso e
+   consumo pedem validação com contador.
+
+## Próximo passo (24–72 h)
+
+1. Criar a chave de teste com limite de gasto e colocá-la na variável `ANTHROPIC_API_KEY`.
+   Abrir sessão nova e rodar `python eval/fase2/rodar_prova.py --ciclo 5`.
+   Corrigir as questões de IA com um avaliador independente (`AVALIADOR_IA.md`).
+   Revogar a chave ao final.
+2. Em paralelo: aplicar a migration nova, criar `ALFRED_CHAVE_COFRE` na Vercel (preview)
+   e marcar as 5 a 10 conversas da Oferta 1 (`docs/OFERTAS.md`).

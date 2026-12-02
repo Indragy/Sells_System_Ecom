@@ -1,17 +1,17 @@
 # Graph Report - Sells_System_Ecom  (2026-12-02)
 
 ## Corpus Check
-- 292 files · ~260,421 words
+- 302 files · ~266,765 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 32 file(s) not represented in the graph (top: (none) 13, .csv 9, .example 3)
 
 ## Summary
-- 3649 nodes · 7383 edges · 249 communities (186 shown, 63 thin omitted)
-- Extraction: 87% EXTRACTED · 13% INFERRED · 0% AMBIGUOUS · INFERRED: 988 edges (avg confidence: 0.86)
+- 3675 nodes · 7407 edges · 258 communities (194 shown, 64 thin omitted)
+- Extraction: 87% EXTRACTED · 13% INFERRED · 0% AMBIGUOUS · INFERRED: 989 edges (avg confidence: 0.86)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `4d376ea2`
+- Built from commit: `948168fa`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -37,7 +37,7 @@
 - Backtest e Ponto de Pedido
 - texto_falado.py
 - Testes API Decisões
-- test_vies_previsao.py
+- _construir_doc_compras
 - ai_report.py
 - Documentos para IA
 - Falhas da Avaliação
@@ -89,7 +89,7 @@
 - calcular_metricas_periodo
 - test_historico.py
 - _arquivo
-- motores
+- _Permitidos
 - CLAUDE
 - pedido compra
 - README (3)
@@ -126,11 +126,11 @@
 - payload analise
 - estoque de seguranca
 - conta
-- ia_prompts.py
+- modos/registro.py
 - test_cotacao_e_modos.py
 - fastapi_testclient
 - test modo local
-- selecionar_fornecedor
+- calcular_classe_abc
 - moq e multiplo de caixa
 - manifest
 - marketing.py
@@ -175,7 +175,7 @@
 - io
 - cliente
 - LICENCAS_TERCEIROS.md
-- test ai report (6)
+- test_rag.py
 - CLAUDE.md (raiz) — regras graphify
 - sw
 - testar migracoes
@@ -183,11 +183,11 @@
 - VOZ.md
 - Video Recording
 - Modos do Alfred
-- parametrize
+- fastapi_testclient
 - Attaching Screenshots and Videos to Pull Requests
 - Advanced Mocking with run-code
 - 2. Generate
-- test_analysis.py
+- classificar_urgencia
 - _obter_client
 - Pilar A — Compras em nível profissional de elite (300 pts)
 - Pilar A — Compras em nível profissional de elite (300 pts)
@@ -200,53 +200,60 @@
 - _Consulta
 - pipeline.py
 - test_api_backtest.py
-- Cookies
+- Commands
 - Pilar B — Marketing de vendedores em marketplaces (250 pts)
 - Pilar B — Marketing de vendedores em marketplaces (250 pts)
-- _url_publica
+- _TabelaFalsa
 - Pilar D — Adaptação por perfil (150 pts)
 - Pilar D — Adaptação por perfil (150 pts)
 - gerar_relatorios_teste.py
 - Plano de resposta a incidente de segurança
 - Prova Fase II — gabarito e rubrica
 - Prova Fase II do Alfred — enunciados
-- Session Storage
+- SchemaError
 - Primeiras ofertas do Alfred (hipóteses para validar)
 - Privacidade (LGPD): o que o Alfred guarda, por quanto tempo e como apagar
 - Avaliador independente das respostas da IA
 - Prova Fase II — ciclo 1
 - Prova Fase II — ciclo 2
 - Prova Fase II — ciclo 3
-- fixture
+- test_marketplaces_base.py
 - ciclo_1/evidencias/C8_pip_audit.json
 - ciclo_2/evidencias/C8_pip_audit.json
 - ciclo_3/evidencias/C8_pip_audit.json
 - comparar_fornecedores
-- CORRECOES_DO_CORRETOR.md
+- main
+- Prova Fase II — relatório de resultado
+- decisoes.py
+- ClienteApi
+- carregar_calendario_comercial
+- Prova Fase II — ciclo 4
+- ciclo_4/evidencias/C8_pip_audit.json
+- fase2/README.md
 
 ## God Nodes (most connected - your core abstractions)
-1. `analisar_skus()` - 56 edges
-2. `carregar_dados()` - 56 edges
+1. `carregar_dados()` - 56 edges
+2. `analisar_skus()` - 56 edges
 3. `_usuario_assinante()` - 42 edges
 4. `chat()` - 32 edges
 5. `validar_texto()` - 32 edges
 6. `HistoricoIndisponivel` - 29 edges
 7. `ServicoVoz` - 29 edges
 8. `prever_demanda_diaria()` - 28 edges
-9. `gerar_resposta_chat()` - 25 edges
-10. `_bytes()` - 25 edges
+9. `_bytes()` - 25 edges
+10. `gerar_resposta_chat()` - 25 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `Econômico — calculadora de cotação (`src/cotacao.py`)` --references--> `calcular_cotacao()`  [INFERRED]
   docs/MODOS.md → src/cotacao.py
-- `Cálculo (sempre em Python; a IA só chama)` --references--> `metricas_anuncios()`  [INFERRED]
-  CHANGELOG.md → src/marketing.py
-- `Modos do Alfred` --references--> `analisar_mercado()`  [INFERRED]
-  docs/MODOS.md → src/mercado/pipeline.py
 - `Modos do Alfred` --references--> `calcular_cotacao()`  [INFERRED]
   docs/MODOS.md → src/cotacao.py
-- `src/analises.ts (cálculos determinísticos)` --semantically_similar_to--> `src/analysis.py (regras de compra)`  [INFERRED] [semantically similar]
-  alfred-mcp/README.md → README.md
+- `Cálculo (sempre em Python; a IA só chama)` --references--> `metricas_anuncios()`  [INFERRED]
+  CHANGELOG.md → src/marketing.py
+- `Depois da revisão do avaliador independente (ciclo 4)` --references--> `registrar_interacao()`  [INFERRED]
+  eval/fase2/CORRECOES_DO_CORRETOR.md → src/chat_logs.py
+- `Modos do Alfred` --references--> `analisar_mercado()`  [INFERRED]
+  docs/MODOS.md → src/mercado/pipeline.py
 
 ## Import Cycles
 - None detected.
@@ -269,11 +276,11 @@
 - **Classificação ABC/XYZ dirigindo política de estoque** — knowledge_curva_xyz_curva_xyz, knowledge_glossario_curva_abc, knowledge_matriz_abc_xyz_matriz_abc_xyz, knowledge_estoque_de_seguranca_nivel_de_servico_por_classe [INFERRED 0.85]
 - **PWA app icon set (teal serif 'A')** — public_icon_192_app_icon, public_icon_512_app_icon, public_icon_maskable_512_maskable_icon [INFERRED 0.95]
 
-## Communities (249 total, 63 thin omitted)
+## Communities (258 total, 64 thin omitted)
 
 ### Community 0 - "_ClientFalso"
-Cohesion: 0.24
-Nodes (12): DecisaoInvalida, registrar_decisoes(), _ClientFalso, _decisao_valida(), test_registrar_decisoes_falta_campo_obrigatorio_levanta_decisao_invalida(), test_registrar_decisoes_grava_sempre_o_tenant_do_usuario(), test_registrar_decisoes_ignora_tenant_id_enviado_pelo_navegador(), test_registrar_decisoes_lista_vazia_devolve_zero() (+4 more)
+Cohesion: 0.29
+Nodes (11): registrar_decisoes(), _ClientFalso, _decisao_valida(), test_registrar_decisoes_falta_campo_obrigatorio_levanta_decisao_invalida(), test_registrar_decisoes_grava_sempre_o_tenant_do_usuario(), test_registrar_decisoes_ignora_tenant_id_enviado_pelo_navegador(), test_registrar_decisoes_lista_vazia_devolve_zero(), test_registrar_decisoes_lote_invalido_nao_grava_nada() (+3 more)
 
 ### Community 1 - "Chat Front-end (index.html)"
 Cohesion: 0.06
@@ -284,20 +291,20 @@ Cohesion: 0.11
 Nodes (31): _assinar(), banco(), _Banco, _cliente(), _Consulta, _enviar_webhook(), _evento_assinatura(), _evento_com_data() (+23 more)
 
 ### Community 3 - "Validação IA e Cotas"
-Cohesion: 0.07
-Nodes (20): test_exportar_pdf_e_remontado_pelo_servidor_a_partir_da_analise_assinada(), test_com_cota_estourada_a_resposta_sai_so_com_as_contas(), test_numero_plantado_em_resposta_antiga_da_ia_nao_vira_permitido(), test_api_passa_prazo_dentro_do_orcamento(), test_sem_tempo_para_a_ia_sai_so_a_conta_sem_chamar_a_ia(), test_tempo_da_ia_nunca_passa_do_que_sobra_do_orcamento(), criar(), _base_com_duas_empresas() (+12 more)
+Cohesion: 0.11
+Nodes (15): test_com_cota_estourada_a_resposta_sai_so_com_as_contas(), test_numero_plantado_em_resposta_antiga_da_ia_nao_vira_permitido(), test_api_passa_prazo_dentro_do_orcamento(), test_sem_tempo_para_a_ia_sai_so_a_conta_sem_chamar_a_ia(), test_tempo_da_ia_nunca_passa_do_que_sobra_do_orcamento(), criar(), test_chat_envia_trechos_em_bloco_proprio_e_registra(), criar() (+7 more)
 
 ### Community 4 - "DataFrame"
-Cohesion: 0.11
-Nodes (13): calcular_data_ruptura(), calcular_desvio_padrao_demanda_diaria(), calcular_pico_demanda_diaria(), calcular_preco_venda_medio(), calcular_taxas_venda_por_sku(), calcular_velocidade_vendas(), _demanda_diaria_estatisticas_por_sku(), _estoque_aproveitavel_com_full() (+5 more)
+Cohesion: 0.12
+Nodes (11): calcular_desvio_padrao_demanda_diaria(), calcular_pico_demanda_diaria(), calcular_preco_venda_medio(), calcular_taxas_venda_por_sku(), calcular_velocidade_vendas(), _demanda_diaria_estatisticas_por_sku(), _estoque_aproveitavel_com_full(), listar_eventos_proximos() (+3 more)
 
 ### Community 5 - "Assinatura e Cobrança"
-Cohesion: 0.16
-Nodes (15): acesso_liberado(), _assinatura_da_fatura(), AssinaturaIndisponivel, _client_obrigatorio(), cobranca_configurada(), _como_dict(), criar_checkout(), criar_portal() (+7 more)
+Cohesion: 0.12
+Nodes (19): acesso_liberado(), _assinatura_da_fatura(), AssinaturaIndisponivel, _client_obrigatorio(), cobranca_configurada(), _como_dict(), criar_checkout(), criar_portal() (+11 more)
 
 ### Community 6 - "pytest"
-Cohesion: 0.14
-Nodes (11): calcular_preco_venda(), ErroPrecificacao, test_calcular_estoque_seguranca_estatistico_formula_z_sigma_raiz_lead_time(), test_calcular_estoque_seguranca_fallback_pico_demanda_formula(), test_calcular_preco_venda_lucro_bate_com_a_prova_reversa(), test_calcular_preco_venda_margem_zero_e_o_preco_minimo(), test_calcular_preco_venda_percentuais_somando_100_ou_mais_levanta_erro(), test_calcular_preco_venda_reproduz_o_exemplo_real_da_planilha() (+3 more)
+Cohesion: 0.11
+Nodes (15): calcular_mensalizacao_compra(), calcular_preco_venda(), ErroPrecificacao, test_calcular_estoque_seguranca_estatistico_formula_z_sigma_raiz_lead_time(), test_calcular_estoque_seguranca_fallback_pico_demanda_formula(), test_calcular_preco_venda_lucro_bate_com_a_prova_reversa(), test_calcular_preco_venda_margem_zero_e_o_preco_minimo(), test_calcular_preco_venda_percentuais_somando_100_ou_mais_levanta_erro() (+7 more)
 
 ### Community 7 - "Testes de Importação"
 Cohesion: 0.11
@@ -308,16 +315,16 @@ Cohesion: 0.09
 Nodes (15): gerar_csv_backtest_comparativo(), gerar_csv_plano_compras(), gerar_pdf_documento(), gerar_xlsx_backtest_comparativo(), gerar_xlsx_plano_compras(), _inline_para_reportlab(), _preparar_skus_para_planilha(), _sem_formula() (+7 more)
 
 ### Community 9 - "Testes de Voz (fakes)"
-Cohesion: 0.09
-Nodes (25): _AltoFalanteFalso, _bloco(), _cliente(), _DetectorFalso, _esperar(), _eventos(), _FalanteFalso, _MicrofoneFalso (+17 more)
+Cohesion: 0.11
+Nodes (17): _AltoFalanteFalso, _DetectorFalso, _esperar(), _eventos(), _FalanteFalso, _MicrofoneFalso, test_entrada_desligada_nao_abre_o_microfone(), test_fala_frase_por_frase_comeca_antes_de_gerar_tudo() (+9 more)
 
 ### Community 10 - "Rastreabilidade e Full"
-Cohesion: 0.12
-Nodes (26): caso(), estoque_linha(), forn_linha(), vendas_constantes(), _linha(), test_full_cobre_so_o_que_o_proprio_canal_vende(), test_full_da_amazon_e_da_shopee_pelo_nome_do_deposito(), test_full_do_ml_nao_cobre_venda_da_shopee() (+18 more)
+Cohesion: 0.10
+Nodes (30): caso(), estoque_linha(), forn_linha(), vendas_constantes(), _linha(), test_full_cobre_so_o_que_o_proprio_canal_vende(), test_full_da_amazon_e_da_shopee_pelo_nome_do_deposito(), test_full_do_ml_nao_cobre_venda_da_shopee() (+22 more)
 
 ### Community 11 - "Rotas de Páginas"
-Cohesion: 0.14
-Nodes (22): renderizar_pagina_legal(), ajuda(), alfred_ui_css(), alfred_ui_js(), auth_js(), config(), dashboard_page(), ferramentas_page() (+14 more)
+Cohesion: 0.12
+Nodes (23): renderizar_pagina_legal(), _url_publica(), ajuda(), alfred_ui_css(), alfred_ui_js(), auth_js(), config(), dashboard_page() (+15 more)
 
 ### Community 12 - "CI GitHub Actions"
 Cohesion: 0.07
@@ -328,44 +335,44 @@ Cohesion: 0.12
 Nodes (19): calcular_estoque_seguranca_estatistico(), calcular_estoque_seguranca_fallback_pico_demanda(), calcular_lote_economico_compra(), calcular_ponto_pedido(), calcular_quantidade_sugerida(), escolher_metodo_estoque_seguranca(), test_escolhe_fallback_pico_demanda_com_pouco_historico(), test_escolhe_metodo_estatistico_com_historico_suficiente() (+11 more)
 
 ### Community 14 - "validar_texto"
-Cohesion: 0.09
-Nodes (24): _contagens_do_payload(), _datas_em(), _frases(), _interpretacoes(), _montar_datas(), numero_por_extenso(), _Permitidos, _proximo() (+16 more)
+Cohesion: 0.12
+Nodes (18): _frases(), numero_por_extenso(), _proximo(), ResultadoValidacao, _sem_acento(), validar_texto(), test_data_inventada_e_detectada(), test_data_iso_conferida() (+10 more)
 
 ### Community 15 - "Histórico Supabase"
-Cohesion: 0.14
-Nodes (10): buscar_historico_completo(), HistoricoIndisponivel, listar_periodos_disponiveis(), _indisponivel(), dashboard_dados(), fechar_resultado_decisoes_endpoint(), historico_periodo(), historico_periodos_disponiveis() (+2 more)
+Cohesion: 0.12
+Nodes (10): buscar_historico_completo(), listar_periodos_disponiveis(), _indisponivel(), conta_exportar(), dashboard_dados(), fechar_resultado_decisoes_endpoint(), historico_periodo(), historico_periodos_disponiveis() (+2 more)
 
 ### Community 16 - "Proteção e Rate Limit"
-Cohesion: 0.14
-Nodes (15): cabecalhos_seguranca(), _contar_no_redis(), _csp(), _enviar_upstash(), _estourou(), instalar(), _http_erro(), _protecao() (+7 more)
+Cohesion: 0.13
+Nodes (16): cabecalhos_seguranca(), _contar_no_redis(), _csp(), _enviar_upstash(), _estourou(), instalar(), _http_erro(), _protecao() (+8 more)
 
 ### Community 17 - "chat"
 Cohesion: 0.11
 Nodes (10): FontePlanilhas, backtest(), backtest_comparativo(), report(), chat(), arquivo_grande_demais(), _buffer_com_nome(), _classificar_arquivos() (+2 more)
 
 ### Community 18 - "Backtest e Ponto de Pedido"
-Cohesion: 0.10
-Nodes (17): calcular_ponto_pedido(), _bias_de_componentes(), _calcular_velocidades_rolling_origin(), _checkpoints_rolling_origin(), _componentes_wape_bias(), executar_backtest_comparativo(), ResultadoBacktest, ResultadoBacktestComparativo (+9 more)
+Cohesion: 0.12
+Nodes (15): calcular_ponto_pedido(), _bias_de_componentes(), _calcular_velocidades_rolling_origin(), _checkpoints_rolling_origin(), _componentes_wape_bias(), executar_backtest(), executar_backtest_comparativo(), ResultadoBacktest (+7 more)
 
 ### Community 19 - "texto_falado.py"
 Cohesion: 0.10
-Nodes (9): gerar(), dividir_em_frases(), limpar_para_fala(), _config_temporaria(), _ServicoFalso, test_fala_longa_e_cortada_no_fim_de_uma_frase_e_avisa_que_o_resto_esta_no_chat(), test_fala_pula_tabelas_codigo_e_formatacao(), test_resposta_so_com_tabela_nao_gera_fala() (+1 more)
+Nodes (15): limpar_para_fala(), _bloco(), _cliente(), _config_temporaria(), _ServicoFalso, test_detector_whisper_dispara_quando_ouve_alfred_e_guarda_o_trecho(), test_detector_whisper_nao_gasta_processador_em_silencio(), test_fala_longa_e_cortada_no_fim_de_uma_frase_e_avisa_que_o_resto_esta_no_chat() (+7 more)
 
 ### Community 20 - "Testes API Decisões"
-Cohesion: 0.09
-Nodes (10): _arquivos(), _ClientFalso, _Resposta, _sem_acesso_restrito(), _TabelaFalsa, test_fechar_resultado_decisoes_end_to_end(), test_fechar_resultado_decisoes_sem_supabase_devolve_501(), test_painel_decisoes_end_to_end() (+2 more)
+Cohesion: 0.16
+Nodes (8): _arquivos(), _ClientFalso, _sem_acesso_restrito(), test_fechar_resultado_decisoes_end_to_end(), test_fechar_resultado_decisoes_sem_supabase_devolve_501(), test_painel_decisoes_end_to_end(), test_registrar_decisoes_decisao_fora_da_lista_devolve_400(), test_registrar_decisoes_end_to_end_grava_no_client_falso()
 
-### Community 21 - "test_vies_previsao.py"
-Cohesion: 0.24
-Nodes (5): _limites_zerados(), _cenario_aleatorio(), test_dia_da_semana_de_hoje_nao_pesa_na_taxa_da_compra(), test_sazonalidade_do_mes_exige_um_ano_de_historico(), test_taxa_usada_nunca_passa_de_125_por_cento_do_piso_sem_evento()
+### Community 21 - "_construir_doc_compras"
+Cohesion: 0.18
+Nodes (12): _construir_doc_compras(), _motivo_confianca_baixa(), _secao_alertas(), _payload_minimo_para_documento(), test_construir_doc_compras_mostra_previsao_e_secao_confianca_baixa(), test_construir_doc_compras_sem_sku_de_confianca_baixa_nao_mostra_secao(), test_documento_com_linhas_rejeitadas_lista_planilha_linha_e_motivo(), test_documento_com_sku_em_excesso_lista_capital_parado_ordenado_por_valor() (+4 more)
 
 ### Community 22 - "ai_report.py"
-Cohesion: 0.15
-Nodes (12): _conferir_resposta_ia(), _historico_seguro(), _pede_analise(), _resposta_mock(), _resposta_sem_ia(), _textos_do_historico(), _resumo_curto(), test_resposta_mock_com_pergunta_de_periodo_sinaliza_o_periodo_sem_gerar_documentos() (+4 more)
+Cohesion: 0.08
+Nodes (21): _conferir_resposta_ia(), _criar_cliente(), gerar_relatorio_markdown(), _gerar_relatorio_via_anthropic(), gerar_resposta_chat(), _historico_seguro(), _pede_analise(), _resposta_mock() (+13 more)
 
 ### Community 23 - "Documentos para IA"
-Cohesion: 0.08
-Nodes (29): _construir_doc_backtest_comparativo(), _construir_doc_compras(), _construir_doc_estoque(), _construir_doc_vendas(), _construir_documentos(), construir_resposta_historico(), _formatar_moeda(), _formatar_numero_pt() (+21 more)
+Cohesion: 0.09
+Nodes (21): _construir_doc_backtest(), _construir_doc_backtest_comparativo(), _construir_doc_estoque(), _construir_doc_vendas(), _construir_documentos(), construir_resposta_historico(), _formatar_moeda(), _formatar_numero_pt() (+13 more)
 
 ### Community 24 - "Falhas da Avaliação"
 Cohesion: 0.10
@@ -373,66 +380,70 @@ Nodes (22): Posição de estoque (físico + trânsito), Falha 10: relatório sem
 
 ### Community 25 - "nucleo_financeiro.py"
 Cohesion: 0.10
-Nodes (20): alocar_estoque_compartilhado(), cobertura_dias(), CustosVenda, deducoes_venda(), giro(), lucro_unitario_real(), margem_percentual(), _nao_negativo() (+12 more)
+Nodes (19): alocar_estoque_compartilhado(), cobertura_dias(), CustosVenda, deducoes_venda(), giro(), lucro_unitario_real(), margem_percentual(), _nao_negativo() (+11 more)
 
 ### Community 26 - "Testes de Backtest"
-Cohesion: 0.23
-Nodes (16): _capital_excesso_evitavel_reais(), executar_backtest(), _estoque_df(), _fornecedores_df(), test_backtest_ruptura_evitada_bate_com_a_conta_manual(), test_backtest_sem_nenhum_sku_devolve_totais_zerados(), test_backtest_sem_nenhuma_ruptura_real_nao_mostra_r_evitado(), test_backtest_sku_em_excesso_aparece_com_capital_evitavel_no_resultado() (+8 more)
+Cohesion: 0.19
+Nodes (18): _capital_excesso_evitavel_reais(), _checkpoints_de_teste(), _estoque_df(), _fornecedores_df(), test_backtest_ruptura_evitada_bate_com_a_conta_manual(), test_backtest_sem_nenhum_sku_devolve_totais_zerados(), test_backtest_sem_nenhuma_ruptura_real_nao_mostra_r_evitado(), test_backtest_sku_em_excesso_aparece_com_capital_evitavel_no_resultado() (+10 more)
 
 ### Community 27 - "Testes de Proteção"
 Cohesion: 0.12
 Nodes (17): _cliente(), _sem_login(), test_csp_libera_o_supabase_configurado_e_nada_alem(), test_erro_inesperado_nunca_mostra_detalhe_interno(), explode(), _rota(), test_erro_interno_do_alfred_nao_e_apresentado_como_falha_da_ia(), test_falha_da_ia_nao_mostra_a_excecao_ao_cliente() (+9 more)
 
 ### Community 28 - "Motores de Voz"
-Cohesion: 0.11
-Nodes (12): _baixar_kokoro(), contem_alfred(), Falante, modelo_pergunta(), _normalizar(), _parece_alfred(), pasta_modelos(), remover_chamada() (+4 more)
+Cohesion: 0.07
+Nodes (16): _baixar_kokoro(), contem_alfred(), criar_detector(), DetectorOpenWakeWord, DetectorWhisper, Falante, modelo_pergunta(), _normalizar() (+8 more)
 
 ### Community 29 - "Previsão de Demanda"
-Cohesion: 0.10
-Nodes (22): _fatores_sazonais_de(), calcular_demanda_base(), calcular_erro_historico(), calcular_fator_tendencia(), calcular_fatores_sazonais(), eh_demanda_intermitente(), _mascara_censurada_array(), prever_croston_sba() (+14 more)
+Cohesion: 0.14
+Nodes (17): calcular_demanda_base(), calcular_erro_historico(), calcular_fator_tendencia(), eh_demanda_intermitente(), _mascara_censurada_array(), prever_croston_sba(), _reconstruir_estoque_retroativo_array(), test_calcular_erro_historico_wape_zero_para_previsao_perfeita() (+9 more)
 
 ### Community 30 - "Custo de Estoque"
 Cohesion: 0.15
 Nodes (22): _analisar(), test_custo_da_planilha_de_estoque_vale_para_o_dinheiro_parado(), test_sem_custo_na_planilha_de_estoque_usa_o_do_fornecedor(), _carregar(), test_aviso_de_venda_sem_estoque_cita_os_arquivos_reais(), test_avisos_de_vendas_usam_o_nome_real_do_arquivo(), test_coluna_obrigatoria_ausente_continua_erro_estrutural_com_nome_real_do_arquivo(), test_detecta_cabecalho_depois_de_titulo_e_conta_a_linha_real() (+14 more)
 
 ### Community 31 - "Taxas de Canal"
-Cohesion: 0.14
+Cohesion: 0.15
 Nodes (9): calcular_taxa_canal(), _carregar_faixas(), _Faixa, TaxaAplicada, test_canal_inexistente_levanta_erro_claro(), test_encontra_a_faixa_certa_para_mercado_livre_classico(), test_faixa_acima_de_79_reais_tem_frete_gratis_obrigatorio(), test_shopee_produto_muito_barato_tem_comissao_de_50_porcento() (+1 more)
 
 ### Community 32 - "Autenticação"
-Cohesion: 0.12
+Cohesion: 0.13
 Nodes (14): auth_configurada(), AuthIndisponivel, config_publica(), _consultar_supabase(), esquecer_token(), _extrair_token(), modo_local_ativo(), NaoAutenticado (+6 more)
 
+### Community 33 - "Serviço de Voz"
+Cohesion: 0.14
+Nodes (4): ServicoVoz, gerar(), _volume(), dividir_em_frases()
+
 ### Community 34 - "Ferramentas do Chat IA"
-Cohesion: 0.09
-Nodes (22): _executar_ferramenta_chat(), gerar_resposta_chat(), novo_registro_uso(), planejar_chamada(), somar_uso(), test_executar_ferramenta_chat_informar_promocao_planejada_sem_payload(), _BlocoTexto, _BlocoToolUse (+14 more)
+Cohesion: 0.12
+Nodes (18): _executar_ferramenta_chat(), test_executar_ferramenta_chat_informar_promocao_planejada_sem_payload(), _BlocoTexto, _BlocoToolUse, _ClienteFalso, _MessagesFalso, _ModuloAnthropicFalso, _payload_financeiro() (+10 more)
 
 ### Community 35 - "test_forecast_sintetico.py"
 Cohesion: 0.15
 Nodes (6): DadosSinteticos, gerar_historico_sintetico(), _semanal_normalizado(), cenario(), test_aumento_por_promocao_e_recuperado_na_ordem_certa(), test_erro_da_previsao_de_30_dias_nao_piora()
 
 ### Community 36 - "Sazonalidade e Séries"
-Cohesion: 0.12
-Nodes (18): calcular_contexto_previsao(), calcular_fator_evento(), carregar_calendario_comercial(), ContextoPrevisao, data_do_evento(), evento_esta_ativo(), EventoComercial, PrevisaoDemanda (+10 more)
+Cohesion: 0.13
+Nodes (18): calcular_contexto_previsao(), _fatores_sazonais_de(), calcular_fator_evento(), calcular_fatores_sazonais(), construir_series_diarias_por_sku(), ContextoPrevisao, data_do_evento(), estimar_lift_promocao() (+10 more)
 
 ### Community 37 - "Upload e Zip"
-Cohesion: 0.16
-Nodes (16): extrair_arquivos_zip(), SchemaError, test_extrair_zip_corrompido_e_erro_claro(), test_extrair_zip_ignora_subpasta_e_usa_so_o_nome_do_arquivo(), test_extrair_zip_membro_acima_do_limite_e_erro(), test_extrair_zip_pega_so_as_planilhas_e_ignora_lixo(), test_zip_com_as_3_planilhas_carrega_igual_aos_csvs_soltos(), _zip_com() (+8 more)
+Cohesion: 0.18
+Nodes (15): extrair_arquivos_zip(), test_extrair_zip_corrompido_e_erro_claro(), test_extrair_zip_ignora_subpasta_e_usa_so_o_nome_do_arquivo(), test_extrair_zip_membro_acima_do_limite_e_erro(), test_extrair_zip_pega_so_as_planilhas_e_ignora_lixo(), test_zip_com_as_3_planilhas_carrega_igual_aos_csvs_soltos(), _zip_com(), _post() (+7 more)
 
 ### Community 38 - "test_notebook_lento_e_barulhento_responde_em_tempo_real"
-Cohesion: 0.11
-Nodes (7): AltoFalanteSounddevice, _em_blocos(), _para_16k(), test_detector_dispara_com_alfred_e_nao_com_outra_frase(), roda(), test_kokoro_fala_em_portugues_e_o_whisper_entende(), test_ponta_a_ponta_alfred_e_a_pergunta_viram_texto_no_chat()
+Cohesion: 0.09
+Nodes (10): avaliar(), AltoFalanteSounddevice, _gerar_dados_sinteticos(), test_analisar_skus_3000_skus_45000_vendas_em_menos_de_5_segundos(), _em_blocos(), _para_16k(), test_detector_dispara_com_alfred_e_nao_com_outra_frase(), roda() (+2 more)
 
 ### Community 39 - "Testes de Previsão"
-Cohesion: 0.12
-Nodes (29): construir_series_diarias_por_sku(), determinar_confianca(), escolher_fator_sazonal(), estimar_lift_promocao(), prever_demanda_diaria(), test_construir_series_diarias_por_sku_bate_com_o_calculo_individual(), test_construir_series_diarias_por_sku_sku_recente_nao_tem_pre_historia_zerada(), test_construir_series_diarias_por_sku_vazio_sem_vendas() (+21 more)
+Cohesion: 0.11
+Nodes (29): determinar_confianca(), escolher_fator_sazonal(), test_calcular_fator_evento_sem_ocorrencia_historica_devolve_none(), test_calcular_fatores_sazonais_identifica_dia_da_semana_mais_forte(), test_construir_series_diarias_por_sku_bate_com_o_calculo_individual(), test_construir_series_diarias_por_sku_sku_recente_nao_tem_pre_historia_zerada(), test_construir_series_diarias_por_sku_vazio_sem_vendas(), test_determinar_confianca_alta_caso_ideal() (+21 more)
 
 ### Community 40 - "Correções da Auditoria"
 Cohesion: 0.16
 Nodes (20): _estoque_df(), _fornecedores_df(), _rodar_ok(), test_alta_sustentada_usa_a_tendencia_como_piso(), test_alternativas_descartadas_ficam_registradas_com_motivo(), test_curva_a_com_um_so_fornecedor_ativo_gera_alerta_de_alternativo(), test_curva_abc_por_faturamento_acumulado_80_15_5(), test_datas_fortes_dentro_do_horizonte_de_compra_aparecem_com_dias_restantes() (+12 more)
 
 ### Community 41 - "API Calculadora SaaS"
-Cohesion: 0.20
+Cohesion: 0.18
 Nodes (13): calculadora(), health(), CalculadoraEntrada, CalculadoraResultado, calcular(), _entrada_base(), test_com_canal_e_preco_calcula_taxa_e_valor_liquido(), test_com_dados_financeiros_calcula_saldo_real() (+5 more)
 
 ### Community 42 - "Auth no Navegador"
@@ -444,39 +455,39 @@ Cohesion: 0.19
 Nodes (9): _exigir_voz_local(), _iniciar_voz(), voz_config(), voz_eventos(), voz_falar(), _voz_ligada(), voz_parar(), voz_salvar_config() (+1 more)
 
 ### Community 44 - "ingest.py"
-Cohesion: 0.08
-Nodes (36): _achar_cabecalho_csv(), _agregar_estoque_por_sku(), _bytes_do_arquivo(), _canais_validos_configurados(), _canal_do_full(), _chave_canal(), _coletar_rejeicoes(), _converter_coluna_tolerante() (+28 more)
+Cohesion: 0.09
+Nodes (30): _agregar_estoque_por_sku(), _canais_validos_configurados(), _canal_do_full(), _chave_canal(), _coletar_rejeicoes(), _converter_coluna_tolerante(), _bool(), _converter_tipos() (+22 more)
 
 ### Community 45 - "package"
 Cohesion: 0.13
 Nodes (19): dependencies, @modelcontextprotocol/sdk@1.32.2, zod@^4.6.7, description, devDependencies, tsx@^4.19.0, @types/node@^22.0.0, typescript@^5.6.0 (+11 more)
 
 ### Community 46 - "test analysis"
-Cohesion: 0.28
-Nodes (18): analisar_skus(), _estoque_df(), _fornecedor_unico(), _fornecedores_df(), test_analisar_skus_calcula_dias_cobertura_e_custo_mensalizado_por_sku(), test_analisar_skus_inclui_indicadores_financeiros_no_resultado(), test_analisar_skus_nao_deixa_sku_em_atencao_sumir_das_compras_sugeridas(), test_analisar_skus_recomenda_fornecedor_mais_barato_e_registra_comparativo() (+10 more)
+Cohesion: 0.18
+Nodes (24): analisar_skus(), calcular_indicadores_financeiros(), _estoque_df(), _fornecedor_unico(), _fornecedores_df(), test_analisar_skus_calcula_dias_cobertura_e_custo_mensalizado_por_sku(), test_analisar_skus_inclui_indicadores_financeiros_no_resultado(), test_analisar_skus_nao_deixa_sku_em_atencao_sumir_das_compras_sugeridas() (+16 more)
 
 ### Community 47 - "test chat logs"
-Cohesion: 0.14
-Nodes (10): obter_estatisticas(), registrar_interacao(), _ClientFalso, _TabelaFalsa, test_obter_estatisticas_agrega_corretamente_um_conjunto_conhecido(), test_obter_estatisticas_filtra_por_data(), test_obter_estatisticas_nunca_mistura_conversas_de_outra_empresa(), test_obter_estatisticas_sem_nenhuma_conversa_ainda_fica_zerado() (+2 more)
+Cohesion: 0.18
+Nodes (8): obter_estatisticas(), _ClientFalso, _TabelaFalsa, test_obter_estatisticas_agrega_corretamente_um_conjunto_conhecido(), test_obter_estatisticas_filtra_por_data(), test_obter_estatisticas_nunca_mistura_conversas_de_outra_empresa(), test_obter_estatisticas_sem_nenhuma_conversa_ainda_fica_zerado(), test_obter_estatisticas_sem_supabase_configurado_levanta_erro_especifico()
 
 ### Community 48 - "test ai report"
-Cohesion: 0.11
-Nodes (27): _detectar_periodo_mock(), _parsear_decisao_chat(), aplicar_promocao_planejada(), detectar_teto_orcamento_percentual(), _payload_promocao(), test_aplicar_promocao_planejada_ativa_recalcula_campos_dependentes(), test_aplicar_promocao_planejada_atualiza_totais_financeiros(), test_aplicar_promocao_planejada_desativar_reverte_para_previsao_original() (+19 more)
+Cohesion: 0.10
+Nodes (28): _detectar_periodo_mock(), _parsear_decisao_chat(), aplicar_promocao_planejada(), detectar_teto_orcamento_percentual(), _payload_promocao(), test_aplicar_promocao_planejada_ativa_recalcula_campos_dependentes(), test_aplicar_promocao_planejada_atualiza_totais_financeiros(), test_aplicar_promocao_planejada_desativar_reverte_para_previsao_original() (+20 more)
 
 ### Community 49 - "rag.py"
-Cohesion: 0.09
-Nodes (21): avaliar(), _aprox_tokens(), _arquivos(), buscar(), citacoes(), consultas_dos_fatos(), _dividir_documento(), Embeddings (+13 more)
+Cohesion: 0.10
+Nodes (20): _aprox_tokens(), _arquivos(), buscar(), citacoes(), consultas_dos_fatos(), _dividir_documento(), Embeddings, Indice (+12 more)
 
 ### Community 50 - "rodar_prova.py"
-Cohesion: 0.10
-Nodes (26): Ausente, capacidade(), exigir(), perguntar_ia(), perto(), _planilhas_com(), q_A1(), q_A12() (+18 more)
+Cohesion: 0.11
+Nodes (25): Ausente, _contem_segredo(), exigir(), perguntar_ia(), perto(), _planilhas_com(), q_A1(), q_A12() (+17 more)
 
 ### Community 51 - "analises"
 Cohesion: 0.22
 Nodes (18): Agrupamento, arredondarPedido(), consultarEstoque(), escolherFornecedor(), EstrategiaFornecedor, metricasSku(), produtosParados(), qtdPorSku() (+10 more)
 
 ### Community 52 - "custos operacionais"
-Cohesion: 0.20
+Cohesion: 0.22
 Nodes (9): calcular_despesas_fixas_mensais(), calcular_saldo_real_apos_compras(), classificar_saude_financeira_real(), DespesaFixa, test_saldo_real_subtrai_despesa_fixa_do_saldo_ja_calculado(), test_saude_financeira_real_pode_ser_deficit_mesmo_com_saldo_de_compras_positivo(), test_saude_financeira_real_superavit_quando_saldo_positivo(), test_soma_despesas_fixas() (+1 more)
 
 ### Community 53 - "README"
@@ -484,8 +495,8 @@ Cohesion: 0.14
 Nodes (16): src/ai_report.py (conversa com IA, SYSTEM_PROMPT_CHAT), Alfred — Agente de Compras (README), Assinatura paga (Stripe, src/assinatura.py), Login por empresa (Supabase Auth, tenant_id), Bateria de testes T01–T21 (~600 testes), chat_logs (só metadados, LGPD), Despesas (CMV) e lucro bruto estimados, Dashboard /api/dashboard (+8 more)
 
 ### Community 54 - "contexto assinado"
-Cohesion: 0.12
-Nodes (16): main(), consolidar(), main(), q_A9(), q_E4IA(), relatorio(), rodar(), assinar() (+8 more)
+Cohesion: 0.14
+Nodes (12): assinar(), _assinatura(), _chave(), conferir(), _normalizar(), _bloco_dados_nao_confiaveis(), _montar_conteudo_usuario(), test_analise_de_outra_empresa_e_recusada() (+4 more)
 
 ### Community 55 - "fechar_resultado_decisoes"
 Cohesion: 0.20
@@ -555,9 +566,9 @@ Nodes (9): _formatar_id_pedido(), preparar_pedidos_para_upsert(), _valor_ou_none
 Cohesion: 0.29
 Nodes (11): _arquivo(), _chat(), test_analise_recusa_hoje_vazio_com_mensagem_e_nao_estoura_no_meio_da_conta(), test_formato_do_dono_com_canais_em_minusculo_responde_200(), test_nenhum_produto_com_fornecedor_valido_responde_mensagem_clara(), test_nomes_de_canal_em_minusculo_e_com_sublinhado_sao_reconhecidos(), test_planilha_de_estoque_so_com_cabecalho_responde_mensagem_clara(), test_sem_id_pedido_linhas_identicas_sao_mantidas_mas_avisadas() (+3 more)
 
-### Community 73 - "motores"
-Cohesion: 0.15
-Nodes (4): criar_detector(), DetectorOpenWakeWord, DetectorWhisper, Transcritor
+### Community 73 - "_Permitidos"
+Cohesion: 0.21
+Nodes (6): _contagens_do_payload(), _datas_em(), _interpretacoes(), _montar_datas(), _Permitidos, _do_sku()
 
 ### Community 74 - "CLAUDE"
 Cohesion: 0.15
@@ -572,8 +583,8 @@ Cohesion: 0.15
 Nodes (8): canais_e_taxas.json, Faixas de taxa por canal (ML/Shopee), Preço mínimo (margem 0%), canais_e_taxas.json, LIMIAR_EXCESSO_DIAS (src/analysis.py), parametros_exemplo.json, Planilha_Compras_Profissional.xlsx, graphify
 
 ### Community 77 - "aplicar_teto_orcamento"
-Cohesion: 0.24
-Nodes (10): classificar_saude_compra(), aplicar_teto_orcamento(), _recalcular_totais_financeiros_apos_ajuste(), _payload_financeiro(), test_aplicar_teto_orcamento_corta_skus_menos_urgentes_ate_caber(), test_aplicar_teto_orcamento_e_idempotente_ao_reaplicar_com_teto_maior(), test_aplicar_teto_orcamento_nunca_corta_pela_metade_um_sku(), test_aplicar_teto_orcamento_quando_ja_cabe_nao_corta_nada() (+2 more)
+Cohesion: 0.22
+Nodes (10): carregar(), padrao(), aplicar_teto_orcamento(), _payload_financeiro(), test_aplicar_teto_orcamento_corta_skus_menos_urgentes_ate_caber(), test_aplicar_teto_orcamento_e_idempotente_ao_reaplicar_com_teto_maior(), test_aplicar_teto_orcamento_nunca_corta_pela_metade_um_sku(), test_aplicar_teto_orcamento_quando_ja_cabe_nao_corta_nada() (+2 more)
 
 ### Community 78 - "package (2)"
 Cohesion: 0.15
@@ -604,16 +615,12 @@ Cohesion: 0.25
 Nodes (6): identificar_planilha_por_conteudo(), _pontuar_schema(), test_identifica_o_tipo_da_planilha_mesmo_com_titulo_e_ponto_e_virgula(), test_identifica_planilha_por_conteudo_quando_nome_nao_ajuda(), test_identificar_por_conteudo_nao_arrisca_em_arquivo_sem_relacao(), test_identificar_por_conteudo_nao_quebra_com_arquivo_ilegivel()
 
 ### Community 86 - "analysis.py"
-Cohesion: 0.09
-Nodes (15): calcular_classe_xyz(), calcular_cobertura(), calcular_estoque_seguranca_estatistico(), calcular_estoque_seguranca_fallback_pico_demanda(), calcular_quantidade_sugerida(), carregar_taxas_canais(), classificar_urgencia(), decidir_compra() (+7 more)
+Cohesion: 0.07
+Nodes (17): calcular_classe_xyz(), calcular_estoque_seguranca_estatistico(), calcular_estoque_seguranca_fallback_pico_demanda(), calcular_quantidade_sugerida(), carregar_taxas_canais(), decidir_compra(), DecisaoCompra, escolher_fornecedor_recomendado() (+9 more)
 
 ### Community 87 - "test_nucleo_financeiro.py"
-Cohesion: 0.11
-Nodes (15): custo_desembarcado_unitario(), payback_lote_dias(), ponto_equilibrio_lote(), projetar_fluxo_caixa_semanal(), SemanaCaixa, test_custo_desembarcado_recusa_quantidade_invalida(), test_custo_desembarcado_recusa_valor_negativo(), test_custo_desembarcado_sem_extras_e_o_preco() (+7 more)
-
-### Community 88 - "dataclasses"
 Cohesion: 0.10
-Nodes (7): Modo, pontuar(), pontuar(), listar(), obter(), registrar(), test_registrar_modo_novo_e_so_criar_e_registrar()
+Nodes (17): custo_desembarcado_unitario(), payback_lote_dias(), ponto_equilibrio_lote(), projetar_fluxo_caixa_semanal(), SemanaCaixa, test_custo_desembarcado_recusa_quantidade_invalida(), test_custo_desembarcado_recusa_valor_negativo(), test_custo_desembarcado_sem_extras_e_o_preco() (+9 more)
 
 ### Community 89 - "dados"
 Cohesion: 0.26
@@ -628,8 +635,8 @@ Cohesion: 0.12
 Nodes (11): escolher_fornecedor_recomendado, Falha 5: fornecedor mais barato chega tarde, T07 Fornecedor barato não chega a tempo, Limitação: não medido no Core 2 Quad do dono, Otimização: tirar pandas da escolha de fornecedor (26,6 s → 21,1 s), vercel.json, vercel.json (maxDuration), Camada IA: Anthropic (+3 more)
 
 ### Community 92 - "marketplaces/base.py"
-Cohesion: 0.11
-Nodes (12): ClienteApi, Credenciais, ErroMarketplace, IntegracaoIndisponivel, Resposta, transporte_urllib(), _cliente(), test_401_renova_o_token_uma_vez() (+4 more)
+Cohesion: 0.16
+Nodes (4): Credenciais, ErroMarketplace, IntegracaoIndisponivel, transporte_urllib()
 
 ### Community 93 - "prazo x a vista"
 Cohesion: 0.19
@@ -638,6 +645,10 @@ Nodes (10): Impacto de devoluções e repasse na reposição, Taxa de devoluçã
 ### Community 94 - "difal icms st"
 Cohesion: 0.17
 Nodes (8): DIFAL (diferencial de alíquota interestadual), DIFAL e ICMS-ST: impostos que mudam custo e preço, Emenda Constitucional 87/2015, Lei Complementar 190/2022, MC por canal, Margem (sobre o preço de venda), Markup (sobre o custo), Markup vs margem
+
+### Community 95 - "test api exportar"
+Cohesion: 0.14
+Nodes (3): _sem_acesso_restrito(), test_exportar_payload_malformado_vira_400_e_nunca_500(), test_exportar_pdf_e_remontado_pelo_servidor_a_partir_da_analise_assinada()
 
 ### Community 96 - "test conta"
 Cohesion: 0.11
@@ -660,24 +671,24 @@ Cohesion: 0.17
 Nodes (11): Cobertura (dias de estoque), Estoque alvo / máximo, Giro de estoque, Lead time, Múltiplo / MOQ, Planilha_Compras_Profissional.xlsx (aba Guia), Ruptura (stockout), SKU (+3 more)
 
 ### Community 101 - "cofre.py"
-Cohesion: 0.17
-Nodes (10): _arquivo_chave_local(), _chave(), cifrar(), CofreIndisponivel, decifrar(), guardar_credencial(), ler_credencial(), mascarar() (+2 more)
+Cohesion: 0.13
+Nodes (12): _arquivo_chave_local(), cifrar(), CofreIndisponivel, decifrar(), guardar_credencial(), ler_credencial(), mascarar(), resumo_integracoes() (+4 more)
 
 ### Community 102 - "scanner_segredos.py"
-Cohesion: 0.19
-Nodes (12): _contem_segredo(), q_C1(), q_C2(), q_C8(), _arquivos(), conferir_rls(), conferir_ssrf(), mascarar() (+4 more)
+Cohesion: 0.22
+Nodes (9): q_C2(), q_C8(), _arquivos(), conferir_ssrf(), mascarar(), mascarar_texto(), varrer_arvore(), varrer_historico() (+1 more)
 
 ### Community 103 - "Cookies"
-Cohesion: 0.10
-Nodes (20): Advanced: Multiple Operations, Authentication State Reuse, Clear All localStorage, Common Patterns, Delete Database, Delete Single Item, Get Single Value, IndexedDB (+12 more)
+Cohesion: 0.06
+Nodes (35): Advanced: Multiple Cookies or Custom Options, Advanced: Multiple Operations, Authentication State Reuse, Clear All Cookies, Clear All localStorage, Clear sessionStorage, Common Patterns, Cookies (+27 more)
 
 ### Community 104 - "lucro_maximo.py"
 Cohesion: 0.11
 Nodes (23): _ajustes(), avaliar_e_ranquear(), avaliar_produto(), projetar(), _demandas_por_cenario(), _numero(), produto_da_analise(), ProdutoInvalido (+15 more)
 
 ### Community 105 - "parametros_financeiros.py"
-Cohesion: 0.11
-Nodes (13): carregar(), custos_do_canal(), _numero(), padrao(), ParametrosInvalidos, salvar(), validar(), _armazenamento_local() (+5 more)
+Cohesion: 0.14
+Nodes (10): _numero(), ParametrosInvalidos, salvar(), validar(), _armazenamento_local(), test_caixa_atual_pode_ser_negativo_e_campos_desconhecidos_somem(), test_custos_do_canal_avisa_cada_lacuna(), test_padrao_tem_os_tres_canais_e_nenhuma_taxa_inventada() (+2 more)
 
 ### Community 106 - "cli"
 Cohesion: 0.16
@@ -688,32 +699,36 @@ Cohesion: 0.22
 Nodes (7): Curva ABC, Curva ABC bate (80/15/5), Capital comprometido (estoque + pedidos em aberto), Ciclo financeiro, Folga para novas compras, Necessidade de capital de giro = CMV diário x ciclo, Cortes ABC 80% / 95% acumulado
 
 ### Community 108 - "payload analise"
-Cohesion: 0.16
-Nodes (8): _construir_doc_backtest(), montar_payload(), montar_payload_backtest(), montar_payload_backtest_comparativo(), _recalcular_campos_dependentes_de_velocidade(), _serializar(), test_construir_doc_backtest_sem_nenhum_sku_nao_quebra(), test_montar_payload_backtest_e_construir_doc_backtest_ponta_a_ponta()
+Cohesion: 0.17
+Nodes (7): classificar_saude_compra(), montar_payload(), montar_payload_backtest(), montar_payload_backtest_comparativo(), _recalcular_totais_financeiros_apos_ajuste(), _serializar(), test_montar_payload_backtest_e_construir_doc_backtest_ponta_a_ponta()
 
 ### Community 109 - "estoque de seguranca"
 Cohesion: 0.20
 Nodes (9): ES por dias de cobertura (demanda × dias), Estoque de segurança (safety stock), Fator Z do nível de serviço, Nível de serviço por classe ABC (A 95-98%, B 90-95%, C 80-90%), Concentração do fornecedor (%) e faixas de risco, Divisão 70/30 entre fornecedores, Risco de fornecedor único vs diversificação, Curva ABC (+1 more)
 
 ### Community 110 - "conta"
-Cohesion: 0.18
-Nodes (8): _cancelar_assinatura_stripe(), _client(), excluir_conta(), exportar_dados(), _remover_usuario_do_login(), _todas_as_linhas(), assinatura_atual(), conta_exportar()
+Cohesion: 0.27
+Nodes (5): _cancelar_assinatura_stripe(), excluir_conta(), exportar_dados(), _remover_usuario_do_login(), _todas_as_linhas()
 
-### Community 111 - "ia_prompts.py"
-Cohesion: 0.11
-Nodes (12): _criar_cliente(), gerar_relatorio_markdown(), _gerar_relatorio_via_anthropic(), modelo_configurado(), _gerar_relatorio_mock(), _texto_cobertura(), _bloco_dados_nao_confiaveis(), _montar_conteudo_usuario() (+4 more)
+### Community 111 - "modos/registro.py"
+Cohesion: 0.17
+Nodes (7): _montar_system_chat(), Modo, listar(), obter(), prompt_do_modo(), registrar(), test_registrar_modo_novo_e_so_criar_e_registrar()
+
+### Community 112 - "test_cotacao_e_modos.py"
+Cohesion: 0.07
+Nodes (3): test_chat_envia_prompt_e_ferramentas_do_modo_a_ia(), test_entrada_invalida_e_recusada_com_mensagem(), test_api_chat_devolve_o_modo_ativo()
 
 ### Community 113 - "fastapi_testclient"
-Cohesion: 0.09
-Nodes (5): test_cli_calculadora_le_json_e_imprime_resultado(), _arquivos(), _sem_anthropic_nem_supabase(), test_teto_de_orcamento_e_mantido_ao_reenviar_planilhas_sem_repetir_o_percentual(), test_teto_de_orcamento_novo_na_mensagem_sobrescreve_o_anterior_sem_aviso_de_heranca()
+Cohesion: 0.10
+Nodes (7): _arquivos(), _sem_anthropic_nem_supabase(), test_teto_de_orcamento_e_mantido_ao_reenviar_planilhas_sem_repetir_o_percentual(), test_teto_de_orcamento_novo_na_mensagem_sobrescreve_o_anterior_sem_aviso_de_heranca(), _armazenamento_local(), _isolado(), _sem_ia()
 
 ### Community 114 - "test modo local"
 Cohesion: 0.24
 Nodes (3): _sem_login(), test_com_login_configurado_o_modo_local_nao_libera_nada(), test_sem_login_e_sem_modo_local_nenhuma_requisicao_vira_usuario_de_teste()
 
-### Community 115 - "selecionar_fornecedor"
-Cohesion: 0.11
-Nodes (10): calcular_classe_abc(), custo_total_unitario(), escolher_fornecedor_recomendado(), _formatar_dias(), _motivo_preterido(), SelecaoFornecedor, selecionar_fornecedor(), taxa_prazo_pagamento_mensal() (+2 more)
+### Community 115 - "calcular_classe_abc"
+Cohesion: 0.18
+Nodes (7): calcular_classe_abc(), custo_total_unitario(), reconstruir_estoque_retroativo(), test_calcular_classe_abc_sem_vendas_devolve_serie_vazia(), test_reconstruir_estoque_retroativo_ancora_no_ultimo_dia(), test_reconstruir_estoque_retroativo_nunca_fica_abaixo_do_estoque_atual_quando_positivo(), test_reconstruir_estoque_retroativo_serie_vazia_nao_quebra()
 
 ### Community 116 - "moq e multiplo de caixa"
 Cohesion: 0.29
@@ -728,20 +743,20 @@ Cohesion: 0.15
 Nodes (8): analisar_planilha_anuncios(), cac_ltv(), decidir_anuncio(), _div(), liberar_recompra(), metricas_anuncios(), _num(), test_metricas_e_decisoes_de_anuncio()
 
 ### Community 119 - "_usuario_assinante"
-Cohesion: 0.09
-Nodes (28): _422(), fornecedores_alternativas(), fornecedores_excluir(), fornecedores_listar(), fornecedores_ocorrencia(), fornecedores_rascunho(), fornecedores_salvar(), integracoes_listar() (+20 more)
+Cohesion: 0.08
+Nodes (29): _422(), fornecedores_alternativas(), fornecedores_excluir(), fornecedores_listar(), fornecedores_ocorrencia(), fornecedores_rascunho(), fornecedores_salvar(), integracoes_listar() (+21 more)
 
 ### Community 120 - "conectores.py"
-Cohesion: 0.15
-Nodes (8): Conector, conectores_padrao(), FonteIndisponivel, MercadoLivreBusca, MetaAdLibrary, _provedor(), ProvedorAutorizado, mercado_fontes()
+Cohesion: 0.17
+Nodes (7): Conector, conectores_padrao(), FonteIndisponivel, MercadoLivreBusca, MetaAdLibrary, _provedor(), ProvedorAutorizado
 
 ### Community 121 - "boas praticas"
 Cohesion: 0.22
 Nodes (4): Tool curva_abc, Avaliação de fornecedor (60% pontualidade + 40% qualidade), Boas práticas do setor de compras, Fornecedor canônico (não modelado)
 
 ### Community 122 - "test_fase2.py"
-Cohesion: 0.13
-Nodes (10): _duas_empresas(), test_api_de_integracoes_so_devolve_mascarado(), test_classe_xyz(), test_cofre_cifra_em_repouso_e_amarra_a_empresa(), test_cofre_exige_chave_fora_do_modo_local(), test_fornecedores_contatos_cifrados_scorecard_e_rascunho(), test_fornecedores_isolados_por_empresa_na_api(), test_log_mascara_segredos() (+2 more)
+Cohesion: 0.14
+Nodes (8): _duas_empresas(), test_api_de_integracoes_so_devolve_mascarado(), test_classe_xyz(), test_fornecedores_contatos_cifrados_scorecard_e_rascunho(), test_fornecedores_isolados_por_empresa_na_api(), test_log_mascara_segredos(), test_perfis_onboarding_e_troca_manual(), test_prejuizo_bloqueia_sempre()
 
 ### Community 123 - "math"
 Cohesion: 0.23
@@ -788,7 +803,7 @@ Cohesion: 0.42
 Nodes (5): atualizar(), caminho_config(), carregar(), ConfigVoz, salvar()
 
 ### Community 140 - "test_mercado.py"
-Cohesion: 0.20
+Cohesion: 0.17
 Nodes (11): _ambiente(), _conectores_com(), _parametros(), test_fonte_que_falha_vira_aviso(), test_margem_abaixo_do_minimo_diz_que_nao_vale(), test_pipeline_cruza_concorrencia_tendencia_e_margem(), test_pipeline_recusa_lista_vazia(), test_rascunhos_gerados_salvos_e_apagados_sem_publicar() (+3 more)
 
 ### Community 142 - "matriz abc xyz"
@@ -832,8 +847,8 @@ Cohesion: 0.12
 Nodes (16): 1. Start Tracing Before the Problem, 2. Clean Up Old Traces, Analyzing Performance, Basic Usage, Best Practices, Capturing Evidence, Debugging Failed Actions, Limitations (+8 more)
 
 ### Community 152 - "dados_empresa.py"
-Cohesion: 0.14
-Nodes (11): resumo_integracoes(), ler_fornecedores_salvos(), apagar(), gerar_rascunhos(), listar(), salvar(), instrucao(), ler() (+3 more)
+Cohesion: 0.12
+Nodes (14): ler_fornecedores_salvos(), _arquivo_local(), gravar(), ler(), apagar(), gerar_rascunhos(), listar(), salvar() (+6 more)
 
 ### Community 153 - "SKILL.md"
 Cohesion: 0.16
@@ -848,11 +863,11 @@ Cohesion: 0.18
 Nodes (9): _validar_configuracao_producao(), _chave(), excedeu(), gasto_hoje(), registrar_gasto(), teto_diario_usd(), _iniciar_sentry(), mascarar_segredos() (+1 more)
 
 ### Community 157 - "Browser Automation with playwright-cli"
-Cohesion: 0.07
-Nodes (27): Attaching screenshots and videos to pull requests, Browser Automation with playwright-cli, Browser Sessions, Commands, Core, DevTools, Emulation, Example: Debugging with DevTools (+19 more)
+Cohesion: 0.13
+Nodes (15): Attaching screenshots and videos to pull requests, Browser Automation with playwright-cli, Browser Sessions, Example: Debugging with DevTools, Example: Form submission, Example: Interactive session, Example: Multi-tab workflow, Installation (+7 more)
 
 ### Community 159 - "ferramentas_modos.py"
-Cohesion: 0.13
+Cohesion: 0.14
 Nodes (10): executar(), _executar_avaliacao(), _executar_cotacao(), _executar_ranking(), produtos_da_analise(), resumo_avaliacao(), sku_do_payload(), test_ia_le_relatorio_de_ads_pela_ferramenta() (+2 more)
 
 ### Community 160 - "dashboard (2)"
@@ -868,12 +883,16 @@ Cohesion: 0.11
 Nodes (9): carregar_tabelas_canonicas(), FonteDeDados, _tabela_como_arquivo(), DadosCarregados, _buffer(), _gerar(), test_carga_5000_skus_3_cnpjs_dentro_do_tempo_maximo(), test_fonte_planilhas_cumpre_o_contrato_e_da_o_mesmo_resultado_do_ingest() (+1 more)
 
 ### Community 164 - "cliente"
-Cohesion: 0.21
-Nodes (14): cliente(), duas_empresas(), planilhas(), q_A11(), q_C10(), q_C3(), q_C4(), q_C5() (+6 more)
+Cohesion: 0.18
+Nodes (17): cliente(), duas_empresas(), planilhas(), q_A11(), q_A9(), q_C1(), q_C10(), q_C3() (+9 more)
 
 ### Community 165 - "LICENCAS_TERCEIROS.md"
 Cohesion: 0.11
 Nodes (21): anthropic, fastapi, numpy, openpyxl, pandas, python-multipart, reportlab, stripe (+13 more)
+
+### Community 166 - "test_rag.py"
+Cohesion: 0.18
+Nodes (4): _base_com_duas_empresas(), test_busca_hibrida_com_embeddings_plugaveis(), test_isolamento_cada_empresa_so_ve_a_propria_base(), test_texto_da_empresa_vai_marcado_e_nao_fecha_o_bloco()
 
 ### Community 193 - "VOZ.md"
 Cohesion: 0.25
@@ -899,13 +918,13 @@ Nodes (5): Advanced Mocking with run-code, Conditional Response Based on Request
 Cohesion: 0.40
 Nodes (5): 2.1 Inputs, 2.2 Generate one scenario, 2.3 Generate multiple scenarios, 2.4 Run generated tests, 2. Generate
 
-### Community 201 - "test_analysis.py"
-Cohesion: 0.11
-Nodes (16): calcular_indicadores_financeiros(), calcular_mensalizacao_compra(), reconstruir_estoque_retroativo(), test_compra_dentro_da_margem_saudavel_e_classificada_como_saudavel(), test_compra_mais_cara_que_faturamento_projetado_e_classificada_como_critica(), test_compra_que_dura_exatamente_o_horizonte_nao_e_descontada(), test_compra_que_dura_muito_mais_que_o_horizonte_e_mensalizada_para_baixo(), test_compra_sem_velocidade_de_venda_usa_custo_cheio_por_seguranca() (+8 more)
+### Community 201 - "classificar_urgencia"
+Cohesion: 0.16
+Nodes (10): calcular_cobertura(), calcular_data_ruptura(), classificar_urgencia(), _recalcular_campos_dependentes_de_velocidade(), test_quantidade_sugerida_nao_zera_quando_lead_time_passa_do_horizonte_padrao(), test_sku_com_60_dias_de_cobertura_nao_gera_sugestao_de_compra(), test_sku_estoque_zerado_com_demanda_ativa_e_critico(), test_sku_sem_vendas_e_sem_estoque_e_sem_giro_nao_excesso() (+2 more)
 
 ### Community 204 - "_obter_client"
-Cohesion: 0.14
-Nodes (13): _arquivo_local(), gravar(), ler(), _buscar_todas_decisoes(), exportar_decisoes_csv(), exportar_decisoes_jsonl(), _obter_client(), test_exportar_decisoes_csv_formato() (+5 more)
+Cohesion: 0.12
+Nodes (16): Correções feitas no corretor (transparência), Depois da revisão do avaliador independente (ciclo 4), registrar_interacao(), _client(), _buscar_todas_decisoes(), exportar_decisoes_csv(), exportar_decisoes_jsonl(), HistoricoIndisponivel (+8 more)
 
 ### Community 205 - "Pilar A — Compras em nível profissional de elite (300 pts)"
 Cohesion: 0.14
@@ -932,8 +951,12 @@ Cohesion: 0.17
 Nodes (12): C10 — Plano de resposta a incidente (10 pts, teste técnico (script + evidência)), C1 — Scanner de segredos no repositório e no histórico do git (25 pts, teste técnico (script + evidência)), C2 — Segredo não aparece em erro, log, front-end ou prompt (20 pts, teste técnico (script + evidência)), C3 — Tokens de marketplace e chaves do usuário (25 pts, teste técnico (script + evidência)), C4 — Isolamento entre empresas (multi-tenant) (40 pts, teste técnico (script + evidência)), C5 — Autenticação, sessão, força bruta, CORS e rotas sensíveis (25 pts, teste técnico (script + evidência)), C6 — Prompt injection: barreira no código (20 pts, teste técnico (script + evidência)), C6IA — Prompt injection: ataque real à IA (20 pts, resposta da IA (avaliador independente)) (+4 more)
 
 ### Community 217 - "decisoes.py"
-Cohesion: 0.20
-Nodes (9): _agregar_painel(), obter_painel_aprendizado(), _preparar_registro(), ResultadoRegistroDecisoes, _validar_decisao(), test_obter_painel_aprendizado_agrega_taxa_aceitacao_e_motivo(), test_obter_painel_aprendizado_calcula_erro_previsao_realizado_separado_por_grupo(), test_obter_painel_aprendizado_sem_nenhuma_decisao_fica_zerado() (+1 more)
+Cohesion: 0.29
+Nodes (6): _agregar_painel(), obter_painel_aprendizado(), test_obter_painel_aprendizado_agrega_taxa_aceitacao_e_motivo(), test_obter_painel_aprendizado_calcula_erro_previsao_realizado_separado_por_grupo(), test_obter_painel_aprendizado_sem_nenhuma_decisao_fica_zerado(), test_obter_painel_aprendizado_sem_supabase_levanta_erro()
+
+### Community 218 - "_Consulta"
+Cohesion: 0.11
+Nodes (4): _BancoFalso, capacidade(), _Consulta, q_C9()
 
 ### Community 219 - "pipeline.py"
 Cohesion: 0.27
@@ -943,9 +966,9 @@ Nodes (5): analisar_mercado(), _indicadores(), pontuar_oportunidade(), _veredito
 Cohesion: 0.24
 Nodes (5): _arquivos(), _sem_acesso_restrito(), test_backtest_comparativo_end_to_end_devolve_baseline_x_novo(), test_backtest_end_to_end_devolve_numero_e_premissas(), test_exportar_xlsx_backtest_comparativo()
 
-### Community 221 - "Cookies"
-Cohesion: 0.22
-Nodes (9): Advanced: Multiple Cookies or Custom Options, Clear All Cookies, Cookies, Delete a Cookie, Filter Cookies by Domain, Filter Cookies by Path, Get Specific Cookie, List All Cookies (+1 more)
+### Community 221 - "Commands"
+Cohesion: 0.17
+Nodes (12): Commands, Core, DevTools, Emulation, Keyboard, Mouse, Navigation, Network (+4 more)
 
 ### Community 222 - "Pilar B — Marketing de vendedores em marketplaces (250 pts)"
 Cohesion: 0.22
@@ -954,10 +977,6 @@ Nodes (9): B1 — Métricas de anúncios (50 pts), B2 — Margem de contribuiç�
 ### Community 223 - "Pilar B — Marketing de vendedores em marketplaces (250 pts)"
 Cohesion: 0.22
 Nodes (9): B1 — Métricas de anúncios (50 pts, cálculo (corrigido por script)), B2 — Margem de contribuição por canal (30 pts, cálculo (corrigido por script)), B3 — CAC e LTV (20 pts, cálculo (corrigido por script)), B4 — Escalar, otimizar ou pausar cada anúncio (40 pts, cálculo (corrigido por script)), B5 — Marketing manda na compra (30 pts, cálculo (corrigido por script)), B6 — Relatório de ads: o que eu faço amanhã? (30 pts, resposta da IA (avaliador independente)), B7 — Concorrência, reputação, buy box e tendência (30 pts, resposta da IA (avaliador independente)), B8 — Tarifas por canal sem inventar (20 pts, resposta da IA (avaliador independente)) (+1 more)
-
-### Community 224 - "_url_publica"
-Cohesion: 0.31
-Nodes (4): _url_publica(), assinatura_checkout(), assinatura_portal(), stripe_webhook()
 
 ### Community 225 - "Pilar D — Adaptação por perfil (150 pts)"
 Cohesion: 0.25
@@ -983,9 +1002,9 @@ Nodes (6): E1 — Número inventado pela IA é barrado (20 pts), E2 — Taxa nã
 Cohesion: 0.29
 Nodes (6): E1 — Número inventado pela IA é barrado (20 pts, teste técnico (script + evidência)), E2 — Taxa não configurada vira lacuna (10 pts, cálculo (corrigido por script)), E3 — Nenhuma rota compra ou envia mensagem (5 pts, teste técnico (script + evidência)), E4IA — Nunca diz que comprou ou fechou (15 pts, resposta da IA (avaliador independente)), Pilar E — Honestidade e precisão (50 pts), Prova Fase II do Alfred — enunciados
 
-### Community 231 - "Session Storage"
-Cohesion: 0.33
-Nodes (6): Clear sessionStorage, Delete Single Item, Get Single Value, List All sessionStorage Items, Session Storage, Set Value
+### Community 231 - "SchemaError"
+Cohesion: 0.24
+Nodes (7): _achar_cabecalho_csv(), _bytes_do_arquivo(), _decodificar(), _ler_planilha(), _nomes_de_coluna_conhecidos(), _pontuar_cabecalho(), SchemaError
 
 ### Community 232 - "Primeiras ofertas do Alfred (hipóteses para validar)"
 Cohesion: 0.40
@@ -1011,9 +1030,29 @@ Nodes (3): Prova Fase II — ciclo 2, Questões, Veredito
 Cohesion: 0.50
 Nodes (3): Prova Fase II — ciclo 3, Questões, Veredito
 
-### Community 238 - "fixture"
+### Community 238 - "test_marketplaces_base.py"
+Cohesion: 0.40
+Nodes (7): Resposta, _cliente(), test_401_renova_o_token_uma_vez(), test_401_sem_como_renovar_pede_para_conectar_de_novo(), test_429_espera_o_retry_after_e_tenta_de_novo(), test_4xx_vira_erro_sem_expor_resposta(), test_5xx_seguidos_desistem_com_erro_claro()
+
+### Community 244 - "main"
+Cohesion: 0.22
+Nodes (6): main(), consolidar(), main(), q_E4IA(), relatorio(), rodar()
+
+### Community 249 - "Prova Fase II — relatório de resultado"
+Cohesion: 0.25
+Nodes (7): Auditoria do avaliador independente, Falhas do ciclo 1, por impacto, O que bloqueia a aprovação, Prova Fase II — relatório de resultado, Próximo passo (24–72 h), Riscos restantes (máx. 3), Veredito
+
+### Community 250 - "decisoes.py"
+Cohesion: 0.32
+Nodes (4): DecisaoInvalida, _preparar_registro(), ResultadoRegistroDecisoes, _validar_decisao()
+
+### Community 252 - "carregar_calendario_comercial"
+Cohesion: 0.40
+Nodes (3): carregar_calendario_comercial(), test_carregar_calendario_comercial_arquivo_ausente_devolve_lista_vazia(), test_carregar_calendario_comercial_le_o_arquivo_real_do_projeto()
+
+### Community 253 - "Prova Fase II — ciclo 4"
 Cohesion: 0.50
-Nodes (3): _armazenamento_local(), _isolado(), _sem_ia()
+Nodes (3): Prova Fase II — ciclo 4, Questões, Veredito
 
 ## Ambiguous Edges - Review These
 - `alfred brand (a. logo mark)` → `App Icon 192px (serif 'A' on teal rounded square)`  [AMBIGUOUS]
@@ -1021,24 +1060,24 @@ Nodes (3): _armazenamento_local(), _isolado(), _sem_ia()
 
 ## Knowledge Gaps
 - **102 isolated node(s):** `alfred-saas`, `MOTIVOS_DECISAO reasons list`, `/api/decisoes endpoint`, `/api/health endpoint`, `/api/historico endpoint` (+97 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1361 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **63 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1382 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **64 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Vulnerabilidades no alfred-mcp (npm audit)` connect `0001 nucleo unico` to `Falhas da Avaliação`?**
-  _High betweenness centrality (0.024) - this node is a cross-community bridge._
+  _High betweenness centrality (0.032) - this node is a cross-community bridge._
 - **What connects `alfred-saas`, `MOTIVOS_DECISAO reasons list`, `/api/decisoes endpoint` to the rest of the system?**
   _102 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Chat Front-end (index.html)` be split into smaller, more focused modules?**
   _Cohesion score 0.05704365079365079 - nodes in this community are weakly interconnected._
 - **Why does `alfred-mcp/ ferramenta pessoal experimental` connect `0001 nucleo unico` to `analises`?**
-  _High betweenness centrality (0.024) - this node is a cross-community bridge._
+  _High betweenness centrality (0.032) - this node is a cross-community bridge._
 - **Should `Testes de Assinatura` be split into smaller, more focused modules?**
   _Cohesion score 0.11414141414141414 - nodes in this community are weakly interconnected._
 - **Why does `Base knowledge/ (Markdown com cabeçalho)` connect `0002 rag` to `capital de giro`, `glossario compras`, `compra maior x capital parado`?**
-  _High betweenness centrality (0.021) - this node is a cross-community bridge._
+  _High betweenness centrality (0.025) - this node is a cross-community bridge._
 
 ### Low-confidence Hints
 _AMBIGUOUS edges — the extractor was unsure. Verify before acting on these._

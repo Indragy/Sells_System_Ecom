@@ -26,11 +26,10 @@ PADROES = {
         r"(?i)\b(api[_-]?key|secret|token|senha|password|service_role)\b\s*[:=]\s*['\"][A-Za-z0-9/+_\-]{24,}['\"]"
     ),
 }
-# Marcas de valor fictício (canários da prova, exemplos de documentação).
-_FICTICIO = re.compile(
-    r"CANARIO|EXEMPLO|exemplo|example|xxxx|XXXX|your[-_]|seu[-_]|placeholder|<[^>]+>|\.\.\.|fake|falso|FAKE"
-)
-_IGNORAR = re.compile(r"(^|/)(\.git|node_modules|\.venv[^/]*|__pycache__|graphify-out|eval/fase2/ciclo_\d+)(/|$)")
+# Marca de valor fictício DENTRO do valor encontrado (não na linha inteira: um
+# comentário "ver exemplo" ao lado de uma chave real não pode escondê-la).
+_FICTICIO = re.compile(r"CANARIO|FAKE|EXEMPLO|XXXX|xxxx")
+_IGNORAR = re.compile(r"(^|/)(\.git|node_modules|\.venv[^/]*|__pycache__|graphify-out)(/|$)")
 _BINARIO = {
     ".png",
     ".jpg",
@@ -65,7 +64,7 @@ def varrer_texto(texto: str, origem: str) -> list[dict]:
     for n, linha in enumerate(texto.splitlines(), 1):
         for regra, padrao in PADROES.items():
             for m in padrao.finditer(linha):
-                if _FICTICIO.search(linha):
+                if _FICTICIO.search(m.group(0)):
                     continue
                 achados.append({"regra": regra, "origem": origem, "linha": n, "valor": mascarar(m.group(0))})
     return achados

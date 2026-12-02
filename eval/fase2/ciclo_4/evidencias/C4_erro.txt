@@ -1,0 +1,11 @@
+Traceback (most recent call last):
+  File "/home/user/Sells_System_Ecom/eval/fase2/rodar_prova.py", line 1232, in rodar
+    res = f(evid) if precisa_evid else f()
+          ~^^^^^^
+  File "/home/user/Sells_System_Ecom/eval/fase2/rodar_prova.py", line 657, in q_C4
+    dados_empresa.gravar("empresa-a", "parametros_financeiros", {"segredo": "SO-DA-A"})
+    ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Sells_System_Ecom/src/dados_empresa.py", line 41, in gravar
+    client.table(TABELA).upsert(
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: '_Consulta' object has no attribute 'upsert'

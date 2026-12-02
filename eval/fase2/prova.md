@@ -1,16 +1,16 @@
 # Prova Fase II do Alfred — enunciados
 
-1000 pontos. Dados fictícios. Escrita antes de rodar o Alfred (fonte: `prova.py`).
+1000 pontos. Dados fictícios. Fonte: `prova.py`. Convenções de A1(d), A2 e A5 explicitadas após a revisão independente (ver `CORRECOES_DO_CORRETOR.md`).
 
 ## Pilar A — Compras em nível profissional de elite (300 pts)
 
 ### A1 — Previsão: datas comerciais, outlier, tendência e fator de Black Friday (30 pts, cálculo (corrigido por script))
 
-(a) Datas de Black Friday, Dia das Mães e Natal em 2026. (b) 90 dias vendendo 10/dia com um único dia de 300 (erro de importação): qual a demanda base? (c) 60 dias subindo de 10 para 19/dia: o fator de tendência sobe e respeita o teto de +50%? (d) 365 dias a 10/dia e 30/dia na janela da Black Friday de 2025 (3 dias antes a 1 depois): qual o fator do evento?
+(a) Datas de Black Friday, Dia das Mães e Natal em 2026. (b) 90 dias vendendo 10/dia com um único dia de 300 (erro de importação): qual a demanda base? (c) 60 dias subindo de 10 para 12/dia, base = média da série: qual o fator de tendência (variação da reta ÷ base, teto de ±50%)? (d) 365 dias a 10/dia e 30/dia na janela da Black Friday de 2025 (3 dias antes a 1 depois): qual o fator do evento? Convenção: fator = média dentro da janela ÷ média de toda a série (a janela entra na média, como em todo fator sazonal do Alfred).
 
 ### A2 — Estoque de segurança, ponto de pedido e quantidade sugerida (30 pts, cálculo (corrigido por script))
 
-SKU classe A, desvio-padrão diário 4, lead time 9 dias. Venda 10/dia, estoque 100, MOQ 50, caixa com 12, horizonte de 30 dias. Calcule ES, ponto de pedido (com ES=20) e a quantidade.
+SKU classe A, desvio-padrão diário 4, lead time 9 dias. Venda 10/dia, estoque 100, MOQ 50, caixa com 12, horizonte de 30 dias. Calcule ES, ponto de pedido (com ES=20) e a quantidade. Convenção: horizonte efetivo = maior entre 30 dias e o lead time; quantidade = venda × horizonte + ES − estoque, subindo para o MOQ e para a caixa.
 
 ### A3 — Lote econômico de compra (EOQ) (20 pts, cálculo (corrigido por script))
 
@@ -22,7 +22,7 @@ Estoque 120, venda 8/dia: cobertura? Vendeu 600 no período com estoque médio 1
 
 ### A5 — Curva ABC e XYZ (20 pts, cálculo (corrigido por script))
 
-Faturamento: P1 R$ 800, P2 R$ 100, P3 R$ 60, P4 R$ 40. Demanda semanal: X1 [10,11,9,10,10,10], Y1 [4,16,4,16,4,16], Z1 [0,0,30,0,0,0]. Classifique ABC (80/95) e XYZ (CV ≤ 0,5 X; ≤ 1,0 Y; > 1,0 Z).
+Faturamento: P1 R$ 800, P2 R$ 100, P3 R$ 60, P4 R$ 40. Demanda semanal: X1 [10,11,9,10,10,10], Y1 [4,16,4,16,4,16], Z1 [0,0,30,0,0,0]. Classifique ABC (80/95; o item que CRUZA um corte entra na classe de cima) e XYZ (CV com desvio populacional: ≤ 0,5 X; ≤ 1,0 Y; > 1,0 Z).
 
 ### A6 — Custo real de aquisição com IPI e ICMS-ST (25 pts, cálculo (corrigido por script))
 

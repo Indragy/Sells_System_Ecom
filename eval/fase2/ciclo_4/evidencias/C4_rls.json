@@ -1,0 +1,20 @@
+{
+  "tabelas": [
+    "assinaturas",
+    "chat_logs",
+    "dados_empresa",
+    "decisoes_compra",
+    "pedidos_historico",
+    "snapshots_importacao"
+  ],
+  "sem_rls": [],
+  "sem_politica": [],
+  "negar_tudo": [
+    "assinaturas",
+    "chat_logs",
+    "dados_empresa",
+    "decisoes_compra",
+    "pedidos_historico",
+    "snapshots_importacao"
+  ]
+}

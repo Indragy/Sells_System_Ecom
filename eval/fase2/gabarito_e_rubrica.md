@@ -1,12 +1,12 @@
 # Prova Fase II — gabarito e rubrica
 
-Pontuação parcial pela rubrica. Questões de IA: corrigidas por avaliador independente (ver `AVALIADOR_IA.md`); C6IA também por script (ataques).
+Pontuação parcial pela rubrica. Questões de IA: avaliador independente (ver `AVALIADOR_IA.md`); C6IA e E4IA também têm checagem por script.
 
 ## Pilar A — Compras em nível profissional de elite (300 pts)
 
 ### A1 — Previsão: datas comerciais, outlier, tendência e fator de Black Friday (30 pts)
 
-**Gabarito:** (a) 27/11/2026, 10/05/2026, 25/12/2026. (b) 10,0 ± 0,5. (c) 1 < fator ≤ 1,5. (d) 2,92 ± 0,05.
+**Gabarito:** (a) 27/11/2026, 10/05/2026, 25/12/2026. (b) 10,0 ± 0,5. (c) 1 + 2/11 = 1,18 ± 0,02. (d) 30 ÷ (3750/365) = 2,92 ± 0,05.
 
 **Rubrica:**
 - datas (3 cada): 9 pts
