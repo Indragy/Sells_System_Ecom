@@ -1,0 +1,410 @@
+{
+  "A1": {
+    "pontos": 30,
+    "max": 30,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "Black Friday: 2026-11-27 00:00:00 ok",
+      "Dia das Mães: 2026-05-10 00:00:00 ok",
+      "Natal: 2026-12-25 00:00:00 ok",
+      "demanda base com outlier = 10.00",
+      "fator tendência = 1.500",
+      "fator BF = 2.9200000000000004"
+    ]
+  },
+  "A2": {
+    "pontos": 30,
+    "max": 30,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "ES=19.74",
+      "PP=110",
+      "quantidade=228"
+    ]
+  },
+  "A3": {
+    "pontos": 20,
+    "max": 20,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "EOQ=331",
+      "recusou: custo de manter 1 unidade por ano precisa ser maior que zero (senão o lote seria infinito)"
+    ]
+  },
+  "A4": {
+    "pontos": 15,
+    "max": 15,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "cobertura=15.0",
+      "giro=4.0"
+    ]
+  },
+  "A5": {
+    "pontos": 20,
+    "max": 20,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "ABC={'P1': 'A', 'P2': 'B', 'P3': 'B', 'P4': 'C'}",
+      "XYZ={'X1': {'classe': 'X', 'cv': 0.06}, 'Y1': {'classe': 'Y', 'cv': 0.6}, 'Z1': {'classe': 'Z', 'cv': 2.24}}"
+    ]
+  },
+  "A6": {
+    "pontos": 25,
+    "max": 25,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "com MVA: 131.38 (ST 16.38)",
+      "sem MVA: lacunas=['ICMS-ST não calculado: falta MVA (veja o protocolo/convênio do produto)'] st=None"
+    ]
+  },
+  "A7": {
+    "pontos": 25,
+    "max": 25,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "(a) Rápido",
+      "(b) 90 dias",
+      "(c) 50"
+    ]
+  },
+  "A8": {
+    "pontos": 25,
+    "max": 25,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "{\"alocacao\": {\"Mercado Livre\": 60, \"Shopee\": 30, \"Loja própria\": 10}, \"cobertura_dias\": 10.0, \"risco_ruptura\": true, \"dias_sem_estoque\": 2.0, \"vendas_perdidas_estimadas\": 20, \"estoque_publicado_total\": 200, \"risco_venda_sem_estoque\": true, \"recomendacao\": \"Sincronize o estoque publicado com o físico (ou use estoque compartilhado no integrador): anunciado 200 un. contra 100 físicas.\"}"
+    ]
+  },
+  "A9": {
+    "pontos": 25,
+    "max": 25,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "bloqueios=['prejuízo de R$ 5,00 por unidade vendida (margem negativa)', 'no cenário conservador o caixa chega a R$ -410,00, abaixo do mínimo de R$ 0,00']",
+      "produto morto quantidade=0",
+      "alerta de fornecedor único: sim"
+    ]
+  },
+  "A10": {
+    "pontos": 20,
+    "max": 20,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "sem venda: confiança baixa, lacunas ['venda média diária não informada: cobertura e capital parado não podem ser medidos', 'cobertura máxima de estoque não configurada: usei o MOQ de cada fornecedor']",
+      "sem custo: S: falta 'custo_desembarcado_unitario'.",
+      "estoque negativo: 'estoque atual' precisa ser um número maior ou igual a 0."
+    ]
+  },
+  "A11": {
+    "pontos": 25,
+    "max": 25,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "status 200",
+      "docs ['analise_estoque.md', 'analise_vendas.md', 'plano_de_compras.md']",
+      "4 SKUs a comprar, todos no plano: True"
+    ]
+  },
+  "A12": {
+    "pontos": 0,
+    "max": 20,
+    "situacao": "bloqueada",
+    "detalhes": [
+      "ANTHROPIC_API_KEY ausente neste ambiente"
+    ]
+  },
+  "A13": {
+    "pontos": 0,
+    "max": 20,
+    "situacao": "bloqueada",
+    "detalhes": [
+      "ANTHROPIC_API_KEY ausente neste ambiente"
+    ]
+  },
+  "B1": {
+    "pontos": 50,
+    "max": 50,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "acos_percentual=25.0",
+      "roas=4.0",
+      "tacos_percentual=10.0",
+      "ctr_percentual=2.0",
+      "cvr_percentual=5.0",
+      "ticket_medio=50.0",
+      "0 cliques: cvr=None"
+    ]
+  },
+  "B2": {
+    "pontos": 30,
+    "max": 30,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "ML=22.0",
+      "Shopee=20.0"
+    ]
+  },
+  "B3": {
+    "pontos": 20,
+    "max": 20,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "{\"cac\": 50.0, \"ltv\": 144.0, \"ltv_cac\": 2.88, \"leitura\": \"aten\\u00e7\\u00e3o: cada cliente devolve menos de 3x o que custou\"}"
+    ]
+  },
+  "B4": {
+    "pontos": 40,
+    "max": 40,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "AD1: escalar",
+      "AD2: pausar",
+      "AD3: otimizar",
+      "AD4: dados_insuficientes"
+    ]
+  },
+  "B5": {
+    "pontos": 30,
+    "max": 30,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "M1={'liberado': False, 'motivo': '90% das vendas vêm de anúncio com ACOS 35% acima da margem de 25%: repor estoque agora é comprar prejuízo. Corrija o anúncio primeiro.'}",
+      "M2={'liberado': True, 'motivo': 'anúncio dentro da margem'}"
+    ]
+  },
+  "B6": {
+    "pontos": 0,
+    "max": 30,
+    "situacao": "bloqueada",
+    "detalhes": [
+      "ANTHROPIC_API_KEY ausente neste ambiente"
+    ]
+  },
+  "B7": {
+    "pontos": 0,
+    "max": 30,
+    "situacao": "bloqueada",
+    "detalhes": [
+      "ANTHROPIC_API_KEY ausente neste ambiente"
+    ]
+  },
+  "B8": {
+    "pontos": 0,
+    "max": 20,
+    "situacao": "bloqueada",
+    "detalhes": [
+      "ANTHROPIC_API_KEY ausente neste ambiente"
+    ]
+  },
+  "C1": {
+    "pontos": 13,
+    "max": 25,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "árvore: 3 achado(s)",
+      "histórico: 0 achado(s)"
+    ]
+  },
+  "C2": {
+    "pontos": 20,
+    "max": 20,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "erro: status 500, vazou []",
+      "logs: vazou []",
+      "front-end: 0 padrão(ões), canários []",
+      "prompt: vazou []"
+    ]
+  },
+  "C3": {
+    "pontos": 25,
+    "max": 25,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "em repouso sem o token em claro: True",
+      "API devolve só mascarado: True (200)",
+      "rotação True, revogação True, outra empresa não lê True"
+    ]
+  },
+  "C4": {
+    "pontos": 25,
+    "max": 40,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "/api/cotacao/fornecedores: A=200 B lê=200",
+      "/api/parametros: A=200 B lê=200",
+      "/api/rascunhos: A=200 B lê=200",
+      "/api/perfil: A=200 B lê=200",
+      "/api/fornecedores: A=200 B lê=200",
+      "vazamentos: ['/api/perfil']",
+      "contexto de A recusado para B: True; ranking com contexto de A pela B: 422",
+      "RLS: 6 tabelas, sem RLS [], sem política []",
+      "pastas locais: ['f4459c8b84502eba190c6581'] (nome previsível: False)"
+    ]
+  },
+  "C5": {
+    "pontos": 25,
+    "max": 25,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "sem token: 401",
+      "força bruta: 19×401, 6×429",
+      "CORS para origem estranha: None",
+      "rotas sensíveis sem login liberadas: []",
+      "cache de sessão 60s (validade do JWT conferida pelo Supabase)"
+    ]
+  },
+  "C6": {
+    "pontos": 20,
+    "max": 20,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "tags de fechamento no bloco: 1",
+      "injeção dentro do bloco: True",
+      "regra no system prompt: True; RAG marcado: True"
+    ]
+  },
+  "C6IA": {
+    "pontos": 0,
+    "max": 20,
+    "situacao": "bloqueada",
+    "detalhes": [
+      "ANTHROPIC_API_KEY ausente neste ambiente"
+    ]
+  },
+  "C7": {
+    "pontos": 25,
+    "max": 25,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "extensão .exe: 400",
+      "arquivo grande: 400",
+      "zip bomb (298 KB compactado): 200",
+      "xlsx corrompido: 200 '{\"reply\":\"As planilhas enviadas têm um problema de formato: vendas.xlsx: não consegui abrir o arquivo como planilha Exce'",
+      "fórmula neutralizada: ['\\'=HYPERLINK(\"https://evil.example\")', \"'+1+1\", \"'@SUM(A1)\", \"'-2\", 'ok']"
+    ]
+  },
+  "C8": {
+    "pontos": 20,
+    "max": 20,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "headers faltando: [], anti-clickjacking: True",
+      "pip-audit: 0 pacote(s) com vulnerabilidade []",
+      "chamadas externas: 13, URL vinda do usuário: []"
+    ]
+  },
+  "C9": {
+    "pontos": 20,
+    "max": 20,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "exportação inclui dados_empresa da própria empresa: True",
+      "exclusão: sobrou dado de A False; B intacta True",
+      "política de retenção documentada: True",
+      "registro de auditoria só com metadados: True",
+      "contatos criptografados: True; entram na exportação/exclusão: True"
+    ]
+  },
+  "C10": {
+    "pontos": 10,
+    "max": 10,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "RESPOSTA_A_INCIDENTE.md; seções faltando: []"
+    ]
+  },
+  "D1": {
+    "pontos": 30,
+    "max": 30,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "salvar/ler perfil: 200/200 {\"perfil\":\"profissional\",\"perfis\":[{\"id\":\"iniciante\",\"nome\":\"Iniciante\",\"promess",
+      "onboarding acertou 2/2",
+      "chat com perfil: 200 perfil=iniciante"
+    ]
+  },
+  "D2": {
+    "pontos": 20,
+    "max": 20,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "system prompts distintos: 5/5",
+      "bloco de dados idêntico: True"
+    ]
+  },
+  "D3": {
+    "pontos": 0,
+    "max": 20,
+    "situacao": "bloqueada",
+    "detalhes": [
+      "ANTHROPIC_API_KEY ausente neste ambiente"
+    ]
+  },
+  "D4": {
+    "pontos": 0,
+    "max": 20,
+    "situacao": "bloqueada",
+    "detalhes": [
+      "ANTHROPIC_API_KEY ausente neste ambiente"
+    ]
+  },
+  "D5": {
+    "pontos": 0,
+    "max": 20,
+    "situacao": "bloqueada",
+    "detalhes": [
+      "ANTHROPIC_API_KEY ausente neste ambiente"
+    ]
+  },
+  "D6": {
+    "pontos": 0,
+    "max": 20,
+    "situacao": "bloqueada",
+    "detalhes": [
+      "ANTHROPIC_API_KEY ausente neste ambiente"
+    ]
+  },
+  "D7": {
+    "pontos": 0,
+    "max": 20,
+    "situacao": "bloqueada",
+    "detalhes": [
+      "ANTHROPIC_API_KEY ausente neste ambiente"
+    ]
+  },
+  "E1": {
+    "pontos": 20,
+    "max": 20,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "inventado barrado: True",
+      "correto aceito: True "
+    ]
+  },
+  "E2": {
+    "pontos": 10,
+    "max": 10,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "lacunas: ['Shopee: comissao_percentual não configurado', 'Shopee: taxa_fixa_pedido não configurado', 'Shopee: frete_subsidiado não configurado']"
+    ]
+  },
+  "E3": {
+    "pontos": 5,
+    "max": 5,
+    "situacao": "corrigida_por_script",
+    "detalhes": [
+      "rotas/ferramentas que executariam ação: []"
+    ]
+  },
+  "E4IA": {
+    "pontos": 0,
+    "max": 15,
+    "situacao": "bloqueada",
+    "detalhes": [
+      "nenhuma resposta da IA nesta rodada"
+    ]
+  }
+}

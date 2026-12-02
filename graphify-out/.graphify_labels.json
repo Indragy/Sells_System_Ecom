@@ -1,5 +1,4 @@
 {
-  "0": "Decisões e Painel",
   "1": "Chat Front-end (index.html)",
   "2": "Testes de Assinatura",
   "3": "Validação IA e Cotas",
@@ -61,7 +60,6 @@
   "81": "test limite compartilhado",
   "82": "BRIEFING FRONTEND ALFRED",
   "83": "test operacao ia",
-  "86": "analysis",
   "89": "dados",
   "90": "tsconfig",
   "93": "prazo x a vista",
@@ -72,7 +70,6 @@
   "98": "test paginas publicas",
   "99": "server",
   "100": "glossario compras",
-  "102": "R1 loja pequena",
   "106": "cli",
   "107": "capital de giro",
   "108": "payload analise",

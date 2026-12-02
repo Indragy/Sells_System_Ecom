@@ -1,0 +1,23 @@
+{
+  "arvore": [
+    {
+      "regra": "stripe_secreta",
+      "origem": "tests/test_fase2.py",
+      "linha": 83,
+      "valor": "sk_t…(32 chars, sha256:8f5a25c750)"
+    },
+    {
+      "regra": "anthropic",
+      "origem": "tests/test_fase2.py",
+      "linha": 87,
+      "valor": "sk-a…(31 chars, sha256:9e8a6be2bd)"
+    },
+    {
+      "regra": "stripe_secreta",
+      "origem": "tests/test_fase2.py",
+      "linha": 87,
+      "valor": "sk_t…(32 chars, sha256:8f5a25c750)"
+    }
+  ],
+  "historico": []
+}

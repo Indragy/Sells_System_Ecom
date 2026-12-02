@@ -106,6 +106,7 @@ details summary { cursor:pointer; color:var(--accent-text); min-height:32px; }
     <button role="tab" id="aba-cotacao" aria-controls="painel-cotacao" aria-selected="true">Cotação</button>
     <button role="tab" id="aba-lucro" aria-controls="painel-lucro" aria-selected="false" tabindex="-1">Lucro e projeção</button>
     <button role="tab" id="aba-mercado" aria-controls="painel-mercado" aria-selected="false" tabindex="-1">Mercado e conteúdo</button>
+    <button role="tab" id="aba-fornecedores" aria-controls="painel-fornecedores" aria-selected="false" tabindex="-1">Fornecedores</button>
     <button role="tab" id="aba-parametros" aria-controls="painel-parametros" aria-selected="false" tabindex="-1">Parâmetros</button>
   </div>
   <p class="sr-only" id="anuncio" role="status" aria-live="polite"></p>
@@ -200,6 +201,23 @@ details summary { cursor:pointer; color:var(--accent-text); min-height:32px; }
   </section>
 
   <!-- PARÂMETROS -->
+  <section role="tabpanel" id="painel-fornecedores" aria-labelledby="aba-fornecedores" hidden>
+    <div class="card">
+      <h2>Cadastrar fornecedor</h2>
+      <p class="muted">Contatos são dado pessoal (LGPD): ficam cifrados e só a sua empresa vê. O Alfred só redige a cotação; quem envia é você.</p>
+      <div class="grid">
+        <label class="campo">Nome<input type="text" id="fNome" maxlength="120"></label>
+        <label class="campo">Produtos (separe por vírgula)<input type="text" id="fProdutos"></label>
+        <label class="campo">Contato<input type="text" id="fContato" maxlength="80"></label>
+        <label class="campo">E-mail<input type="email" id="fEmail" maxlength="120"></label>
+        <label class="campo">Telefone<input type="tel" id="fTelefone" maxlength="40"></label>
+      </div>
+      <div class="acoes"><button type="button" class="primario" id="btnFornecedor">Salvar fornecedor</button></div>
+      <div id="fSalvo" aria-live="polite"></div>
+    </div>
+    <div id="listaFornecedores" aria-live="polite"></div>
+  </section>
+
   <section role="tabpanel" id="painel-parametros" aria-labelledby="aba-parametros" hidden>
     <div id="parametros"><div class="estado carregando">Carregando parâmetros…</div></div>
   </section>
@@ -623,14 +641,63 @@ async function iniciar(){
     $('#modoAtivo').textContent='Modo ativo: '+(m?m.nome:'—');
     const aba={economico:'#aba-cotacao',lucro_maximo:'#aba-lucro',analise_completa:'#aba-mercado'}[m&&m.id];
     const hash=location.hash.slice(1);
-    const pedida=['cotacao','lucro','mercado','parametros'].includes(hash)?'#aba-'+hash:null;
+    const pedida=['cotacao','lucro','mercado','fornecedores','parametros'].includes(hash)?'#aba-'+hash:null;
     ativar($(pedida||aba||'#aba-cotacao'),false);
   }catch{$('#modoAtivo').textContent='Modo: não carregado'}
   await comEstado('#parametros','Carregando parâmetros…',async el=>{PARAMS=await api('/api/parametros');el.replaceChildren(renderParametros(PARAMS));preencherCanais()});
   $('#mercadoItens').append(linhaItem());$('#lucroProdutos').append(linhaProduto());
-  preencherSkus();carregarFontes();carregarRascunhos();
+  preencherSkus();carregarFontes();carregarRascunhos();carregarFornecedores();
   const ctx=contextoDoChat();if(!(ctx&&ctx.skus&&ctx.skus.length)){$('#lucroUsarAnalise').checked=false;$('#lucroUsarAnalise').disabled=true}
 }
+/* ---------------- FORNECEDORES ---------------- */
+const nota=v=>v==null?'sem dado':num(v,0);
+function cartaoCadastro(f){
+  const sc=f.scorecard,saida=h('div',{'aria-live':'polite'});
+  const campoN=(rot,id,tipo='number')=>h('label',{class:'campo'},rot,h('input',{type:tipo,id,min:tipo==='number'?0:null,step:'any'}));
+  const uid=f.id.slice(0,8);
+  const ocorr=h('details',{},h('summary',{},'Registrar compra ou cotação'),
+    h('div',{class:'grid'},campoN('Produto','oP'+uid,'text'),campoN('Preço unitário (R$)','oV'+uid),campoN('Prazo prometido (dias)','oL'+uid),campoN('Prazo real (dias)','oR'+uid),
+      h('label',{class:'campo'},h('input',{type:'checkbox',id:'oQ'+uid,checked:true}),' Qualidade ok')),
+    h('button',{type:'button',onclick:()=>comEstado('#lista-'+uid,'Salvando…',async()=>{
+      await api('/api/fornecedores/'+f.id+'/ocorrencias',{method:'POST',body:JSON.stringify({produto:$('#oP'+uid).value,preco_unitario:valor('#oV'+uid),
+        lead_time_prometido_dias:valor('#oL'+uid),lead_time_real_dias:valor('#oR'+uid),qualidade_ok:$('#oQ'+uid).checked})});
+      carregarFornecedores();})},'Registrar'));
+  const cot=h('details',{},h('summary',{},'Rascunho de cotação'),
+    h('div',{class:'grid'},campoN('Produto','cP'+uid,'text'),campoN('Quantidade','cQ'+uid),campoN('Prazo desejado (dias)','cD'+uid)),
+    h('button',{type:'button',onclick:()=>comEstado('#saida-'+uid,'Redigindo…',async el=>{
+      const r=await api('/api/fornecedores/'+f.id+'/rascunho-cotacao',{method:'POST',body:JSON.stringify({produto:$('#cP'+uid).value,quantidade:valor('#cQ'+uid),prazo_desejado_dias:valor('#cD'+uid)})});
+      const texto=h('textarea',{rows:10,readonly:true,'aria-label':'Texto da cotação'});texto.value=r.texto;
+      el.replaceChildren(h('p',{},h('b',{},'Para: '),r.para.join(', ')||'(sem e-mail cadastrado)'),h('p',{},h('b',{},'Assunto: '),r.assunto),texto,
+        h('button',{type:'button',onclick:()=>{navigator.clipboard&&navigator.clipboard.writeText(r.texto);anunciar('Texto copiado.')}},'Copiar texto'),h('p',{class:'muted'},r.aviso));})},'Redigir'));
+  const alt=h('button',{type:'button',onclick:()=>comEstado('#saida-'+uid,'Buscando alternativas…',async el=>{
+    const r=await api('/api/fornecedores/'+f.id+'/alternativas');
+    el.replaceChildren(r.alerta_fornecedor_unico?h('p',{class:'aviso',role:'alert'},r.alerta_fornecedor_unico):
+      lista(r.alternativas.map(a=>`${a.nome}: nota ${nota(a.scorecard.geral)}`)));})},'Ver alternativas');
+  return h('div',{class:'card fornecedor',id:'lista-'+uid},
+    h('h3',{},f.nome),
+    h('p',{class:'muted'},(f.produtos||[]).join(', ')||'Sem produtos informados'),
+    h('p',{},h('b',{},'Nota geral: '),nota(sc.geral),` · preço ${nota(sc.notas.preco)} · prazo ${nota(sc.notas.prazo)} · qualidade ${nota(sc.notas.qualidade)} · confiabilidade ${nota(sc.notas.confiabilidade)}`),
+    sc.lead_time_medio_dias!=null?h('p',{class:'muted'},`Lead time médio ${num(sc.lead_time_medio_dias)} d · variação de preço ${pct(sc.variacao_preco_percentual)} · ${sc.registros} registro(s)`):null,
+    sc.lacunas.length?h('p',{class:'muted'},'Falta dado: '+sc.lacunas.join('; ')):null,
+    f.contatos.length?h('p',{},'Contatos: ',f.contatos.map(c=>[c.nome,c.email,c.telefone].filter(Boolean).join(' · ')).join(' | ')):null,
+    ocorr,cot,
+    h('div',{class:'acoes'},alt,h('button',{type:'button',class:'perigo',onclick:()=>comEstado('#lista-'+uid,'Excluindo…',async()=>{await api('/api/fornecedores/'+f.id,{method:'DELETE'});carregarFornecedores()})},'Excluir')),
+    h('div',{id:'saida-'+uid,'aria-live':'polite'}),saida);
+}
+async function carregarFornecedores(){
+  await comEstado('#listaFornecedores','Carregando fornecedores…',async el=>{
+    const r=await api('/api/fornecedores');
+    el.replaceChildren(...(r.fornecedores.length?r.fornecedores.map(cartaoCadastro):[h('p',{class:'muted'},'Nenhum fornecedor cadastrado ainda.')]));
+  });
+}
+$('#btnFornecedor').onclick=()=>comEstado('#fSalvo','Salvando…',async el=>{
+  const contato={nome:$('#fContato').value,email:$('#fEmail').value,telefone:$('#fTelefone').value};
+  await api('/api/fornecedores',{method:'POST',body:JSON.stringify({nome:$('#fNome').value,produtos:$('#fProdutos').value.split(',').map(x=>x.trim()).filter(Boolean),
+    contatos:Object.values(contato).some(Boolean)?[contato]:[]})});
+  ['#fNome','#fProdutos','#fContato','#fEmail','#fTelefone'].forEach(x=>$(x).value='');
+  el.replaceChildren(h('p',{class:'ok ui-sucesso'},'Fornecedor salvo.'));carregarFornecedores();
+});
+
 if(window.AlfredAuth)AlfredAuth.iniciar({aoEntrar:iniciar,aoSair:()=>location.replace('/app')});
 else iniciar();
 })();

@@ -25,7 +25,16 @@ from auth import Usuario
 from historico import HistoricoIndisponivel, _obter_client
 
 # Toda tabela com dado de cliente (todas têm tenant_id; ver supabase/migrations).
-TABELAS_DO_CLIENTE = ("pedidos_historico", "snapshots_importacao", "chat_logs", "decisoes_compra", "assinaturas")
+# dados_empresa: parâmetros, perfil, fornecedores e contatos (cifrados), credenciais
+# de integração (cifradas — exportadas assim, nunca em claro) e rascunhos.
+TABELAS_DO_CLIENTE = (
+    "pedidos_historico",
+    "snapshots_importacao",
+    "chat_logs",
+    "decisoes_compra",
+    "dados_empresa",
+    "assinaturas",
+)
 
 VERSAO_DOCUMENTOS_LEGAIS = "2026-11-03"
 VIGENCIA_DOCUMENTOS_LEGAIS = "3 de novembro de 2026"

@@ -258,6 +258,14 @@ svg.icon {
 .modo-alfred select:hover { border-color:var(--accent); box-shadow:0 0 0 4px var(--glow); }
 .modo-alfred select:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
 .modo-alfred small { color:var(--muted); font-size:12px; max-width:260px; }
+.link-perfil { background:none; border:0; padding:0; color:var(--accent); font:inherit; text-decoration:underline; cursor:pointer; min-height:24px; }
+@media (pointer:coarse) { .link-perfil { min-height:44px; } }
+#dlgPerfil { border:1px solid var(--line); border-radius:14px; background:var(--surface2,#1b1714); color:inherit; padding:22px; max-width:min(440px,92vw); }
+#dlgPerfil::backdrop { background:rgba(0,0,0,.55); }
+#dlgPerfil label { display:block; margin:12px 0 4px; font-size:14px; }
+#dlgPerfil select { width:100%; min-height:40px; }
+#dlgPerfil .acoes { display:flex; gap:10px; justify-content:flex-end; margin-top:18px; }
+#dlgPerfil button { min-height:40px; padding:0 14px; border-radius:10px; }
 .workspace-label {
   display:none; align-items:center; gap:8px; color:var(--muted);
   font:12px var(--mono); white-space:nowrap;
@@ -746,6 +754,7 @@ details th,details td,.history th,.history td {
   .chat-head > div:first-child, .modo-alfred { flex:1 1 100%; }
   .modo-alfred select { max-width:none; width:100%; }
   .modo-alfred small { display:none; }
+  .modo-alfred small#perfilAlfredDescricao { display:block; }
 }
 /* Celular deitado (tela baixa): cabeçalho compacto, só o seletor de modo,
    para sobrar altura para a conversa. */
@@ -896,6 +905,17 @@ details th,details td,.history th,.history td {
         </select>
         <small id="modoAlfredDescricao" aria-live="polite">Carregando modos…</small>
       </div>
+      <div class="modo-alfred">
+        <label for="perfilAlfred">Seu nível</label>
+        <select id="perfilAlfred" aria-describedby="perfilAlfredDescricao">
+          <option value="iniciante">Iniciante</option>
+          <option value="intermediario" selected>Intermediário</option>
+          <option value="avancado">Avançado</option>
+          <option value="profissional">Profissional</option>
+          <option value="expert">Expert</option>
+        </select>
+        <small id="perfilAlfredDescricao" aria-live="polite"><button type="button" class="link-perfil" id="descobrirPerfil">Descobrir meu nível</button></small>
+      </div>
       <div class="workspace-label">
         <svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>
         Decisão humana
@@ -987,6 +1007,22 @@ details th,details td,.history th,.history td {
       </section>
     </div>
 
+    <dialog id="dlgPerfil" aria-labelledby="dlgPerfilTitulo">
+      <form method="dialog" id="formPerfil">
+        <h2 id="dlgPerfilTitulo" style="margin:0 0 6px;font-size:18px">Qual é o seu nível?</h2>
+        <p style="margin:0;color:var(--muted);font-size:14px">4 perguntas. O Alfred ajusta o jeito de explicar; os números são sempre os mesmos.</p>
+        <label for="pFat">Quanto a loja fatura por mês?</label>
+        <select id="pFat" name="faturamento_mensal"><option value="ate_10k">Até R$ 10 mil</option><option value="10k_50k">R$ 10 a 50 mil</option><option value="50k_200k">R$ 50 a 200 mil</option><option value="200k_1m">R$ 200 mil a 1 milhão</option><option value="acima_1m">Acima de R$ 1 milhão</option></select>
+        <label for="pSkus">Quantos produtos (SKUs) ativos?</label>
+        <select id="pSkus" name="skus"><option value="ate_20">Até 20</option><option value="21_100">21 a 100</option><option value="101_300">101 a 300</option><option value="301_1000">301 a 1.000</option><option value="acima_1000">Mais de 1.000</option></select>
+        <label for="pCtrl">Como controla compras e estoque hoje?</label>
+        <select id="pCtrl" name="usa_planilha"><option value="nao">De cabeça</option><option value="anotacoes">Anotações</option><option value="planilha">Planilha</option><option value="erp">ERP/integrador</option><option value="bi">ERP + BI/relatórios próprios</option></select>
+        <label for="pInd">Acompanha cobertura, giro, ponto de pedido, margem por canal, ACOS?</label>
+        <select id="pInd" name="conhece_indicadores"><option value="nao">Nenhum</option><option value="alguns">Alguns</option><option value="essenciais">Os essenciais</option><option value="maioria">A maioria</option><option value="todos">Todos</option></select>
+        <p id="pResultado" aria-live="polite" style="min-height:20px;margin:12px 0 0;font-size:14px"></p>
+        <div class="acoes"><button value="cancel" type="submit">Fechar</button><button type="button" id="pConfirmar" class="softbtn">Usar este nível</button></div>
+      </form>
+    </dialog>
     <footer class="composer">
       <div class="composer-inner">
         <div class="attachments" id="attachments" role="group" aria-label="Arquivos anexados"></div>
@@ -1452,6 +1488,28 @@ const ModoAlfred=(()=>{
   return {atual:()=>sel.value||'economico'};
 })();
 
+/* Perfil (nível do usuário): muda a forma da resposta, nunca os números. */
+const PerfilAlfred=(()=>{
+  const sel=$('#perfilAlfred'),dlg=$('#dlgPerfil');
+  async function salvar(perfil){
+    try{await fetch('/api/perfil',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({perfil})})}catch{}
+  }
+  (async()=>{try{const r=await fetch('/api/perfil');if(r.ok){const d=await r.json();if(d.perfil)sel.value=d.perfil}}catch{}})();
+  sel.addEventListener('change',()=>salvar(sel.value));
+  $('#descobrirPerfil').addEventListener('click',()=>{$('#pResultado').textContent='';dlg.showModal?dlg.showModal():dlg.setAttribute('open','')});
+  $('#pConfirmar').addEventListener('click',async()=>{
+    const respostas=Object.fromEntries([...dlg.querySelectorAll('select')].map(s=>[s.name,s.value]));
+    try{
+      const r=await fetch('/api/perfil/onboarding',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({respostas,salvar:true})});
+      const d=await r.json();
+      if(!r.ok)throw new Error(d.detail||r.status);
+      sel.value=d.perfil_sugerido;$('#pResultado').textContent='Seu nível: '+d.nome+'. Você pode trocar quando quiser.';
+      setTimeout(()=>dlg.close&&dlg.close(),1400);
+    }catch(e){$('#pResultado').textContent='Não consegui salvar agora: '+e.message}
+  });
+  return {atual:()=>sel.value||'intermediario'};
+})();
+
 /* Chat: contrato original de FormData e tratamento de erros. */
 async function send() {
   if(busy)return;
@@ -1474,6 +1532,7 @@ async function send() {
   body.append('history',JSON.stringify(history));
   body.append('analysis_context',JSON.stringify(context));
   body.append('modo_alfred',ModoAlfred.atual());
+  body.append('perfil',PerfilAlfred.atual());
 
   try {
     let r=await enviarMensagem(body);

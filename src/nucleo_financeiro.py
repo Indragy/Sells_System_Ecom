@@ -253,3 +253,132 @@ def projetar_fluxo_caixa_semanal(
             )
             entradas = saidas = vendidas = 0.0
     return resultado
+
+
+# ---------------------------------------------------------------- Fase II
+
+
+def lote_economico(demanda_anual: float, custo_por_pedido: float, custo_manter_unitario_ano: float) -> int:
+    """Lote econômico de compra (EOQ) = √(2·D·S/H), arredondado para cima.
+    Recusa entradas que tornam a conta sem sentido (H ou D ≤ 0)."""
+    _nao_negativo(custo_por_pedido=custo_por_pedido)
+    if demanda_anual <= 0:
+        raise ValueError("demanda anual precisa ser maior que zero")
+    if custo_manter_unitario_ano <= 0:
+        raise ValueError("custo de manter 1 unidade por ano precisa ser maior que zero (senão o lote seria infinito)")
+    return math.ceil(math.sqrt(2 * demanda_anual * custo_por_pedido / custo_manter_unitario_ano) - 1e-9)
+
+
+def custo_aquisicao_fiscal(
+    *,
+    preco_unitario: float,
+    quantidade: float,
+    frete_total: float = 0.0,
+    ipi_percentual: float | None = None,
+    icms_interestadual_percentual: float | None = None,
+    icms_interno_percentual: float | None = None,
+    mva_percentual: float | None = None,
+    outras_despesas_total: float = 0.0,
+    regime: str = "simples",
+    credito_icms_percentual: float | None = None,
+) -> dict:
+    """Custo real por unidade com IPI e ICMS-ST, só com alíquotas INFORMADAS.
+
+    Fórmula (declarada nas premissas): ICMS próprio = (mercadoria + frete) ×
+    alíquota interestadual; base ST = (mercadoria + IPI + frete) × (1 + MVA);
+    ST = base ST × alíquota interna − ICMS próprio. No Simples Nacional não
+    há crédito; em regime com crédito, o crédito informado reduz o custo.
+    Alíquota que faltar vira lacuna — nunca um número inventado.
+    """
+    _nao_negativo(preco_unitario=preco_unitario, frete_total=frete_total, outras_despesas_total=outras_despesas_total)
+    if quantidade <= 0:
+        raise ValueError("quantidade precisa ser maior que zero")
+    lacunas: list[str] = []
+    frete_un = frete_total / quantidade
+    outras_un = outras_despesas_total / quantidade
+    if ipi_percentual is None:
+        lacunas.append("IPI não informado (considerado 0 — confira na NF-e/TIPI)")
+    ipi_un = preco_unitario * (ipi_percentual or 0) / 100
+    st_un = None
+    icms_proprio_un = None
+    faltam_st = [
+        nome
+        for nome, valor in (
+            ("MVA", mva_percentual),
+            ("alíquota interestadual", icms_interestadual_percentual),
+            ("alíquota interna", icms_interno_percentual),
+        )
+        if valor is None
+    ]
+    if faltam_st:
+        lacunas.append(
+            "ICMS-ST não calculado: falta " + ", ".join(faltam_st) + " (veja o protocolo/convênio do produto)"
+        )
+    else:
+        icms_proprio_un = (preco_unitario + frete_un) * icms_interestadual_percentual / 100
+        base_st = (preco_unitario + ipi_un + frete_un) * (1 + mva_percentual / 100)
+        st_un = max(base_st * icms_interno_percentual / 100 - icms_proprio_un, 0.0)
+    credito_un = 0.0
+    if regime != "simples":
+        if credito_icms_percentual is None:
+            lacunas.append("regime com crédito, mas o percentual de crédito de ICMS não foi informado (considerado 0)")
+        else:
+            credito_un = (preco_unitario + frete_un) * credito_icms_percentual / 100
+    custo = preco_unitario + ipi_un + frete_un + outras_un + (st_un or 0.0) - credito_un
+    return {
+        "custo_unitario": round(custo, 2),
+        "ipi_unitario": round(ipi_un, 2),
+        "frete_unitario": round(frete_un, 2),
+        "icms_proprio_unitario": None if icms_proprio_un is None else round(icms_proprio_un, 2),
+        "icms_st_unitario": None if st_un is None else round(st_un, 2),
+        "credito_icms_unitario": round(credito_un, 2),
+        "premissas": [
+            "ICMS próprio = (mercadoria + frete) × alíquota interestadual",
+            "base ST = (mercadoria + IPI + frete) × (1 + MVA)",
+            "ST = base ST × alíquota interna − ICMS próprio",
+            "Simples Nacional: sem crédito de ICMS"
+            if regime == "simples"
+            else "crédito de ICMS informado reduz o custo",
+            "DIFAL não se aplica a compra para revenda com ST; confirme a regra do seu estado com o contador",
+        ],
+        "lacunas": lacunas,
+    }
+
+
+def alocar_estoque_compartilhado(
+    estoque_fisico: float,
+    demanda_diaria_por_canal: dict[str, float],
+    *,
+    lead_time_dias: float,
+    publicado_por_canal: dict[str, float] | None = None,
+) -> dict:
+    """Divide o estoque físico entre canais na proporção da venda diária
+    (arredondando sem passar do físico), mede a ruptura antes da reposição
+    chegar e o risco de vender sem estoque (anunciado > físico)."""
+    _nao_negativo(estoque_fisico=estoque_fisico, lead_time_dias=lead_time_dias)
+    total = sum(max(v, 0) for v in demanda_diaria_por_canal.values())
+    alocacao: dict[str, int] = {}
+    if total > 0:
+        brutos = {c: estoque_fisico * max(v, 0) / total for c, v in demanda_diaria_por_canal.items()}
+        alocacao = {c: math.floor(v) for c, v in brutos.items()}
+        sobra = int(estoque_fisico) - sum(alocacao.values())
+        for c in sorted(brutos, key=lambda k: brutos[k] - alocacao[k], reverse=True)[: max(sobra, 0)]:
+            alocacao[c] += 1
+    cobertura = cobertura_dias(estoque_fisico, total) if total > 0 else None
+    dias_sem = max(lead_time_dias - cobertura, 0.0) if cobertura is not None else None
+    publicado = sum((publicado_por_canal or {}).values())
+    return {
+        "alocacao": alocacao,
+        "cobertura_dias": None if cobertura is None else round(cobertura, 1),
+        "risco_ruptura": bool(dias_sem),
+        "dias_sem_estoque": None if dias_sem is None else round(dias_sem, 1),
+        "vendas_perdidas_estimadas": None if dias_sem is None else round(dias_sem * total),
+        "estoque_publicado_total": publicado,
+        "risco_venda_sem_estoque": publicado > estoque_fisico,
+        "recomendacao": (
+            "Sincronize o estoque publicado com o físico (ou use estoque compartilhado no integrador): "
+            f"anunciado {publicado:g} un. contra {estoque_fisico:g} físicas."
+            if publicado > estoque_fisico
+            else None
+        ),
+    }

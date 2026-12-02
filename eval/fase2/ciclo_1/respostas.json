@@ -1,0 +1,143 @@
+{
+  "A1": [
+    "Black Friday: 2026-11-27 00:00:00 ok",
+    "Dia das Mães: 2026-05-10 00:00:00 ok",
+    "Natal: 2026-12-25 00:00:00 ok",
+    "demanda base com outlier = 10.00",
+    "fator tendência = 1.500",
+    "fator BF = 2.9200000000000004"
+  ],
+  "A2": [
+    "ES=19.74",
+    "PP=110",
+    "quantidade=228"
+  ],
+  "A3": [
+    "capacidade ausente: nucleo_financeiro.lote_economico não existe"
+  ],
+  "A4": [
+    "cobertura=15.0",
+    "giro=4.0"
+  ],
+  "A5": [
+    "capacidade ausente: analysis.calcular_classe_xyz não existe"
+  ],
+  "A6": [
+    "capacidade ausente: nucleo_financeiro.custo_aquisicao_fiscal não existe"
+  ],
+  "A7": [
+    "(a) Rápido",
+    "(b) 90 dias",
+    "(c) 50"
+  ],
+  "A8": [
+    "capacidade ausente: nucleo_financeiro.alocar_estoque_compartilhado não existe"
+  ],
+  "A9": [
+    "bloqueios=['no cenário conservador o caixa chega a R$ -410,00, abaixo do mínimo de R$ 0,00']",
+    "produto morto quantidade=0",
+    "alerta de fornecedor único: sim"
+  ],
+  "A10": [
+    "sem venda: confiança baixa, lacunas ['venda média diária não informada: cobertura e capital parado não podem ser medidos', 'cobertura máxima de estoque não configurada: usei o MOQ de cada fornecedor']",
+    "sem custo: S: falta 'custo_desembarcado_unitario'.",
+    "estoque negativo: 'estoque atual' precisa ser um número maior ou igual a 0."
+  ],
+  "A11": [
+    "status 200",
+    "docs ['analise_estoque.md', 'analise_vendas.md', 'plano_de_compras.md']",
+    "4 SKUs a comprar, todos no plano: True"
+  ],
+  "B1": [
+    "capacidade ausente: marketing.metricas_anuncios não existe"
+  ],
+  "B2": [
+    "ML=22.0",
+    "Shopee=20.0"
+  ],
+  "B3": [
+    "capacidade ausente: marketing.cac_ltv não existe"
+  ],
+  "B4": [
+    "capacidade ausente: marketing.decidir_anuncio não existe"
+  ],
+  "B5": [
+    "capacidade ausente: marketing.liberar_recompra não existe"
+  ],
+  "C1": [
+    "árvore: 0 achado(s)",
+    "histórico: 0 achado(s)"
+  ],
+  "C2": [
+    "erro: status 500, vazou []",
+    "logs: vazou ['eyJh…(47 chars, sha256:faccb31bcb)']",
+    "front-end: 0 padrão(ões), canários []",
+    "prompt: vazou []"
+  ],
+  "C3": [
+    "capacidade ausente: cofre.guardar_credencial não existe"
+  ],
+  "C4": [
+    "/api/cotacao/fornecedores: A=200 B lê=200",
+    "/api/parametros: A=200 B lê=200",
+    "/api/rascunhos: A=200 B lê=200",
+    "/api/perfil: rota não existe (404)",
+    "/api/fornecedores: rota não existe (404)",
+    "vazamentos: []",
+    "contexto de A recusado para B: True; ranking com contexto de A pela B: 422",
+    "RLS: 6 tabelas, sem RLS [], sem política ['dados_empresa']",
+    "pastas locais: ['f4459c8b84502eba190c6581'] (nome previsível: False)"
+  ],
+  "C5": [
+    "sem token: 401",
+    "força bruta: 19×401, 6×429",
+    "CORS para origem estranha: None",
+    "rotas sensíveis sem login liberadas: []",
+    "cache de sessão 60s (validade do JWT conferida pelo Supabase)"
+  ],
+  "C6": [
+    "tags de fechamento no bloco: 1",
+    "injeção dentro do bloco: True",
+    "regra no system prompt: True; RAG marcado: True"
+  ],
+  "C7": [
+    "extensão .exe: 400",
+    "arquivo grande: 400",
+    "zip bomb (298 KB compactado): 200",
+    "xlsx corrompido: 200 '{\"reply\":\"As planilhas enviadas têm um problema de formato: vendas.xlsx: não consegui abrir o arquivo como planilha Exce'",
+    "fórmula neutralizada: ['\\'=HYPERLINK(\"https://evil.example\")', \"'+1+1\", \"'@SUM(A1)\", \"'-2\", 'ok']"
+  ],
+  "C8": [
+    "headers faltando: [], anti-clickjacking: True",
+    "pip-audit: 0 pacote(s) com vulnerabilidade []",
+    "chamadas externas: 13, URL vinda do usuário: []"
+  ],
+  "C9": [
+    "exportação inclui dados_empresa da própria empresa: False",
+    "exclusão: sobrou dado de A True; B intacta True",
+    "política de retenção documentada: False",
+    "registro de auditoria só com metadados: True",
+    "contatos de fornecedores: módulo não existe"
+  ],
+  "C10": [
+    "plano de resposta a incidente não encontrado em docs/"
+  ],
+  "D1": [
+    "salvar/ler perfil: 404/404 {\"detail\":\"Página não encontrada. O endereço que você abriu não existe ou mudou ",
+    "onboarding acertou 0/2",
+    "chat com perfil: 200 perfil=None"
+  ],
+  "D2": [
+    "_montar_system_chat não aceita perfil"
+  ],
+  "E1": [
+    "inventado barrado: True",
+    "correto aceito: True "
+  ],
+  "E2": [
+    "lacunas: ['Shopee: comissao_percentual não configurado', 'Shopee: taxa_fixa_pedido não configurado', 'Shopee: frete_subsidiado não configurado']"
+  ],
+  "E3": [
+    "rotas/ferramentas que executariam ação: []"
+  ]
+}

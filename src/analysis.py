@@ -22,6 +22,7 @@ import math
 import os
 from dataclasses import dataclass, field
 
+import numpy as np
 import pandas as pd
 
 import forecast
@@ -1542,3 +1543,18 @@ def calcular_preco_venda(
         "lucro_reais_por_unidade": lucro_reais_por_unidade,
         "margem_desejada_percentual": margem_desejada_percentual,
     }
+
+
+def calcular_classe_xyz(demanda_por_periodo: dict[str, list[float]]) -> dict[str, dict]:
+    """Curva XYZ pela variabilidade da demanda (coeficiente de variação =
+    desvio-padrão populacional ÷ média): X ≤ 0,5 (estável), Y ≤ 1,0
+    (variável), Z > 1,0 (errática). Sem média positiva: Z (sem demanda
+    regular). Use junto com a ABC: AX é o mais previsível e valioso."""
+    resultado: dict[str, dict] = {}
+    for sku, serie in demanda_por_periodo.items():
+        valores = np.asarray([float(v) for v in serie], dtype="float64")
+        media = float(valores.mean()) if valores.size else 0.0
+        cv = float(valores.std() / media) if media > 0 else None
+        classe = "Z" if cv is None or cv > 1.0 else ("Y" if cv > 0.5 else "X")
+        resultado[sku] = {"classe": classe, "cv": None if cv is None else round(cv, 2)}
+    return resultado

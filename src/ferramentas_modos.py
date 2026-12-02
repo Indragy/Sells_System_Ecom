@@ -9,6 +9,8 @@ from collections.abc import Callable
 
 import cotacao
 import lucro_maximo
+import marketing
+import nucleo_financeiro
 import parametros_financeiros
 from mercado import conteudo, pipeline
 
@@ -287,6 +289,118 @@ def _executar_salvar_rascunho(entrada: dict, payload: dict | None, parametros: d
     return {"salvos_como_rascunho": salvos, "publicado": False}
 
 
+DEFINICOES.update(
+    {
+        "analisar_anuncios": {
+            "name": "analisar_anuncios",
+            "description": (
+                "Lê o relatório de anúncios (Mercado Livre Ads, Shopee Ads) que o usuário colou e devolve, "
+                "por anúncio, "
+                "ACOS, ROAS, CVR e a ação (escalar, otimizar, pausar ou dados insuficientes) pela regra do ACOS de "
+                "equilíbrio, com a prioridade para amanhã. Chame sempre que houver relatório de ads ou a pergunta "
+                "'o que eu faço amanhã' sobre anúncios. Cole o relatório inteiro em 'relatorio', sem alterar números."
+            ),
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "relatorio": {"type": "string", "description": "Texto do relatório (CSV ou tabela colada)."}
+                },
+                "required": ["relatorio"],
+            },
+        },
+        "metricas_anuncios": {
+            "name": "metricas_anuncios",
+            "description": (
+                "Calcula ACOS, ROAS, TACoS, CTR, CVR, CPC e ticket médio a partir de números que o usuário informou. "
+                "Use em vez de calcular de cabeça."
+            ),
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    k: {"type": "number"}
+                    for k in (
+                        "gasto_ads",
+                        "receita_ads",
+                        "receita_total",
+                        "impressoes",
+                        "cliques",
+                        "pedidos_ads",
+                        "pedidos_totais",
+                    )
+                },
+                "required": [
+                    "gasto_ads",
+                    "receita_ads",
+                    "receita_total",
+                    "impressoes",
+                    "cliques",
+                    "pedidos_ads",
+                    "pedidos_totais",
+                ],
+            },
+        },
+        "custo_aquisicao_fiscal": {
+            "name": "custo_aquisicao_fiscal",
+            "description": (
+                "Custo real por unidade com frete, IPI e ICMS-ST a partir das alíquotas INFORMADAS pelo usuário "
+                "(nunca invente MVA nem alíquota; se faltar, chame assim mesmo e mostre as lacunas)."
+            ),
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "preco_unitario": {"type": "number"},
+                    "quantidade": {"type": "number"},
+                    "frete_total": {"type": "number"},
+                    "ipi_percentual": {"type": "number"},
+                    "icms_interestadual_percentual": {"type": "number"},
+                    "icms_interno_percentual": {"type": "number"},
+                    "mva_percentual": {"type": "number"},
+                    "regime": {"type": "string", "enum": ["simples", "presumido", "real"]},
+                    "credito_icms_percentual": {"type": "number"},
+                },
+                "required": ["preco_unitario", "quantidade"],
+            },
+        },
+        "alocar_estoque_canais": {
+            "name": "alocar_estoque_canais",
+            "description": (
+                "Divide o estoque físico compartilhado entre canais pela venda diária de cada um, mede a ruptura "
+                "antes da reposição e o risco de vender sem estoque (anunciado maior que o físico)."
+            ),
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "estoque_fisico": {"type": "number"},
+                    "demanda_diaria_por_canal": {"type": "object", "additionalProperties": {"type": "number"}},
+                    "lead_time_dias": {"type": "number"},
+                    "publicado_por_canal": {"type": "object", "additionalProperties": {"type": "number"}},
+                },
+                "required": ["estoque_fisico", "demanda_diaria_por_canal", "lead_time_dias"],
+            },
+        },
+        "lote_economico": {
+            "name": "lote_economico",
+            "description": (
+                "Lote econômico de compra (EOQ) com demanda anual, custo por pedido e custo de manter 1 un. por ano."
+            ),
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "demanda_anual": {"type": "number"},
+                    "custo_por_pedido": {"type": "number"},
+                    "custo_manter_unitario_ano": {"type": "number"},
+                },
+                "required": ["demanda_anual", "custo_por_pedido", "custo_manter_unitario_ano"],
+            },
+        },
+    }
+)
+
+
+def _so(entrada: dict, campos) -> dict:
+    return {k: entrada[k] for k in campos if k in entrada}
+
+
 EXECUTORES: dict[str, Callable[[dict, dict | None, dict, str], dict]] = {
     "calcular_cotacao": _executar_cotacao,
     "ranquear_produtos": _executar_ranking,
@@ -294,8 +408,42 @@ EXECUTORES: dict[str, Callable[[dict, dict | None, dict, str], dict]] = {
     "analisar_mercado": _executar_mercado,
     "gerar_rascunhos_conteudo": _executar_gerar_rascunhos,
     "salvar_rascunho_conteudo": _executar_salvar_rascunho,
+    "analisar_anuncios": lambda e, p, par, emp: marketing.analisar_planilha_anuncios(str(e.get("relatorio") or "")),
+    "metricas_anuncios": lambda e, p, par, emp: marketing.metricas_anuncios(
+        **_so(
+            e, ("gasto_ads", "receita_ads", "receita_total", "impressoes", "cliques", "pedidos_ads", "pedidos_totais")
+        )
+    ),
+    "custo_aquisicao_fiscal": lambda e, p, par, emp: nucleo_financeiro.custo_aquisicao_fiscal(
+        **_so(
+            e,
+            (
+                "preco_unitario",
+                "quantidade",
+                "frete_total",
+                "ipi_percentual",
+                "icms_interestadual_percentual",
+                "icms_interno_percentual",
+                "mva_percentual",
+                "regime",
+                "credito_icms_percentual",
+            ),
+        )
+    ),
+    "alocar_estoque_canais": lambda e, p, par, emp: nucleo_financeiro.alocar_estoque_compartilhado(
+        e.get("estoque_fisico", 0),
+        e.get("demanda_diaria_por_canal") or {},
+        lead_time_dias=e.get("lead_time_dias", 0),
+        publicado_por_canal=e.get("publicado_por_canal"),
+    ),
+    "lote_economico": lambda e, p, par, emp: {
+        "lote_economico_unidades": nucleo_financeiro.lote_economico(
+            e.get("demanda_anual", 0), e.get("custo_por_pedido", 0), e.get("custo_manter_unitario_ano", 0)
+        ),
+        "formula": "EOQ = raiz(2 × demanda anual × custo por pedido ÷ custo de manter 1 un. por ano)",
+    },
 }
-ERROS_DE_ENTRADA = (cotacao.CotacaoInvalida, lucro_maximo.ProdutoInvalido, ValueError)
+ERROS_DE_ENTRADA = (cotacao.CotacaoInvalida, lucro_maximo.ProdutoInvalido, ValueError, TypeError)
 
 
 def definicoes_permitidas(nomes: tuple[str, ...]) -> list[dict]:

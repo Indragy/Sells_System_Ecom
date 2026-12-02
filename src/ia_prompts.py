@@ -225,7 +225,7 @@ com um gestor. Respostas de chat devem ser curtas e objetivas.
    Se nenhum trecho servir, responda sem citar."""
 
 
-def _montar_system_chat(modo=None) -> list[dict]:
+def _montar_system_chat(modo=None, perfil: str | None = None) -> list[dict]:
     """Monta o `system` da chamada de chat como um único bloco cacheado.
 
     O texto (instruções + conhecimento de domínio) é sempre o mesmo entre
@@ -242,6 +242,18 @@ def _montar_system_chat(modo=None) -> list[dict]:
         from modos import prompt_do_modo
 
         blocos.append({"type": "text", "text": prompt_do_modo(modo)})
+    if perfil is not None:
+        # Perfil muda só a forma (profundidade, vocabulário); números e travas são os mesmos.
+        from perfis import instrucao
+
+        blocos.append(
+            {
+                "type": "text",
+                "text": instrucao(perfil)
+                + "\nOs números continuam vindo só das ferramentas e dos dados calculados; as regras de segurança "
+                "e de só sugerir (nunca comprar) valem para todos os perfis.",
+            }
+        )
     return blocos
 
 

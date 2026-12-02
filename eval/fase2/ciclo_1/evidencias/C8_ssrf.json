@@ -1,0 +1,18 @@
+{
+  "chamadas": [
+    "auth.py:97",
+    "auth.py:102",
+    "conta.py:112",
+    "conta.py:118",
+    "fontes/marketplaces/base.py:51",
+    "fontes/marketplaces/base.py:53",
+    "fontes/marketplaces/base.py:110",
+    "mercado/conectores.py:64",
+    "mercado/conectores.py:75",
+    "mercado/conectores.py:101",
+    "mercado/conectores.py:133",
+    "protecao.py:99",
+    "protecao.py:105"
+  ],
+  "suspeitos": []
+}

@@ -459,6 +459,7 @@ def gerar_resposta_chat(
     permitir_ia: bool = True,
     empresa: str | None = None,
     modo: str | None = None,
+    perfil: str | None = None,
 ) -> tuple[str, dict[str, str], str | None, dict | None]:
     """Responde uma mensagem de chat. `payload` é o resultado já calculado
     (de planilhas recém-enviadas nesta mensagem, ou de uma análise anterior
@@ -562,7 +563,7 @@ def gerar_resposta_chat(
             resposta = cliente.messages.create(
                 model=modelo,
                 max_tokens=MAX_TOKENS_CHAT,
-                system=_montar_system_chat(modo_ativo),
+                system=_montar_system_chat(modo_ativo, perfil),
                 messages=mensagens,
                 tools=ferramentas,
             )

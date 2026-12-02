@@ -8,7 +8,17 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 # Ferramentas do chat que todo modo mantém (ver ia_prompts.FERRAMENTAS_CHAT).
-FERRAMENTAS_BASE = ("ajustar_teto_orcamento", "calcular_preco_venda", "informar_promocao_planejada")
+FERRAMENTAS_BASE = (
+    "ajustar_teto_orcamento",
+    "calcular_preco_venda",
+    "informar_promocao_planejada",
+    # Fase II: contas que qualquer modo pode precisar (a IA chama; o Python calcula).
+    "analisar_anuncios",
+    "metricas_anuncios",
+    "custo_aquisicao_fiscal",
+    "alocar_estoque_canais",
+    "lote_economico",
+)
 
 
 @dataclass(frozen=True)

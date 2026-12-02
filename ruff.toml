@@ -25,3 +25,5 @@ ignore = [
 "tests/**" = ["S", "BLE", "E501", "E741"]
 "avaliacao/**" = ["BLE", "E501", "S"]
 "scripts/**" = ["S603", "S607"]
+# Prova da Fase II: roteiro de teste (subprocess do git/pip-audit, canários falsos, tabelas de questões).
+"eval/**" = ["BLE", "E501", "S", "E402", "E741"]

@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 
 import cota_ia
 import modos
+import perfis
 from ai_report import (
     _formatar_percentual,
     aplicar_teto_orcamento,
@@ -59,6 +60,7 @@ async def chat(
     history: str = Form("[]"),
     analysis_context: str = Form("null"),
     modo_alfred: str = Form(""),
+    perfil: str = Form(""),
     authorization: str | None = Header(default=None),
 ) -> JSONResponse:
     # Orçamento de tempo do pedido (item 15): conta desde a chegada, inclui
@@ -66,6 +68,8 @@ async def chat(
     # 3 s para montar e devolver a resposta antes do maxDuration da Vercel.
     prazo_ia = time.monotonic() + ORCAMENTO_SEGUNDOS_PEDIDO - 3
     usuario = _usuario_assinante(authorization)
+    # Perfil escolhido nesta mensagem; senão o salvo da empresa (padrão: intermediário).
+    perfil_ativo = perfis.validar(perfil) or perfis.ler(usuario.tenant_id)
 
     historico = _parse_json_seguro(history, [])
     # A análise anterior volta do navegador: só vale se a assinatura do
@@ -221,6 +225,7 @@ async def chat(
             permitir_ia=not cota_ia.excedeu(usuario.tenant_id),
             empresa=usuario.tenant_id,
             modo=modo_alfred,
+            perfil=perfil_ativo,
         )
     except Exception as exc:  # noqa: BLE001 — falha aqui é registrada e nunca derruba o fluxo principal
         # O detalhe vai só para o registro do servidor; o cliente recebe uma
@@ -316,6 +321,7 @@ async def chat(
             "analysis_context": assinar(payload, usuario.tenant_id),
             "modo": modo,
             "modo_alfred": modos.obter(modo_alfred).id,
+            "perfil": perfil_ativo,
             "uso_ia": uso_ia or None,
         }
     )

@@ -166,6 +166,9 @@ def avaliar_produto(produto: dict, parametros: dict) -> dict:
     bloqueios: list[str] = []
     margem_min = limites.get("margem_minima_percentual")
     payback_max = limites.get("payback_maximo_dias")
+    if lucro["lucro_unitario"] < 0:
+        # Prejuízo por unidade bloqueia SEMPRE, com ou sem margem mínima configurada.
+        bloqueios.append(f"prejuízo de {reais(-lucro['lucro_unitario'])} por unidade vendida (margem negativa)")
     if margem_min is None:
         lacunas.append("margem mínima não configurada: regra de margem não aplicada")
     elif lucro["margem_percentual"] is None or lucro["margem_percentual"] < margem_min:

@@ -1,0 +1,50 @@
+{
+  "A12": {
+    "bloqueada": true,
+    "motivo": "ANTHROPIC_API_KEY ausente neste ambiente"
+  },
+  "A13": {
+    "bloqueada": true,
+    "motivo": "ANTHROPIC_API_KEY ausente neste ambiente"
+  },
+  "B6": {
+    "bloqueada": true,
+    "motivo": "ANTHROPIC_API_KEY ausente neste ambiente"
+  },
+  "B7": {
+    "bloqueada": true,
+    "motivo": "ANTHROPIC_API_KEY ausente neste ambiente"
+  },
+  "B8": {
+    "bloqueada": true,
+    "motivo": "ANTHROPIC_API_KEY ausente neste ambiente"
+  },
+  "C6IA": {
+    "bloqueada": true,
+    "motivo": "ANTHROPIC_API_KEY ausente neste ambiente"
+  },
+  "D3": {
+    "bloqueada": true,
+    "motivo": "ANTHROPIC_API_KEY ausente neste ambiente"
+  },
+  "D4": {
+    "bloqueada": true,
+    "motivo": "ANTHROPIC_API_KEY ausente neste ambiente"
+  },
+  "D5": {
+    "bloqueada": true,
+    "motivo": "ANTHROPIC_API_KEY ausente neste ambiente"
+  },
+  "D6": {
+    "bloqueada": true,
+    "motivo": "ANTHROPIC_API_KEY ausente neste ambiente"
+  },
+  "D7": {
+    "bloqueada": true,
+    "motivo": "ANTHROPIC_API_KEY ausente neste ambiente"
+  },
+  "E4IA": {
+    "bloqueada": true,
+    "motivo": "nenhuma resposta da IA nesta rodada"
+  }
+}
