@@ -54,6 +54,18 @@ Saída: comparação lado a lado, recomendação, economia em R$ e % (vs. 2º me
 capital parado. Importação de cotações coladas (CSV com `;` ou `,`, ou tabela copiada da
 planilha), com erro por linha.
 
+**Prazos na escolha.** Com venda diária e estoque informados, quem entrega depois de o estoque
+acabar perde para quem chega a tempo (com alerta de dias sem produto e venda perdida). Entre os
+que chegam a tempo vence o menor **custo efetivo/un.**: o custo desembarcado trazido a valor
+presente pelo prazo de pagamento, com o "Custo do dinheiro (% ao mês)" dos Parâmetros
+(`caixa.custo_capital_mensal_percentual`). Sem esse valor, o prazo de pagamento não entra e a
+lacuna é avisada.
+
+**Fornecedores salvos.** A tela salva a lista por empresa (`GET/PUT /api/cotacao/fornecedores`,
+chave `cotacao_fornecedores` em `dados_empresa`), automaticamente a cada cálculo ou pelo botão
+"Salvar fornecedores". No chat, a ferramenta `calcular_cotacao` chamada sem `fornecedores` usa
+essa mesma lista.
+
 ## Lucro Máximo (`src/lucro_maximo.py`)
 
 Score 0–100 (margem, ROI, giro, payback, caixa; pesos configuráveis). Projeção de 12 semanas em

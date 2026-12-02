@@ -224,3 +224,62 @@ def test_api_lista_modos_e_calcula_cotacao():
     assert r.status_code == 422
     r = cliente.post("/api/cotacao/importar", json={"texto": "fornecedor,preco_unitario\nZ,3\n"})
     assert r.json()["fornecedores"][0]["nome"] == "Z"
+
+
+# ------------------------------------------------------------------ prazos e fornecedores salvos
+
+BARATO_LENTO = {"nome": "Lento", "faixas": [{"quantidade_minima": 1, "preco_unitario": 9}], "prazo_entrega_dias": 30}
+CARO_RAPIDO = {"nome": "Rápido", "faixas": [{"quantidade_minima": 1, "preco_unitario": 10}], "prazo_entrega_dias": 5}
+
+
+def test_quem_chega_antes_de_o_estoque_acabar_vence_o_mais_barato_que_atrasa():
+    # 100 un. em estoque vendendo 10/dia: o estoque dura 10 dias.
+    r = cotacao.calcular_cotacao([BARATO_LENTO, CARO_RAPIDO], demanda_diaria=10, estoque_atual=100)
+    assert r["recomendacao"]["fornecedor"] == "Rápido"
+    assert "a mais" in r["recomendacao"]["motivo"]
+    lento = next(linha for linha in r["comparacao"] if linha["fornecedor"] == "Lento")
+    assert lento["chega_a_tempo"] is False and "20 dias sem produto" in lento["alerta_ruptura"]
+    assert r["economia_estimada"] is None
+
+
+def test_se_nenhum_chega_a_tempo_fica_o_mais_barato_com_alerta():
+    r = cotacao.calcular_cotacao([BARATO_LENTO, CARO_RAPIDO], demanda_diaria=10, estoque_atual=0)
+    assert r["recomendacao"]["fornecedor"] == "Lento"
+    assert r["recomendacao"]["alerta_ruptura"] and "nenhum fornecedor" in r["recomendacao"]["motivo"]
+
+
+def test_prazo_de_pagamento_vira_desconto_pelo_custo_de_capital():
+    a_vista = {"nome": "À vista", "faixas": [{"quantidade_minima": 1, "preco_unitario": 10}]}
+    a_prazo = {
+        "nome": "90 dias",
+        "faixas": [{"quantidade_minima": 1, "preco_unitario": 10.2}],
+        "prazo_pagamento_dias": 90,
+    }
+    sem_juros = cotacao.calcular_cotacao([a_vista, a_prazo], demanda_diaria=None)
+    assert sem_juros["recomendacao"]["fornecedor"] == "À vista"
+    assert any("custo de capital" in lacuna for lacuna in sem_juros["lacunas"])
+    com_juros = cotacao.calcular_cotacao([a_vista, a_prazo], demanda_diaria=None, custo_capital_mensal_percentual=2)
+    assert com_juros["recomendacao"]["fornecedor"] == "90 dias"
+    assert com_juros["recomendacao"]["custo_efetivo_unitario"] == pytest.approx(10.2 / 1.02**3, abs=1e-4)
+
+
+def test_chat_usa_os_fornecedores_salvos_na_tela():
+    sem = ferramentas_modos.executar("calcular_cotacao", {}, None, "empresa-y")
+    assert sem.startswith("Não consegui calcular") and "salvos" in sem
+    cotacao.salvar_fornecedores("empresa-y", [BARATO_COM_FRETE, SEM_FRETE])
+    resultado = json.loads(ferramentas_modos.executar("calcular_cotacao", {}, None, "empresa-y"))
+    assert {linha["fornecedor"] for linha in resultado["comparacao"]} == {"A", "B"}
+    assert "salvos" in resultado["fonte"]
+    # outra empresa não vê a lista
+    assert ferramentas_modos.executar("calcular_cotacao", {}, None, "empresa-z").startswith("Não consegui")
+
+
+def test_api_salva_e_devolve_os_fornecedores():
+    from index import app
+
+    cliente = TestClient(app)
+    assert cliente.get("/api/cotacao/fornecedores").json() == {"fornecedores": []}
+    r = cliente.put("/api/cotacao/fornecedores", json={"fornecedores": [SEM_FRETE]})
+    assert r.status_code == 200 and r.json()["fornecedores"][0]["nome"] == "B"
+    assert cliente.get("/api/cotacao/fornecedores").json()["fornecedores"][0]["moq"] == 10
+    assert cliente.put("/api/cotacao/fornecedores", json={"fornecedores": [{"nome": ""}]}).status_code == 422

@@ -129,7 +129,9 @@ details summary { cursor:pointer; color:var(--accent-text); min-height:32px; }
       <div id="fornecedores" class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))"></div>
       <div class="acoes">
         <button type="button" id="addFornecedor">+ Fornecedor</button>
+        <button type="button" id="salvarFornecedores">Salvar fornecedores</button>
       </div>
+      <p class="muted" id="fornSalvos" aria-live="polite">Os fornecedores salvos aqui também são usados pelo Alfred no chat.</p>
       <details>
         <summary>Importar cotações (colar CSV ou tabela da planilha)</summary>
         <p class="muted">Colunas: fornecedor, quantidade_minima_faixa, preco_unitario, moq, frete_total, impostos_percentual, outras_taxas_total, prazo_entrega_dias, prazo_pagamento_dias. Uma linha por faixa.</p>
@@ -343,7 +345,27 @@ function lerFornecedores(){
   });
 }
 $('#addFornecedor').onclick=()=>$('#fornecedores').append(cartaoFornecedor());
-$('#fornecedores').append(cartaoFornecedor(),cartaoFornecedor());
+/* Fornecedores salvos por empresa: a mesma lista que o chat usa. */
+const preenchidos=()=>lerFornecedores().filter(f=>f.nome);
+async function salvarFornecedores(silencioso){
+  const lista=preenchidos();
+  try{
+    const r=await api('/api/cotacao/fornecedores',{method:'PUT',body:JSON.stringify({fornecedores:lista})});
+    $('#fornSalvos').textContent=`${r.fornecedores.length} fornecedor(es) salvo(s). O Alfred usa esta lista no chat.`;
+  }catch(e){if(!silencioso)$('#fornSalvos').textContent='Não consegui salvar: '+e.message}
+}
+$('#salvarFornecedores').onclick=()=>salvarFornecedores(false);
+(async()=>{
+  try{
+    const r=await api('/api/cotacao/fornecedores');
+    if(r.fornecedores.length){
+      $('#fornecedores').replaceChildren(...r.fornecedores.map(cartaoFornecedor));
+      $('#fornSalvos').textContent=`${r.fornecedores.length} fornecedor(es) salvo(s) carregado(s). O Alfred usa esta lista no chat.`;
+      return;
+    }
+  }catch{}
+  $('#fornecedores').append(cartaoFornecedor(),cartaoFornecedor());
+})();
 
 function preencherSkus(){
   const ctx=contextoDoChat();const skus=(ctx&&ctx.skus)||[];
@@ -369,18 +391,21 @@ function renderCotacao(r){
   const rec=r.recomendacao, eco=r.economia_estimada;
   const tabela=h('div',{class:'tabela'},h('table',{},
     h('caption',{class:'sr-only'},'Comparação de fornecedores'),
-    h('thead',{},h('tr',{},['Fornecedor','Quantidade','Preço da faixa','Custo desemb./un.','Custo total','Cobertura','Entrega','Alerta'].map((t,i)=>h('th',{class:i&&i<7?'num':null},t)))),
+    h('thead',{},h('tr',{},['Fornecedor','Quantidade','Preço da faixa','Custo desemb./un.','Custo efetivo/un.','Custo total','Cobertura','Entrega','Chega a tempo?','Alerta'].map((t,i)=>h('th',{class:i&&i<9?'num':null},t)))),
     h('tbody',{},r.comparacao.map(l=>h('tr',{},
       h('td',{},l.fornecedor),h('td',{class:'num'},num(l.quantidade,0)),h('td',{class:'num'},brl(l.preco_unitario_faixa)),
-      h('td',{class:'num'},brl(l.custo_desembarcado_unitario)),h('td',{class:'num'},brl(l.custo_total)),
+      h('td',{class:'num'},brl(l.custo_desembarcado_unitario)),h('td',{class:'num'},brl(l.custo_efetivo_unitario)),h('td',{class:'num'},brl(l.custo_total)),
       h('td',{class:'num'},l.cobertura_dias==null?'—':num(l.cobertura_dias)+' d'),
       h('td',{class:'num'},l.prazo_entrega_dias==null?'—':num(l.prazo_entrega_dias,0)+' d'),
-      h('td',{class:'aviso'},l.alerta_capital_parado||'')))) ));
+      h('td',{class:'num'},l.chega_a_tempo==null?'—':(l.chega_a_tempo?'Sim':'Não')),
+      h('td',{class:'aviso'},[l.alerta_ruptura,l.alerta_capital_parado].filter(Boolean).join(' '))))) ));
   const item={sku:$('#cotProduto').value.trim()||null,quantidade:rec.quantidade,fornecedor:rec.fornecedor};
   return h('div',{class:'card recomendacao'},
     h('h2',{},'Recomendação: ',rec.fornecedor,' — ',num(rec.quantidade,0),' un.'),
     h('p',{},`Custo desembarcado ${brl(rec.custo_desembarcado_unitario)}/un. · total ${brl(rec.custo_total)}`),
-    eco?h('p',{class:'ok'},`Economia estimada: ${brl(eco.reais)} (${pct(eco.percentual)}) em relação a ${eco.comparado_com}.`):h('p',{class:'muted'},'Só um fornecedor: sem comparação de economia.'),
+    h('p',{class:'muted'},'Por quê: '+rec.motivo+'.'),
+    rec.alerta_ruptura?h('p',{class:'aviso',role:'alert'},rec.alerta_ruptura):null,
+    eco?h('p',{class:'ok'},`Economia estimada: ${brl(eco.reais)} (${pct(eco.percentual)}) em relação a ${eco.comparado_com}.`):(r.comparacao.length<2?h('p',{class:'muted'},'Só um fornecedor: sem comparação de economia.'):null),
     rec.alerta_capital_parado?h('p',{class:'aviso',role:'alert'},rec.alerta_capital_parado):null,
     tabela, transparencia(r),
     botoesDecisao(item,{bloqueado:false,ajustar:()=>{$('#cotQuantidade').focus();anunciar('Ajuste a quantidade ou os fornecedores e calcule de novo.')}}));
@@ -391,6 +416,7 @@ $('#btnCotar').onclick=()=>comEstado('#cotResultado','Calculando a cotação…'
   const cob=valor('#cotCobertura');if(cob!=null)corpo.cobertura_maxima_dias=cob;
   const r=await api('/api/cotacao',{method:'POST',body:JSON.stringify(corpo)});
   el.replaceChildren(renderCotacao(r));anunciar('Cotação calculada.');
+  salvarFornecedores(true);
 });
 
 /* ---------------- LUCRO ---------------- */
@@ -548,6 +574,7 @@ const ROTULOS={comissao_percentual:'Comissão (%)',taxa_fixa_pedido:'Taxa fixa/p
   provisao_devolucao_percentual:'Devolução/perda (%)',prazo_repasse_dias:'Repasse (dias)',
   margem_minima_percentual:'Margem mínima (%)',payback_maximo_dias:'Payback máximo (dias)',caixa_minimo:'Caixa mínimo (R$)',
   cobertura_maxima_dias:'Cobertura máxima (dias)',caixa_atual:'Caixa atual (R$)',despesas_fixas_semanais:'Despesas fixas/semana (R$)',
+  custo_capital_mensal_percentual:'Custo do dinheiro (% ao mês)',
   margem:'Peso margem',roi:'Peso ROI',giro:'Peso giro',payback:'Peso payback',caixa:'Peso caixa',
   conservador:'Venda conservadora (×)',base:'Venda base (×)',otimista:'Venda otimista (×)'};
 const SECOES=[['limites','Limites e regras de bloqueio'],['caixa','Caixa'],['pesos_score','Pesos do score (Lucro Máximo)'],['cenarios','Cenários (quando a análise não traz previsão P10/P90)']];

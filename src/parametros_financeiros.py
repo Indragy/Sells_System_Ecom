@@ -27,13 +27,18 @@ CAMPOS_CANAL = (
 )
 SECOES = {
     "limites": ("margem_minima_percentual", "payback_maximo_dias", "caixa_minimo", "cobertura_maxima_dias"),
-    "caixa": ("caixa_atual", "despesas_fixas_semanais"),
+    "caixa": ("caixa_atual", "despesas_fixas_semanais", "custo_capital_mensal_percentual"),
     "pesos_score": ("margem", "roi", "giro", "payback", "caixa"),
     "cenarios": ("conservador", "base", "otimista"),
 }
 # Campos que podem ser negativos: caixa atual (conta no vermelho).
 _PODE_NEGATIVO = {"caixa_atual"}
-_PERCENTUAIS = {"comissao_percentual", "imposto_venda_percentual", "provisao_devolucao_percentual"}
+_PERCENTUAIS = {
+    "comissao_percentual",
+    "imposto_venda_percentual",
+    "provisao_devolucao_percentual",
+    "custo_capital_mensal_percentual",
+}
 MAX_CANAIS = 20
 
 

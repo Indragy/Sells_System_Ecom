@@ -6,7 +6,7 @@
     "Loja própria": {"comissao_percentual": null, "taxa_fixa_pedido": null, "frete_subsidiado": null, "imposto_venda_percentual": null, "embalagem": null, "cac": null, "provisao_devolucao_percentual": null, "prazo_repasse_dias": null}
   },
   "limites": {"margem_minima_percentual": null, "payback_maximo_dias": null, "caixa_minimo": null, "cobertura_maxima_dias": null},
-  "caixa": {"caixa_atual": null, "despesas_fixas_semanais": null},
+  "caixa": {"caixa_atual": null, "despesas_fixas_semanais": null, "custo_capital_mensal_percentual": null},
   "pesos_score": {"margem": 1, "roi": 1, "giro": 1, "payback": 1, "caixa": 1},
   "cenarios": {"conservador": 0.7, "base": 1.0, "otimista": 1.3}
 }

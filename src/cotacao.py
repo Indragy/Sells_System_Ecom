@@ -4,7 +4,11 @@ Recebe fornecedores com preços por faixa de quantidade, MOQ, frete, impostos
 e prazos; devolve o custo desembarcado por unidade de cada um, a quantidade
 ótima de compra (menor custo por unidade sem passar da cobertura máxima),
 a comparação lado a lado, a economia estimada e o alerta de capital parado.
-Tudo determinístico; a IA só chama `calcular_cotacao` e explica.
+Os prazos também pesam: quem entrega depois de o estoque acabar perde para
+quem chega a tempo, e o prazo de pagamento vira desconto pelo custo de capital
+(quando configurado). Os fornecedores da tela ficam salvos por empresa e o
+chat usa os mesmos. Tudo determinístico; a IA só chama `calcular_cotacao` e
+explica.
 """
 
 from __future__ import annotations
@@ -13,6 +17,7 @@ import csv
 import io
 import math
 
+import dados_empresa
 from documentos import _formatar_moeda as reais
 from nucleo_financeiro import cobertura_dias, custo_desembarcado_unitario
 
@@ -30,6 +35,7 @@ COLUNAS_CSV = (
     "prazo_pagamento_dias",
 )
 _OBRIGATORIAS_CSV = ("fornecedor", "preco_unitario")
+CHAVE_SALVOS = "cotacao_fornecedores"
 
 
 class CotacaoInvalida(ValueError):
@@ -115,6 +121,7 @@ def calcular_cotacao(
     estoque_atual: float = 0.0,
     cobertura_maxima_dias: float | None = None,
     quantidade_desejada: float | None = None,
+    custo_capital_mensal_percentual: float | None = None,
     fonte: str = "cotação informada pelo usuário",
 ) -> dict:
     """Compara fornecedores e escolhe quantidade e fornecedor de menor custo
@@ -123,7 +130,11 @@ def calcular_cotacao(
     Com `quantidade_desejada`, compara todos na mesma quantidade (arredondada
     para cima até o MOQ de cada um). Sem ela, a quantidade ótima é a de menor
     custo unitário até a cobertura máxima; sem cobertura máxima configurada,
-    usa o MOQ (a menor compra possível) e avisa a lacuna."""
+    usa o MOQ (a menor compra possível) e avisa a lacuna.
+
+    Ordem da escolha: primeiro quem chega antes de o estoque acabar (prazo de
+    entrega ≤ dias de estoque); entre eles, o menor custo efetivo por unidade
+    (custo desembarcado trazido a valor presente pelo prazo de pagamento)."""
     if not fornecedores:
         raise CotacaoInvalida("Informe ao menos um fornecedor.")
     if len(fornecedores) > MAX_FORNECEDORES:
@@ -133,13 +144,25 @@ def calcular_cotacao(
     estoque = _num(estoque_atual, "estoque atual")
     cobertura_max = _num(cobertura_maxima_dias, "cobertura máxima", None)
     desejada = _num(quantidade_desejada, "quantidade desejada", None, 1)
+    juros = _num(custo_capital_mensal_percentual, "custo de capital mensal", None)
 
     lacunas: list[str] = []
     premissas = [
         "custo desembarcado = (preço da faixa × quantidade + frete + impostos + outras taxas) ÷ quantidade",
         "impostos de entrada incidem sobre o valor da mercadoria",
         "frete e outras taxas são do pedido inteiro e se diluem na quantidade",
+        "primeiro vence quem entrega antes de o estoque acabar; entre esses, o menor custo efetivo por unidade",
     ]
+    dias_de_estoque = estoque / demanda if demanda else None
+    if dias_de_estoque is not None:
+        premissas.append(f"o estoque atual dura {dias_de_estoque:.0f} dias na venda média informada")
+    if juros is None:
+        if any(f["prazo_pagamento_dias"] for f in normalizados):
+            lacunas.append("custo de capital não configurado: o prazo de pagamento não entrou na conta")
+    else:
+        premissas.append(
+            f"pagar depois vale dinheiro: custo efetivo = custo desembarcado ÷ (1 + {juros:g}% ao mês)^(prazo/30)"
+        )
     if demanda is None or demanda == 0:
         lacunas.append("venda média diária não informada: cobertura e capital parado não podem ser medidos")
     teto = None
@@ -187,22 +210,54 @@ def calcular_cotacao(
                 "capital_parado_reais": capital_parado,
             }
         )
-        if f["prazo_entrega_dias"] is None:
+        prazo = f["prazo_entrega_dias"]
+        chega_a_tempo = None
+        alerta_ruptura = None
+        if prazo is None:
             lacunas.append(f"{f['nome']}: prazo de entrega não informado")
+        elif dias_de_estoque is not None:
+            chega_a_tempo = prazo <= dias_de_estoque
+            if not chega_a_tempo:
+                dias_sem = prazo - dias_de_estoque
+                alerta_ruptura = (
+                    f"Falta de estoque: entrega em {prazo:g} dias, mas o estoque acaba em {dias_de_estoque:.0f}; "
+                    f"cerca de {dias_sem:.0f} dias sem produto (~{demanda * dias_sem:.0f} un. de venda perdida)."
+                )
+        efetivo = unitario
+        if juros is not None and f["prazo_pagamento_dias"]:
+            efetivo = unitario / (1 + juros / 100) ** (f["prazo_pagamento_dias"] / 30)
+        linhas[-1].update(
+            {
+                "custo_efetivo_unitario": round(efetivo, 4),
+                "chega_a_tempo": chega_a_tempo,
+                "alerta_ruptura": alerta_ruptura,
+            }
+        )
 
-    linhas.sort(key=lambda linha: (linha["custo_desembarcado_unitario"], linha["quantidade"]))
+    linhas.sort(
+        key=lambda linha: (linha["chega_a_tempo"] is False, linha["custo_efetivo_unitario"], linha["quantidade"])
+    )
     melhor = linhas[0]
     economia = None
+    motivo = "menor custo efetivo por unidade"
+    if melhor["chega_a_tempo"] is False:
+        motivo = "nenhum fornecedor entrega antes de o estoque acabar; este é o de menor custo efetivo"
     if len(linhas) > 1:
         segunda = linhas[1]
-        por_unidade = segunda["custo_desembarcado_unitario"] - melhor["custo_desembarcado_unitario"]
-        economia = {
-            "comparado_com": segunda["fornecedor"],
-            "reais": round(por_unidade * melhor["quantidade"], 2),
-            "percentual": round(por_unidade / segunda["custo_desembarcado_unitario"] * 100, 2)
-            if segunda["custo_desembarcado_unitario"]
-            else None,
-        }
+        por_unidade = segunda["custo_efetivo_unitario"] - melhor["custo_efetivo_unitario"]
+        if por_unidade >= 0:
+            economia = {
+                "comparado_com": segunda["fornecedor"],
+                "reais": round(por_unidade * melhor["quantidade"], 2),
+                "percentual": round(por_unidade / segunda["custo_efetivo_unitario"] * 100, 2)
+                if segunda["custo_efetivo_unitario"]
+                else None,
+            }
+        else:
+            motivo = (
+                f"custa {reais(-por_unidade)}/un. a mais que {segunda['fornecedor']}, "
+                "mas é o mais barato entre os que entregam antes de o estoque acabar"
+            )
     confianca = "alta" if not lacunas else ("média" if len(lacunas) <= 2 else "baixa")
     return {
         "comparacao": linhas,
@@ -211,7 +266,10 @@ def calcular_cotacao(
             "quantidade": melhor["quantidade"],
             "custo_desembarcado_unitario": melhor["custo_desembarcado_unitario"],
             "custo_total": melhor["custo_total"],
+            "custo_efetivo_unitario": melhor["custo_efetivo_unitario"],
             "alerta_capital_parado": melhor["alerta_capital_parado"],
+            "alerta_ruptura": melhor["alerta_ruptura"],
+            "motivo": motivo,
         },
         "economia_estimada": economia,
         "premissas": premissas,
@@ -219,6 +277,20 @@ def calcular_cotacao(
         "lacunas": lacunas,
         "confianca": confianca,
     }
+
+
+def ler_fornecedores_salvos(tenant_id: str) -> list[dict]:
+    salvos = dados_empresa.ler(tenant_id, CHAVE_SALVOS)
+    return salvos if isinstance(salvos, list) else []
+
+
+def salvar_fornecedores(tenant_id: str, fornecedores: list) -> list[dict]:
+    """Valida e guarda os fornecedores da tela de cotação (os mesmos que o chat usa)."""
+    if not isinstance(fornecedores, list) or len(fornecedores) > MAX_FORNECEDORES:
+        raise CotacaoInvalida(f"Envie uma lista de até {MAX_FORNECEDORES} fornecedores.")
+    limpos = [normalizar_fornecedor(f) for f in fornecedores if isinstance(f, dict)]
+    dados_empresa.gravar(tenant_id, CHAVE_SALVOS, limpos)
+    return limpos
 
 
 def importar_cotacoes(texto: str) -> tuple[list[dict], list[str]]:

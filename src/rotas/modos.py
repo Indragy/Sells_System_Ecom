@@ -45,7 +45,8 @@ def cotacao_calcular(corpo: dict = Body(default={}), authorization: str | None =
     """Calculadora de cotação (tela própria). A cobertura máxima vem dos
     parâmetros da empresa, a menos que o corpo traga outra."""
     usuario = _usuario_assinante(authorization)
-    limites = parametros_financeiros.carregar(usuario.tenant_id)["limites"]
+    parametros = parametros_financeiros.carregar(usuario.tenant_id)
+    limites = parametros["limites"]
     try:
         return cotacao.calcular_cotacao(
             corpo.get("fornecedores") or [],
@@ -53,9 +54,28 @@ def cotacao_calcular(corpo: dict = Body(default={}), authorization: str | None =
             estoque_atual=corpo.get("estoque_atual") or 0,
             cobertura_maxima_dias=corpo.get("cobertura_maxima_dias", limites.get("cobertura_maxima_dias")),
             quantidade_desejada=corpo.get("quantidade_desejada"),
+            custo_capital_mensal_percentual=parametros["caixa"].get("custo_capital_mensal_percentual"),
             fonte=str(corpo.get("fonte") or "cotação informada na calculadora")[:200],
         )
     except (cotacao.CotacaoInvalida, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/api/cotacao/fornecedores")
+def cotacao_fornecedores_ler(authorization: str | None = Header(default=None)) -> dict:
+    usuario = _usuario_assinante(authorization)
+    return {"fornecedores": cotacao.ler_fornecedores_salvos(usuario.tenant_id)}
+
+
+@router.put("/api/cotacao/fornecedores")
+def cotacao_fornecedores_salvar(
+    corpo: dict = Body(default={}), authorization: str | None = Header(default=None)
+) -> dict:
+    """Guarda os fornecedores da tela; o chat passa a usar os mesmos."""
+    usuario = _usuario_assinante(authorization)
+    try:
+        return {"fornecedores": cotacao.salvar_fornecedores(usuario.tenant_id, corpo.get("fornecedores"))}
+    except cotacao.CotacaoInvalida as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 

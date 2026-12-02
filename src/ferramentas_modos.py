@@ -49,8 +49,11 @@ DEFINICOES: dict[str, dict] = {
             "Calculadora de cotação: compara fornecedores pelo custo desembarcado por unidade (preço da faixa + "
             "frete + impostos + taxas, rateados), respeita MOQ e a cobertura máxima de estoque, escolhe a "
             "quantidade ótima e o fornecedor mais barato, mostra a economia em R$ e % e alerta capital parado. "
-            "Chame sempre que o usuário trouxer cotações, preços por faixa ou pedir o fornecedor mais barato. "
-            "Use apenas números que o usuário informou; não invente preço, frete ou imposto."
+            "Também pesa os prazos: quem entrega antes de o estoque acabar vence, e o prazo de pagamento vira "
+            "desconto pelo custo de capital da empresa. "
+            "Chame sempre que o usuário trouxer cotações, preços por faixa, pedir o fornecedor mais barato ou "
+            "perguntar de quem e quanto comprar. Sem 'fornecedores', usa os salvos pela empresa na tela "
+            "Ferramentas > Cotação. Use apenas números que o usuário informou; não invente preço, frete ou imposto."
         ),
         "input_schema": {
             "type": "object",
@@ -61,7 +64,6 @@ DEFINICOES: dict[str, dict] = {
                 "estoque_atual": {"type": "number"},
                 "quantidade_desejada": {"type": "number", "description": "Só se o usuário fixou a quantidade."},
             },
-            "required": ["fornecedores"],
         },
     },
     "ranquear_produtos": {
@@ -212,17 +214,27 @@ def sku_do_payload(payload: dict | None, sku: str | None) -> dict | None:
 def _executar_cotacao(entrada: dict, payload: dict | None, parametros: dict, empresa: str) -> dict:
     demanda = entrada.get("demanda_diaria")
     estoque = entrada.get("estoque_atual")
+    fornecedores = entrada.get("fornecedores") or []
     fonte = "cotação informada pelo usuário no chat"
+    if not fornecedores:
+        fornecedores = cotacao.ler_fornecedores_salvos(empresa)
+        fonte = "fornecedores salvos na tela Ferramentas > Cotação"
+        if not fornecedores:
+            raise cotacao.CotacaoInvalida(
+                "Não há fornecedores salvos. Peça as cotações ao usuário "
+                "ou que ele as cadastre em Ferramentas > Cotação."
+            )
     linha = sku_do_payload(payload, entrada.get("sku"))
     if linha is not None:
         demanda = demanda if demanda is not None else linha.get("previsao_demanda_diaria")
         estoque = estoque if estoque is not None else linha.get("posicao_estoque", linha.get("estoque_atual"))
         fonte += f"; demanda e estoque do SKU {linha.get('sku')} na análise das planilhas"
     return cotacao.calcular_cotacao(
-        entrada.get("fornecedores") or [],
+        fornecedores,
         demanda_diaria=demanda,
         estoque_atual=estoque or 0,
         cobertura_maxima_dias=(parametros.get("limites") or {}).get("cobertura_maxima_dias"),
+        custo_capital_mensal_percentual=(parametros.get("caixa") or {}).get("custo_capital_mensal_percentual"),
         quantidade_desejada=entrada.get("quantidade_desejada"),
         fonte=fonte,
     )
