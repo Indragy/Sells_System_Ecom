@@ -46,9 +46,9 @@ def independente(c: dict) -> dict:
 
 
 def alfred(casos: dict) -> dict:
+    import pandas as pd
     from analysis import analisar_skus
     from fontes import FontePlanilhas
-    import pandas as pd
 
     pasta = Path(tempfile.mkdtemp())
     vendas = ["data,sku,canal,quantidade,preco_unitario"]
@@ -75,7 +75,9 @@ def alfred(casos: dict) -> dict:
     for nome in casos:
         r = linhas.get(nome, {})
         saida[nome] = {
-            "demanda": None if r.get("previsao_demanda_diaria") is None else round(float(r["previsao_demanda_diaria"]), 2),
+            "demanda": None
+            if r.get("previsao_demanda_diaria") is None
+            else round(float(r["previsao_demanda_diaria"]), 2),
             "es": r.get("estoque_minimo"),
             "metodo_es": r.get("estoque_minimo_origem"),
             "pp": None if r.get("ponto_pedido") is None else round(float(r["ponto_pedido"]), 1),

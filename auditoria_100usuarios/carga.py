@@ -25,7 +25,9 @@ def arquivos(tamanho: str) -> list:
     pasta = AQUI / "dados" / tamanho
     if tamanho == "zip":
         return [("files", ("planilhas.zip", (pasta / "planilhas.zip").read_bytes(), "application/zip"))]
-    return [("files", (n, (pasta / n).read_bytes(), "text/csv")) for n in ("vendas.csv", "estoque.csv", "fornecedores.csv")]
+    return [
+        ("files", (n, (pasta / n).read_bytes(), "text/csv")) for n in ("vendas.csv", "estoque.csv", "fornecedores.csv")
+    ]
 
 
 def proc(pid: int) -> tuple[float, int]:
@@ -77,7 +79,9 @@ async def rodar(args) -> dict:
     async with httpx.AsyncClient(limits=limites) as cliente:
         mon = asyncio.create_task(monitorar(args.pid, parar, amostras)) if args.pid else None
         t0 = time.perf_counter()
-        res = await asyncio.gather(*(um_usuario(cliente, args.url, i, corpo, args.timeout) for i in range(args.usuarios)))
+        res = await asyncio.gather(
+            *(um_usuario(cliente, args.url, i, corpo, args.timeout) for i in range(args.usuarios))
+        )
         total = time.perf_counter() - t0
         parar.set()
         if mon:

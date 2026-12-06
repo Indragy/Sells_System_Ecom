@@ -30,7 +30,9 @@ def estoque_e_fornecedores(n_skus: int, rng) -> tuple[str, str]:
     forn = ["sku,fornecedor,lead_time_dias,quantidade_minima_pedido,custo_unitario"]
     for i in range(n_skus):
         for f in ("Alfa", "Beta"):
-            forn.append(f"SKU{i:05d},{f},{int(rng.integers(5, 30))},{int(rng.integers(1, 50))},{rng.uniform(5, 80):.2f}")
+            forn.append(
+                f"SKU{i:05d},{f},{int(rng.integers(5, 30))},{int(rng.integers(1, 50))},{rng.uniform(5, 80):.2f}"
+            )
     return "\n".join(est) + "\n", "\n".join(forn) + "\n"
 
 
@@ -77,7 +79,9 @@ def main() -> None:
     gravar("medio", {"vendas.csv": vendas(500, 90, rng, None), "estoque.csv": est, "fornecedores.csv": forn})
 
     est, forn = estoque_e_fornecedores(3000, rng)
-    gravar("maximo", {"vendas.csv": vendas(3000, 180, rng, LIMITE - 1024), "estoque.csv": est, "fornecedores.csv": forn})
+    gravar(
+        "maximo", {"vendas.csv": vendas(3000, 180, rng, LIMITE - 1024), "estoque.csv": est, "fornecedores.csv": forn}
+    )
 
     # ZIP: o maior vendas.csv cujo ZIP (com estoque e fornecedores) cabe em 4 MB e descompacta até 40 MB.
     est, forn = estoque_e_fornecedores(5000, rng)

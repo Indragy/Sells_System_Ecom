@@ -26,10 +26,9 @@ os.environ.setdefault("ALFRED_PROXY_CONFIAVEL", "vercel")  # x-real-ip distingue
 os.environ["ANTHROPIC_API_KEY"] = "stub-sem-valor"  # liga o caminho "anthropic"; o cliente é trocado abaixo
 os.environ.pop("ANTHROPIC_BASE_URL", None)
 
+import ai_report  # noqa: E402
 import anthropic  # noqa: E402
 import httpx  # noqa: E402
-
-import ai_report  # noqa: E402
 
 LOG = AQUI / "logs" / "stub_chamadas.jsonl"
 
@@ -38,12 +37,17 @@ class _Mensagens:
     def create(self, **kw):
         LOG.parent.mkdir(exist_ok=True)
         with LOG.open("a") as f:
-            f.write(json.dumps({
-                "system_chars": len(json.dumps(kw.get("system"), ensure_ascii=False)),
-                "messages_chars": len(json.dumps(kw.get("messages"), ensure_ascii=False, default=str)),
-                "tools_chars": len(json.dumps(kw.get("tools"), ensure_ascii=False)),
-                "max_tokens": kw.get("max_tokens"),
-            }) + "\n")
+            f.write(
+                json.dumps(
+                    {
+                        "system_chars": len(json.dumps(kw.get("system"), ensure_ascii=False)),
+                        "messages_chars": len(json.dumps(kw.get("messages"), ensure_ascii=False, default=str)),
+                        "tools_chars": len(json.dumps(kw.get("tools"), ensure_ascii=False)),
+                        "max_tokens": kw.get("max_tokens"),
+                    }
+                )
+                + "\n"
+            )
         falha = os.environ.get("STUB_FALHA", "")
         req = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
         if falha == "429":
@@ -57,7 +61,9 @@ class _Mensagens:
         return SimpleNamespace(
             content=[SimpleNamespace(type="text", text=texto)],
             stop_reason="end_turn",
-            usage=SimpleNamespace(input_tokens=0, output_tokens=0, cache_read_input_tokens=0, cache_creation_input_tokens=0),
+            usage=SimpleNamespace(
+                input_tokens=0, output_tokens=0, cache_read_input_tokens=0, cache_creation_input_tokens=0
+            ),
         )
 
 
