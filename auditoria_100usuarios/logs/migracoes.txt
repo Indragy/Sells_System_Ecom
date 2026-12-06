@@ -1,0 +1,15 @@
+psql:/home/user/Sells_System_Ecom/supabase/migrations/20261103120000_login_e_isolamento_por_empresa.sql:84: NOTICE:  relation "snapshots_importacao_tenant_idx" already exists, skipping
+psql:/home/user/Sells_System_Ecom/supabase/migrations/20261103120000_login_e_isolamento_por_empresa.sql:85: NOTICE:  relation "chat_logs_tenant_criado_idx" already exists, skipping
+psql:/home/user/Sells_System_Ecom/supabase/migrations/20261103120000_login_e_isolamento_por_empresa.sql:86: NOTICE:  relation "decisoes_compra_tenant_criado_idx" already exists, skipping
+psql:/home/user/Sells_System_Ecom/supabase/migrations/20261103130000_assinaturas.sql:18: NOTICE:  relation "assinaturas" already exists, skipping
+psql:/home/user/Sells_System_Ecom/supabase/migrations/20261103130000_assinaturas.sql:20: NOTICE:  relation "assinaturas_stripe_customer_idx" already exists, skipping
+psql:/home/user/Sells_System_Ecom/supabase/migrations/20261110120000_assinaturas_ordem_eventos.sql:4: NOTICE:  column "ultimo_evento_em" of relation "assinaturas" already exists, skipping
+psql:/home/user/Sells_System_Ecom/supabase/migrations/20261130120000_dados_empresa.sql:15: NOTICE:  relation "dados_empresa" already exists, skipping
+rodada 2: 6 migrações aplicadas sem erro
+gravação de exemplo em todas as tabelas: ok
+assinaturas (RLS ligado)
+chat_logs (RLS ligado)
+dados_empresa (RLS ligado)
+decisoes_compra (RLS ligado)
+pedidos_historico (RLS ligado)
+snapshots_importacao (RLS ligado)

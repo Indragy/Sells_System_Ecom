@@ -1,0 +1,1 @@
+{"usuarios": 25, "tamanho": "pequeno", "ok": 25, "erro_pct": 0.0, "status": {"200": 25}, "p50_s": 154.62, "p95_s": 154.62, "p99_s": 154.62, "max_s": 154.62, "media_s": 154.62, "acima_de_60s": 25, "duracao_total_s": 154.6, "cpu_pct_max": 48.0, "rss_mb_max": 348.0, "exemplos_erro": []}

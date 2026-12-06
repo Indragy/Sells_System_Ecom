@@ -1,0 +1,4 @@
+pequeno: resposta 57849 bytes, 6.181874s
+medio: resposta 1787030 bytes, 9.343668s
+maximo: resposta 11003345 bytes, 21.598938s
+zip: resposta 17810151 bytes, 38.240503s

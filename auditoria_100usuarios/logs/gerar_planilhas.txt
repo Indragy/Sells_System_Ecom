@@ -1,0 +1,4 @@
+pequeno: data/ do repositório
+medio {'vendas.csv': '2.34 MB', 'estoque.csv': '0.01 MB', 'fornecedores.csv': '0.02 MB'} linhas de venda: 61019
+maximo {'vendas.csv': '4.00 MB', 'estoque.csv': '0.07 MB', 'fornecedores.csv': '0.15 MB'} linhas de venda: 104219
+zip: 3.51 MB compactado, vendas 24.0 MB descompactado, 624510 linhas, 5000 SKUs

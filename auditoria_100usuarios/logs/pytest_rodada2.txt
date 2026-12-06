@@ -1,0 +1,8 @@
+tests/test_carga.py::test_carga_5000_skus_3_cnpjs_dentro_do_tempo_maximo
+  /home/user/Sells_System_Ecom/src/ingest.py:179: DtypeWarning: Columns (0: quantidade) have mixed types. Specify dtype option on import or set low_memory=False.
+    df = pd.read_csv(io.StringIO("\n".join(linhas[indice:])), sep=sep, skip_blank_lines=False)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_voz_modelos.py:19: could not import 'faster_whisper': No module named 'faster_whisper'
+733 passed, 1 skipped, 1 warning in 67.97s (0:01:07)
