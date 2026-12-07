@@ -1949,6 +1949,270 @@
     "ast_hash": "3101e5a9afbbbaa4307038317f188a52",
     "semantic_hash": ""
   },
+  "auditoria_100usuarios/calculo_independente.py": {
+    "mtime": 1796580879.3968587,
+    "seen": 1796645758.6680279,
+    "ast_hash": "fa8d77905868f691f670248d76b4e36a",
+    "semantic_hash": ""
+  },
+  "auditoria_100usuarios/carga.py": {
+    "mtime": 1796580879.3968587,
+    "seen": 1796645758.6680331,
+    "ast_hash": "a499d24e95c36b9b4d0b51f4cc4fab3e",
+    "semantic_hash": ""
+  },
+  "auditoria_100usuarios/gerar_planilhas.py": {
+    "mtime": 1796580879.3968587,
+    "seen": 1796645758.6680353,
+    "ast_hash": "07ad96c4a295ddde61afe4fc980c8335",
+    "semantic_hash": ""
+  },
+  "auditoria_100usuarios/rls_postgres.sh": {
+    "mtime": 1796580707.1761236,
+    "seen": 1796645758.6680374,
+    "ast_hash": "054db9b04af27b232233bc7cbd9306f4",
+    "semantic_hash": ""
+  },
+  "auditoria_100usuarios/servidor_stub.py": {
+    "mtime": 1796580879.3968587,
+    "seen": 1796645758.66804,
+    "ast_hash": "0e292792e11fa413ae5c884e6118b460",
+    "semantic_hash": ""
+  },
+  "auditoria_100usuarios/test_ataques.py": {
+    "mtime": 1796580879.4008586,
+    "seen": 1796645758.668042,
+    "ast_hash": "0a1a018f86463e8b5320c3edf92cdf7d",
+    "semantic_hash": ""
+  },
+  "avaliacao_comercial/backtest_previsao.py": {
+    "mtime": 1796645400.6278844,
+    "seen": 1796645758.668165,
+    "ast_hash": "716399e82c582a1367658c83b6d69096",
+    "semantic_hash": ""
+  },
+  "avaliacao_comercial/conferencia_compras.py": {
+    "mtime": 1796645394.4559836,
+    "seen": 1796645758.6681669,
+    "ast_hash": "cab422c2149fab504b92fbe838b12c6e",
+    "semantic_hash": ""
+  },
+  "avaliacao_comercial/logs/backtest_previsao.json": {
+    "mtime": 1796644985.9817274,
+    "seen": 1796645758.6681688,
+    "ast_hash": "4e6ef823665429359a04bb54a5bdc886",
+    "semantic_hash": ""
+  },
+  "avaliacao_comercial/unit_economics.py": {
+    "mtime": 1796645394.4559836,
+    "seen": 1796645758.6681705,
+    "ast_hash": "8d92cab94a91baeef5a3f0f0b4ffce81",
+    "semantic_hash": ""
+  },
+  "simulacao/comparar.py": {
+    "mtime": 1796645695.593692,
+    "seen": 1796645758.6694832,
+    "ast_hash": "d61d2913bfeb0b5f0ecc94bef204debd",
+    "semantic_hash": ""
+  },
+  "simulacao/gerar_loja.py": {
+    "mtime": 1796645747.1616256,
+    "seen": 1796645758.6694858,
+    "ast_hash": "6a375a443e122c4eb1c91ca05e7691c4",
+    "semantic_hash": ""
+  },
+  "auditoria_100usuarios/RELATORIO.md": {
+    "mtime": 1796580851.1135173,
+    "seen": 1796645758.673526,
+    "ast_hash": "0f4887816c4204c52cb5f1840a9c2c2f",
+    "semantic_hash": ""
+  },
+  "auditoria_100usuarios/logs/ataques_final.txt": {
+    "mtime": 1796580511.3408368,
+    "seen": 1796645758.673529,
+    "ast_hash": "15c2905000b37e9bd45386fbf1080d19",
+    "semantic_hash": ""
+  },
+  "auditoria_100usuarios/logs/ataques_rodada1.txt": {
+    "mtime": 1796580384.6128292,
+    "seen": 1796645758.6735303,
+    "ast_hash": "ba380e5c159e75659d1b362bc2697b27",
+    "semantic_hash": ""
+  },
+  "auditoria_100usuarios/logs/ataques_rodada2.txt": {
+    "mtime": 1796580411.128831,
+    "seen": 1796645758.6735325,
+    "ast_hash": "97e5172d64235f5364c6016471306963",
+    "semantic_hash": ""
+  },
+  "auditoria_100usuarios/logs/calculo_independente.txt": {
+    "mtime": 1796580749.324851,
+    "seen": 1796645758.6735346,
+    "ast_hash": "6e701c88b70ab24cdd10149bf4fc409c",
+    "semantic_hash": ""
+  },
+  "auditoria_100usuarios/logs/gerar_planilhas.txt": {
+    "mtime": 1796578769.0527332,
+    "seen": 1796645758.6735532,
+    "ast_hash": "f72693d42cb8ad4673b98ba5d0126112",
+    "semantic_hash": ""
+  },
+  "auditoria_100usuarios/logs/migracoes.txt": {
+    "mtime": 1796580691.7848475,
+    "seen": 1796645758.6735547,
+    "ast_hash": "61c7f01581128eb841263f36edaf4d95",
+    "semantic_hash": ""
+  },
+  "auditoria_100usuarios/logs/pytest_rodada1.txt": {
+    "mtime": 1796578547.96472,
+    "seen": 1796645758.6735568,
+    "ast_hash": "54c26ad3b8ca90c8ef5837c33391b58a",
+    "semantic_hash": ""
+  },
+  "auditoria_100usuarios/logs/pytest_rodada2.txt": {
+    "mtime": 1796578617.1247241,
+    "seen": 1796645758.6735585,
+    "ast_hash": "0d9d1621e472cef9ce159ff3172ce854",
+    "semantic_hash": ""
+  },
+  "auditoria_100usuarios/logs/rls_postgres.txt": {
+    "mtime": 1796580708.9448485,
+    "seen": 1796645758.6735604,
+    "ast_hash": "32825b0d227ea6d2d8e3bd55dc13c09f",
+    "semantic_hash": ""
+  },
+  "auditoria_100usuarios/logs/rotas_tenant.txt": {
+    "mtime": 1796578627.7244995,
+    "seen": 1796645758.6735618,
+    "ast_hash": "f7db05e14ecf0dfd4d105d2cc3f5cd80",
+    "semantic_hash": ""
+  },
+  "auditoria_100usuarios/logs/tamanho_resposta.txt": {
+    "mtime": 1796580623.2288435,
+    "seen": 1796645758.6735635,
+    "ast_hash": "7619bfb39293b70e592bff316ed83d8c",
+    "semantic_hash": ""
+  },
+  "avaliacao_comercial/00_VEREDITO.md": {
+    "mtime": 1796645391.9599836,
+    "seen": 1796645758.6737242,
+    "ast_hash": "400cd1a4e7030809045301eb4e349a06",
+    "semantic_hash": ""
+  },
+  "avaliacao_comercial/01_analise_4_pilares.md": {
+    "mtime": 1796645257.354243,
+    "seen": 1796645758.6737266,
+    "ast_hash": "1bec6a805a3126529b817a50e12fa4ee",
+    "semantic_hash": ""
+  },
+  "avaliacao_comercial/02_portoes_aptidao.md": {
+    "mtime": 1796645283.151977,
+    "seen": 1796645758.673728,
+    "ast_hash": "0011586f202b4570c8373daeef841955",
+    "semantic_hash": ""
+  },
+  "avaliacao_comercial/03_unit_economics.md": {
+    "mtime": 1796645304.5799782,
+    "seen": 1796645758.67373,
+    "ast_hash": "8df6c2e2f5bf0faf2a7fae8d2c3030e2",
+    "semantic_hash": ""
+  },
+  "avaliacao_comercial/04_plano_ficar_apto.md": {
+    "mtime": 1796645322.5359793,
+    "seen": 1796645758.6737318,
+    "ast_hash": "8531cdf7d98600fcf424306f34c124a2",
+    "semantic_hash": ""
+  },
+  "avaliacao_comercial/05_plano_escala_100_1000_3000.md": {
+    "mtime": 1796645355.5479813,
+    "seen": 1796645758.6737337,
+    "ast_hash": "4a293ff8db90a61e0409b7490556874b",
+    "semantic_hash": ""
+  },
+  "avaliacao_comercial/06_backlog_priorizado.md": {
+    "mtime": 1796645366.275982,
+    "seen": 1796645758.6737351,
+    "ast_hash": "7708e72b2d5365d141b1e1378a36a2ee",
+    "semantic_hash": ""
+  },
+  "avaliacao_comercial/07_nao_verificado.md": {
+    "mtime": 1796645374.6439824,
+    "seen": 1796645758.673737,
+    "ast_hash": "b2a209410d53768aeb14c5b987610fe9",
+    "semantic_hash": ""
+  },
+  "avaliacao_comercial/logs/conferencia_compras.txt": {
+    "mtime": 1796645055.1479635,
+    "seen": 1796645758.6737387,
+    "ast_hash": "f0b93f36b01e8144c3ae755202d14e81",
+    "semantic_hash": ""
+  },
+  "avaliacao_comercial/logs/ruptura.txt": {
+    "mtime": 1796645027.439962,
+    "seen": 1796645758.6737406,
+    "ast_hash": "e235cae2ec6858d076f5200d3ea027ce",
+    "semantic_hash": ""
+  },
+  "avaliacao_comercial/logs/saidas/medio_analise_estoque.md": {
+    "mtime": 1796645071.51034,
+    "seen": 1796645758.6737425,
+    "ast_hash": "c63aafff746ff3f8a49ae62987d36959",
+    "semantic_hash": ""
+  },
+  "avaliacao_comercial/logs/saidas/medio_analise_vendas.md": {
+    "mtime": 1796645071.510252,
+    "seen": 1796645758.6737444,
+    "ast_hash": "1d1a91a00b6b5e87d49fa6e1f2feb52a",
+    "semantic_hash": ""
+  },
+  "avaliacao_comercial/logs/saidas/medio_plano_de_compras.md": {
+    "mtime": 1796645071.5106306,
+    "seen": 1796645758.673746,
+    "ast_hash": "42ec021037aded75d6dab4f7d6a77aa7",
+    "semantic_hash": ""
+  },
+  "avaliacao_comercial/logs/saidas/medio_resposta.txt": {
+    "mtime": 1796645071.510131,
+    "seen": 1796645758.673748,
+    "ast_hash": "3d9c7aed070adf57b8674a6713eaeab0",
+    "semantic_hash": ""
+  },
+  "avaliacao_comercial/logs/saidas/pequeno_analise_estoque.md": {
+    "mtime": 1796645068.2453873,
+    "seen": 1796645758.6737494,
+    "ast_hash": "0cd9159f2fd0d973dbebd2385e2c3b5d",
+    "semantic_hash": ""
+  },
+  "avaliacao_comercial/logs/saidas/pequeno_analise_vendas.md": {
+    "mtime": 1796645068.245313,
+    "seen": 1796645758.6737516,
+    "ast_hash": "e3775d9a7fae8afd0d7eaf6e6d91ffa4",
+    "semantic_hash": ""
+  },
+  "avaliacao_comercial/logs/saidas/pequeno_plano_de_compras.md": {
+    "mtime": 1796645068.2454581,
+    "seen": 1796645758.6737533,
+    "ast_hash": "487a32a25e7b18445af22b69239ef087",
+    "semantic_hash": ""
+  },
+  "avaliacao_comercial/logs/saidas/pequeno_resposta.txt": {
+    "mtime": 1796645068.2451932,
+    "seen": 1796645758.6737554,
+    "ast_hash": "670259bbe958a17dff0f36d7079d2357",
+    "semantic_hash": ""
+  },
+  "avaliacao_comercial/logs/unit_economics.txt": {
+    "mtime": 1796645157.479475,
+    "seen": 1796645758.6737568,
+    "ast_hash": "db02af2011c3ffaf20daad6a5f071cee",
+    "semantic_hash": ""
+  },
+  "simulacao/RESULTADO.md": {
+    "mtime": 1796645747.164004,
+    "seen": 1796645758.675534,
+    "ast_hash": "eb029b6323192cc9438d5b365da8b215",
+    "semantic_hash": ""
+  },
   "alfred-mcp/package-lock.json": {
     "mtime": 1794385658.8342435,
     "seen": 1796073786.2561564,
