@@ -1,0 +1,7 @@
+{"caso": "simples", "bate": true, "independente": {"cobertura": 5.0, "pp": 100, "qtd": 250}, "alfred": {"cobertura": 4.9999999999999964, "pp": 100.00000000000007, "qtd": 250, "es": 0, "previsao": 10.000000000000007}}
+{"caso": "moq_alto", "bate": true, "independente": {"cobertura": 5.0, "pp": 100, "qtd": 400}, "alfred": {"cobertura": 4.9999999999999964, "pp": 100.00000000000007, "qtd": 400, "es": 0, "previsao": 10.000000000000007}}
+{"caso": "caixa_12", "bate": true, "independente": {"cobertura": 5.0, "pp": 100, "qtd": 252}, "alfred": {"cobertura": 4.9999999999999964, "pp": 100.00000000000007, "qtd": 252, "es": 0, "previsao": 10.000000000000007}}
+{"caso": "em_transito", "bate": true, "independente": {"cobertura": 13.0, "pp": 100, "qtd": 0}, "alfred": {"cobertura": 12.999999999999991, "pp": 100.00000000000007, "qtd": 0, "es": 0, "previsao": 10.000000000000007}}
+{"caso": "lt_maior_30", "bate": true, "independente": {"cobertura": 20.0, "pp": 225, "qtd": 125}, "alfred": {"cobertura": 19.999999999999986, "pp": 225.00000000000017, "qtd": 125, "es": 0, "previsao": 5.0000000000000036}}
+{"caso": "estoque_folgado", "bate": true, "independente": {"cobertura": 40.0, "pp": 100, "qtd": 0}, "alfred": {"cobertura": 39.99999999999997, "pp": 100.00000000000007, "qtd": 0, "es": 0, "previsao": 10.000000000000007}}
+divergências: 0 de 6

@@ -1,0 +1,25 @@
+premissa,valor,tipo_e_fonte
+preco_entrada_usd_mtok,2.0,"DADO: referência oficial Anthropic, cache 03/11/2026 (skill claude-api)"
+preco_saida_usd_mtok,10.0,DADO: idem
+chars_fixos_por_chamada,23761,"DADO: system 14.799 + ferramentas 8.962 caracteres, medidos"
+chars_por_sku_no_prompt,3783,"DADO: 68.101 caracteres ÷ 18 SKUs, medido"
+chars_por_token,3.5,HIPÓTESE: média para JSON em português; medir com count_tokens
+tokens_saida_por_chamada,800,HIPÓTESE: teto é 1.500 (ia_prompts.py:12)
+chamadas_por_mensagem,1.5,HIPÓTESE: até 4 rodadas de ferramenta por mensagem (ia_prompts.py:377)
+tokens_entrada_pos_correcao,25000,HIPÓTESE: prompt com resumo (top SKUs + totais) após corrigir o bloqueante
+usd_brl,5.5,HIPÓTESE: câmbio; atualizar
+teto_ia_usd_dia,2.0,DADO: cota_ia.py:22 (padrão)
+dias_uso_mes,22,HIPÓTESE: dias úteis com uso
+stripe_pct,0.0399,"DADO (terceiros, 2026): 3,99% + R$ 0,39 cartão nacional — abacatepay.com/blog/taxas-da-stripe; confirmar em stripe.com/br/pricing"
+stripe_fixo_brl,0.39,"DADO (terceiros, 2026): idem"
+vercel_usd,20.0,DADO: Pro US$ 20/assento com US$ 20 de crédito de uso — vercel.com/pricing (07/12/2026)
+supabase_usd,25.0,DADO: Pro a partir de US$ 25/mês por organização — supabase.com/pricing (07/12/2026)
+upstash_usd_100k_cmd,0.2,"DADO: pay as you go US$ 0,20/100 mil comandos — upstash.com/pricing/redis (07/12/2026)"
+outras_ferramentas_brl,150.0,"HIPÓTESE: domínio, e-mail transacional, Sentry no plano gratuito, backups"
+pro_labore_brl,0.0,HIPÓTESE: fundador bootstrapando sem retirada; editar para testar
+cac_brl_essencial,300.0,HIPÓTESE
+cac_brl_pro,1500.0,HIPÓTESE
+churn_mensal_essencial,0.06,HIPÓTESE
+churn_mensal_pro,0.035,HIPÓTESE
+suporte_brl_essencial,15.0,HIPÓTESE: ~20 min/mês a R$ 45/h
+suporte_brl_pro,60.0,HIPÓTESE: ~1h20/mês

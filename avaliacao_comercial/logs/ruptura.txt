@@ -1,0 +1,3 @@
+ruptura ATUAL (últimos 15 dias zerados, estoque 0): verdade=10/dia | Alfred sem estoque=4.58 | Alfred com estoque_atual=0: 10.00 | média 28d=4.64
+ruptura NO MEIO (dias -60 a -40 zerados, hoje estoque 200): verdade=10/dia | Alfred sem estoque=13.06 | Alfred com estoque_atual=200: 13.06 | média 28d=10.00
+sem ruptura: verdade=10/dia | Alfred sem estoque=10.00 | Alfred com estoque_atual=200: 10.00 | média 28d=10.00

@@ -1,0 +1,16 @@
+Essencial | atual_prompt_inteiro | IA x1.0 churn x1.0 CAC x1.0 | IA/msg 0.357 | IA R$ 215.76 | margem -141.02 (-145.4%) | LTV/CAC -7.83 | payback nunca
+Essencial | atual_prompt_inteiro | pior caso (teto de IA todo dia) | IA x1.0 churn x1.0 CAC x1.0 | IA/msg 0.357 | IA R$ 330.0 | margem -255.26 (-263.2%) | LTV/CAC -14.18 | payback nunca
+Essencial | apos_correcao_prompt | IA x1.0 churn x1.0 CAC x1.0 | IA/msg 0.087 | IA R$ 52.64 | margem 22.1 (22.8%) | LTV/CAC 1.23 | payback 13.6
+Essencial | apos_correcao_prompt | pior caso (teto de IA todo dia) | IA x1.0 churn x1.0 CAC x1.0 | IA/msg 0.087 | IA R$ 330.0 | margem -255.26 (-263.2%) | LTV/CAC -14.18 | payback nunca
+Essencial | apos_correcao_prompt | IA x2 churn x1.0 CAC x1.0 | IA/msg 0.087 | IA R$ 105.27 | margem -30.53 (-31.5%) | LTV/CAC -1.7 | payback nunca
+Essencial | apos_correcao_prompt | IA x1.0 churn x2 CAC x1.0 | IA/msg 0.087 | IA R$ 52.64 | margem 22.1 (22.8%) | LTV/CAC 0.61 | payback 13.6
+Essencial | apos_correcao_prompt | IA x1.0 churn x1.0 CAC x2 | IA/msg 0.087 | IA R$ 52.64 | margem 22.1 (22.8%) | LTV/CAC 0.61 | payback 27.1
+Pro | atual_prompt_inteiro | IA x1.0 churn x1.0 CAC x1.0 | IA/msg 2.626 | IA R$ 242.0 | margem 171.78 (34.6%) | LTV/CAC 3.27 | payback 8.7
+Pro | atual_prompt_inteiro | pior caso (teto de IA todo dia) | IA x1.0 churn x1.0 CAC x1.0 | IA/msg 2.626 | IA R$ 330.0 | margem 83.78 (16.9%) | LTV/CAC 1.6 | payback 17.9
+Pro | apos_correcao_prompt | IA x1.0 churn x1.0 CAC x1.0 | IA/msg 0.087 | IA R$ 105.27 | margem 308.51 (62.1%) | LTV/CAC 5.88 | payback 4.9
+Pro | apos_correcao_prompt | pior caso (teto de IA todo dia) | IA x1.0 churn x1.0 CAC x1.0 | IA/msg 0.087 | IA R$ 330.0 | margem 83.78 (16.9%) | LTV/CAC 1.6 | payback 17.9
+Pro | apos_correcao_prompt | IA x2 churn x1.0 CAC x1.0 | IA/msg 0.087 | IA R$ 210.54 | margem 203.24 (40.9%) | LTV/CAC 3.87 | payback 7.4
+Pro | apos_correcao_prompt | IA x1.0 churn x2 CAC x1.0 | IA/msg 0.087 | IA R$ 105.27 | margem 308.51 (62.1%) | LTV/CAC 2.94 | payback 4.9
+Pro | apos_correcao_prompt | IA x1.0 churn x1.0 CAC x2 | IA/msg 0.087 | IA R$ 105.27 | margem 308.51 (62.1%) | LTV/CAC 2.94 | payback 9.7
+custo fixo mensal: R$ 398; ponto de equilíbrio só com Essencial pós-correção: 18.0 assinantes
+exposição máxima de IA/mês (teto todo dia, 30 dias): {100: 'R$ 33,000', 1000: 'R$ 330,000', 3000: 'R$ 990,000'}

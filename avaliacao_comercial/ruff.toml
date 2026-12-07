@@ -1,0 +1,6 @@
+# Scripts de auditoria (fora do produto): mesmas regras do projeto, com as
+# exceções de roteiro de teste (subprocess, segredos falsos, linhas longas).
+extend = "../ruff.toml"
+
+[lint.per-file-ignores]
+"*.py" = ["S", "BLE", "E501", "E402", "E741", "E731", "B023"]
