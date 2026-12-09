@@ -20,11 +20,18 @@ PREMISSAS = {
     "tokens_saida_por_chamada": (800, "HIPÓTESE: teto é 1.500 (ia_prompts.py:12)"),
     "chamadas_por_mensagem": (1.5, "HIPÓTESE: até 4 rodadas de ferramenta por mensagem (ia_prompts.py:377)"),
     "tokens_entrada_pos_correcao": (
-        25_000,
-        "HIPÓTESE: prompt com resumo (top SKUs + totais) após corrigir o bloqueante",
+        19_000,
+        "MEDIDO 09/12/2026: 53,7 mil caracteres por chamada (resumo 35,4 mil, constante de 150 a 3.000 SKUs; "
+        "prompt de sistema 12,8 mil; ferramentas 5,5 mil) / 3,5 = 15,3 mil tokens + ~4 mil de histórico. "
+        "A conversão chars->tokens segue HIPÓTESE até medir com count_tokens",
     ),
     "usd_brl": (5.50, "HIPÓTESE: câmbio; atualizar"),
-    "teto_ia_usd_dia": (2.00, "DADO: cota_ia.py:22 (padrão)"),
+    "teto_ia_usd_dia": (2.00, "DADO: cota_ia.py (padrão sem teto por plano)"),
+    "teto_ia_usd_dia_essencial": (
+        0.40,
+        "PROPOSTA: ALFRED_TETO_IA_POR_PRICE; ~5 mensagens/dia a US$ 0,07 e margem positiva no pior caso",
+    ),
+    "teto_ia_usd_dia_pro": (1.50, "PROPOSTA: ALFRED_TETO_IA_POR_PRICE; ~20 mensagens/dia"),
     "dias_uso_mes": (22, "HIPÓTESE: dias úteis com uso"),
     # --- pagamento ---
     "stripe_pct": (
@@ -51,9 +58,10 @@ PREMISSAS = {
 }
 
 PLANOS = [
-    # nome, preço R$/mês, SKUs típicos, mensagens/dia, chave CAC, churn, suporte
-    ("Essencial", 97.0, 100, 5, "cac_brl_essencial", "churn_mensal_essencial", "suporte_brl_essencial"),
-    ("Pro", 497.0, 800, 10, "cac_brl_pro", "churn_mensal_pro", "suporte_brl_pro"),
+    # nome, preço R$/mês, SKUs típicos, mensagens/dia, chave CAC, churn, suporte, chave do teto de IA
+    ("Essencial", 97.0, 100, 5, "cac_brl_essencial", "churn_mensal_essencial", "suporte_brl_essencial",
+     "teto_ia_usd_dia_essencial"),
+    ("Pro", 497.0, 800, 10, "cac_brl_pro", "churn_mensal_pro", "suporte_brl_pro", "teto_ia_usd_dia_pro"),
 ]
 
 
@@ -76,12 +84,12 @@ def custo_mensagem_usd(skus: int, pos_correcao: bool) -> float:
 
 
 def linha(plano, cenario, mult_ia=1.0, mult_churn=1.0, mult_cac=1.0, pior_caso=False):
-    nome, preco, skus, msgs, k_cac, k_churn, k_sup = plano
+    nome, preco, skus, msgs, k_cac, k_churn, k_sup, k_teto = plano
     pos = cenario == "apos_correcao_prompt"
     msg = custo_mensagem_usd(skus, pos)
-    ia_mes_usd = (
-        p("teto_ia_usd_dia") * 30 if pior_caso else min(msg * msgs * mult_ia, p("teto_ia_usd_dia")) * p("dias_uso_mes")
-    )
+    # Antes da etapa 3 o teto era um só (US$ 2/dia); depois, um por plano.
+    teto = p(k_teto) if pos else p("teto_ia_usd_dia")
+    ia_mes_usd = teto * 30 if pior_caso else min(msg * msgs * mult_ia, teto) * p("dias_uso_mes")
     ia_brl = ia_mes_usd * p("usd_brl")
     stripe = preco * p("stripe_pct") + p("stripe_fixo_brl")
     infra_var_brl = 3.0  # HIPÓTESE: banco/redis/funções variáveis por conta
@@ -136,7 +144,11 @@ def main() -> None:
         f"custo fixo mensal: R$ {fixo_brl:.0f}; ponto de equilíbrio só com Essencial pós-correção: {fixo_brl / m_ess:.1f} assinantes"
     )
     exposicao = {n: n * p("teto_ia_usd_dia") * 30 * p("usd_brl") for n in (100, 1000, 3000)}
-    print("exposição máxima de IA/mês (teto todo dia, 30 dias):", {k: f"R$ {v:,.0f}" for k, v in exposicao.items()})
+    print("exposição máxima de IA/mês, teto único antigo:", {k: f"R$ {v:,.0f}" for k, v in exposicao.items()})
+    exposicao = {n: n * p("teto_ia_usd_dia_essencial") * 30 * p("usd_brl") for n in (100, 1000, 3000)}
+    print("exposição máxima de IA/mês, só Essencial com teto por plano:", {k: f"R$ {v:,.0f}" for k, v in exposicao.items()})
+    print("teto global (ALFRED_TETO_CUSTO_IA_GLOBAL_DIA_USD, padrão US$ 30) segura o total em R$",
+          f"{30 * 30 * p('usd_brl'):,.0f}/mês até ser ajustado")
     with (Path(__file__).parent / "03_premissas.csv").open("w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["premissa", "valor", "tipo_e_fonte"])

@@ -1,5 +1,21 @@
 # Economia da assinatura
 
+> **Atualização de 09/12/2026 (etapas 2 e 3 do plano comercial).** O prompt da IA agora leva só um
+> resumo: 53,7 mil caracteres por chamada, MEDIDOS, constantes de 150 a 3.000 SKUs (antes eram 567 mil
+> caracteres com 150 SKUs, crescendo com a loja). Custo por mensagem: **US$ 0,069** (antes US$ 0,357 no
+> Essencial e US$ 2,63 no Pro). O teto de IA passou a ser por plano e reservado ANTES da chamada.
+> Com os tetos propostos (Essencial US$ 0,40/dia, Pro US$ 1,50/dia):
+>
+> | Plano | Margem bruta típica | Margem no pior caso (teto todo dia) | LTV/CAC típico | Payback |
+> |---|---|---|---|---|
+> | Essencial R$ 97 | 34,0% | 9,0% | 1,83 | 9,1 meses |
+> | Pro R$ 497 | 66,5% | 33,5% | 6,29 | 4,5 meses |
+>
+> Ponto de equilíbrio: 12 assinantes Essencial (antes 18). O Essencial continua fraco (LTV/CAC < 3):
+> o negócio fecha com o Pro. A conversão de caracteres para tokens (3,5) segue HIPÓTESE até medir com
+> `count_tokens` numa chave de teste. As tabelas abaixo são da versão de 07/12; os números atuais
+> estão em `03_unit_economics.csv`.
+
 As premissas são editáveis em `unit_economics.py`. Rodar `python avaliacao_comercial/unit_economics.py` regera os dois CSVs:
 - `03_unit_economics.csv`: os cenários;
 - `03_premissas.csv`: cada premissa com o tipo (DADO ou HIPÓTESE) e a fonte.

@@ -6,9 +6,11 @@ chars_por_sku_no_prompt,3783,"DADO: 68.101 caracteres ÷ 18 SKUs, medido"
 chars_por_token,3.5,HIPÓTESE: média para JSON em português; medir com count_tokens
 tokens_saida_por_chamada,800,HIPÓTESE: teto é 1.500 (ia_prompts.py:12)
 chamadas_por_mensagem,1.5,HIPÓTESE: até 4 rodadas de ferramenta por mensagem (ia_prompts.py:377)
-tokens_entrada_pos_correcao,25000,HIPÓTESE: prompt com resumo (top SKUs + totais) após corrigir o bloqueante
+tokens_entrada_pos_correcao,19000,"MEDIDO 09/12/2026: 53,7 mil caracteres por chamada (resumo 35,4 mil, constante de 150 a 3.000 SKUs; prompt de sistema 12,8 mil; ferramentas 5,5 mil) / 3,5 = 15,3 mil tokens + ~4 mil de histórico. A conversão chars->tokens segue HIPÓTESE até medir com count_tokens"
 usd_brl,5.5,HIPÓTESE: câmbio; atualizar
-teto_ia_usd_dia,2.0,DADO: cota_ia.py:22 (padrão)
+teto_ia_usd_dia,2.0,DADO: cota_ia.py (padrão sem teto por plano)
+teto_ia_usd_dia_essencial,0.4,"PROPOSTA: ALFRED_TETO_IA_POR_PRICE; ~5 mensagens/dia a US$ 0,07 e margem positiva no pior caso"
+teto_ia_usd_dia_pro,1.5,PROPOSTA: ALFRED_TETO_IA_POR_PRICE; ~20 mensagens/dia
 dias_uso_mes,22,HIPÓTESE: dias úteis com uso
 stripe_pct,0.0399,"DADO (terceiros, 2026): 3,99% + R$ 0,39 cartão nacional — abacatepay.com/blog/taxas-da-stripe; confirmar em stripe.com/br/pricing"
 stripe_fixo_brl,0.39,"DADO (terceiros, 2026): idem"
