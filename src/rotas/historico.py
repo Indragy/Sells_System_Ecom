@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import pandas as pd
 from fastapi import APIRouter, Body, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
@@ -9,6 +11,7 @@ from fastapi.responses import JSONResponse
 from chat_logs import obter_estatisticas
 from decisoes import (
     DecisaoInvalida,
+    aprender_padroes,
     fechar_resultado_decisoes,
     obter_painel_aprendizado,
     registrar_decisoes,
@@ -37,6 +40,7 @@ from rotas.comum import (
     _validar_uploads,
 )
 
+logger = logging.getLogger("alfred.decisoes")
 router = APIRouter()
 
 
@@ -182,6 +186,10 @@ async def registrar_decisoes_endpoint(
     except HistoricoIndisponivel as exc:
         raise _indisponivel(exc) from exc
 
+    try:  # a decisão já está gravada; aprender é bônus e nunca derruba a resposta
+        aprender_padroes(tenant_id=usuario.tenant_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Memória da loja não atualizada após decisões: %s", exc)
     return JSONResponse({"linhas_recebidas": resultado.linhas_recebidas, "linhas_gravadas": resultado.linhas_gravadas})
 
 

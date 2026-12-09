@@ -366,9 +366,9 @@
     "semantic_hash": "d41d8cd98f00b204e9800998ecf8427e"
   },
   "src/ai_report.py": {
-    "mtime": 1796794880.7176766,
-    "seen": 1796796057.8682098,
-    "ast_hash": "e052d2c3b76d4518fbfd92bc854b9261",
+    "mtime": 1796849366.4507182,
+    "seen": 1796849475.4271991,
+    "ast_hash": "6cd3d81a80fcd475f853f1fa19a8b9e3",
     "semantic_hash": ""
   },
   "src/analysis.py": {
@@ -432,10 +432,10 @@
     "semantic_hash": "63d40df8a333b801011bf7b1221852bf"
   },
   "src/decisoes.py": {
-    "mtime": 1794385658.8386447,
-    "seen": 1794385988.8225617,
-    "ast_hash": "be2df0a1f564a12868bf40aef470197b",
-    "semantic_hash": "be2df0a1f564a12868bf40aef470197b"
+    "mtime": 1796849290.8251674,
+    "seen": 1796849475.427744,
+    "ast_hash": "3356ce7c1567166fbec6a64d138f6c11",
+    "semantic_hash": ""
   },
   "src/documentos.py": {
     "mtime": 1794385658.8386447,
@@ -480,9 +480,9 @@
     "semantic_hash": "9051ad2c20febe5f19f287f5bdfb0379"
   },
   "src/ia_prompts.py": {
-    "mtime": 1796794889.6507835,
-    "seen": 1796796057.8687847,
-    "ast_hash": "8d98857771f04ede8c718ed0f54d6c30",
+    "mtime": 1796849281.3430529,
+    "seen": 1796849475.4280348,
+    "ast_hash": "f13c0fa6f48076201e84ac1c33d1347d",
     "semantic_hash": ""
   },
   "src/ingest.py": {
@@ -510,9 +510,9 @@
     "semantic_hash": "7997882b4e41eee36044256de9352a2e"
   },
   "src/rag.py": {
-    "mtime": 1796848442.2942588,
-    "seen": 1796848555.3696282,
-    "ast_hash": "460ca2cb5f8cb814daa506f693939b96",
+    "mtime": 1796849366.4512506,
+    "seen": 1796849475.428662,
+    "ast_hash": "57c8e4d133741011a5dcbaf1c8ac28d3",
     "semantic_hash": ""
   },
   "src/registro.py": {
@@ -552,10 +552,10 @@
     "semantic_hash": "220988d9233654e122c110184da9b5db"
   },
   "src/rotas/historico.py": {
-    "mtime": 1794385658.8433776,
-    "seen": 1794385988.822579,
-    "ast_hash": "53c3a3239d9007d2a2569ac8f112f77b",
-    "semantic_hash": "53c3a3239d9007d2a2569ac8f112f77b"
+    "mtime": 1796849295.6077828,
+    "seen": 1796849475.4289412,
+    "ast_hash": "230d503a9cd44cb677d959cdad0521da",
+    "semantic_hash": ""
   },
   "src/rotas/paginas.py": {
     "mtime": 1796795749.676288,
@@ -1362,9 +1362,9 @@
     "semantic_hash": ""
   },
   "src/ferramentas_modos.py": {
-    "mtime": 1796848442.2935345,
-    "seen": 1796848555.368822,
-    "ast_hash": "7bb70eeb510b5939204040d6869a9a7d",
+    "mtime": 1796849271.7175195,
+    "seen": 1796849475.4278245,
+    "ast_hash": "7322c0ed3036cf73350c4b988fe63e85",
     "semantic_hash": ""
   },
   "src/lucro_maximo.py": {
@@ -1410,9 +1410,9 @@
     "semantic_hash": ""
   },
   "src/modos/base.py": {
-    "mtime": 1796848442.2937539,
-    "seen": 1796848555.3693624,
-    "ast_hash": "70d4c1230365c35e2c08e20c1c09edf9",
+    "mtime": 1796849271.7179165,
+    "seen": 1796849475.4283848,
+    "ast_hash": "9d5829352ed6730f2f9ba6690f8053d7",
     "semantic_hash": ""
   },
   "src/modos/economico.py": {
@@ -1770,9 +1770,9 @@
     "semantic_hash": ""
   },
   "src/rotas/cadastros.py": {
-    "mtime": 1796198140.7027943,
-    "seen": 1796198622.2605593,
-    "ast_hash": "8dfd79b12f0d7a8a3277f9583428d44a",
+    "mtime": 1796849302.0670831,
+    "seen": 1796849475.4288168,
+    "ast_hash": "c6e430fb430a53cb7d89ecade48c075b",
     "semantic_hash": ""
   },
   "tests/test_fase2.py": {
@@ -2337,6 +2337,18 @@
     "mtime": 1796848140.9658391,
     "seen": 1796848555.3761795,
     "ast_hash": "bd49049231e2d4ebdf79a40973e999b4",
+    "semantic_hash": ""
+  },
+  "src/memoria_empresa.py": {
+    "mtime": 1796849234.24305,
+    "seen": 1796849475.4281633,
+    "ast_hash": "fbd57a1a28690b0d8651dec7b55834f8",
+    "semantic_hash": ""
+  },
+  "tests/test_memoria_empresa.py": {
+    "mtime": 1796849348.319057,
+    "seen": 1796849475.4307616,
+    "ast_hash": "1d4ce6cc56fd00da9bbedeb994f54ce7",
     "semantic_hash": ""
   },
   "alfred-mcp/package-lock.json": {

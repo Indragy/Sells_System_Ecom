@@ -403,6 +403,17 @@ def _buscar_todas_decisoes(client, tenant_id: str) -> list[dict]:
     return registros
 
 
+def aprender_padroes(*, tenant_id: str) -> list[dict]:
+    """Recalcula a memória aprendida da empresa (quanto o comprador corrige
+    as sugestões, por categoria) a partir de todas as decisões gravadas."""
+    client = _obter_client()
+    if client is None:
+        return []
+    import memoria_empresa
+
+    return memoria_empresa.aprender_com_decisoes(tenant_id, _buscar_todas_decisoes(client, tenant_id))
+
+
 def exportar_decisoes_jsonl(*, tenant_id: str) -> bytes:
     """Dump de toda a tabela `decisoes_compra` em JSONL (um registro por
     linha) — formato pronto para um dataset de avaliação ou indexação em

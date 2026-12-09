@@ -279,15 +279,32 @@ def _arquivos(pasta: Path, empresa: str | None) -> list[tuple[Path, str | None]]
     return gerais + [(p, empresa) for p in sorted((pasta / "empresas" / empresa).glob("*.md"))]
 
 
-def indice_para(empresa: str | None = None, pasta: Path = PASTA_BASE) -> Indice:
-    """Índice da base geral + base da empresa. Reindexa só se algum arquivo
-    mudou (hash do conteúdo) — indexação idempotente."""
+def _trechos_memoria(memoria: list[dict], empresa: str) -> list[Trecho]:
+    """Fatos da memória da empresa (src/memoria_empresa.py), um trecho cada,
+    com id estável `<empresa>/memoria#<n>`."""
+    doc_id = f"{empresa}/memoria"
+    trechos = []
+    for fato in memoria:
+        secao = f"Memória da loja ({fato.get('origem', 'ensinado')}, {fato.get('tema', 'outro')})"
+        t = Trecho(f"{doc_id}#{int(fato['n'])}", doc_id, "Memória da loja", secao, str(fato["texto"]), {}, empresa)
+        t.tokens = tokenizar(f"{fato.get('tema', '')} {t.texto}")
+        trechos.append(t)
+    return trechos
+
+
+def indice_para(empresa: str | None = None, pasta: Path = PASTA_BASE, memoria: list[dict] | None = None) -> Indice:
+    """Índice da base geral + base da empresa (+ memória da loja). Reindexa
+    só se algum arquivo ou fato mudou (hash do conteúdo) — idempotente."""
     arquivos = _arquivos(pasta, empresa)
-    assinatura = hashlib.sha256(b"".join(p.read_bytes() + str(p).encode() for p, _ in arquivos)).hexdigest()
+    memoria = memoria if empresa and re.fullmatch(r"[A-Za-z0-9_-]+", empresa) else []
+    assinatura = hashlib.sha256(
+        b"".join(p.read_bytes() + str(p).encode() for p, _ in arquivos) + repr(memoria).encode()
+    ).hexdigest()
     chave = (str(pasta), empresa)
     if chave in _cache and _cache[chave][0] == assinatura:
         return _cache[chave][1]
     trechos = [t for p, emp in arquivos for t in _dividir_documento(p, emp)]
+    trechos += _trechos_memoria(memoria, empresa) if memoria else []
     indice = Indice(trechos)
     _cache[chave] = (assinatura, indice)
     return indice
@@ -315,8 +332,9 @@ def buscar(
     limiar: float = LIMIAR_PONTUACAO,
     embeddings: Embeddings | None = None,
     pasta: Path = PASTA_BASE,
+    memoria: list[dict] | None = None,
 ) -> list[tuple[Trecho, float]]:
-    indice = indice_para(empresa, pasta)
+    indice = indice_para(empresa, pasta, memoria)
     lexical = [par for par in indice.pontuar(consulta) if par[1] >= limiar]
     if embeddings is None:
         return lexical[:k]
@@ -367,8 +385,16 @@ def consultas_dos_fatos(payload: dict | None, mensagem: str = "") -> list[str]:
     return consultas
 
 
+MAX_TRECHOS_MEMORIA = 2  # fatos da loja garantidos além dos k gerais
+
+
 def recuperar(
-    payload: dict | None, mensagem: str, empresa: str | None, k: int = K_PADRAO, pasta: Path = PASTA_BASE
+    payload: dict | None,
+    mensagem: str,
+    empresa: str | None,
+    k: int = K_PADRAO,
+    pasta: Path = PASTA_BASE,
+    memoria: list[dict] | None = None,
 ) -> ResultadoBusca:
     """Trechos para a conversa: junta as buscas de cada consulta (sem
     repetir) e fica com os k melhores. Nunca levanta: se a base falhar,
@@ -378,10 +404,14 @@ def recuperar(
     try:
         melhores: dict[str, tuple[Trecho, float]] = {}
         for consulta in consultas:
-            for t, nota in buscar(consulta, empresa, k=k, pasta=pasta):
+            for t, nota in buscar(consulta, empresa, k=k + MAX_TRECHOS_MEMORIA, pasta=pasta, memoria=memoria):
                 if t.id not in melhores or melhores[t.id][1] < nota:
                     melhores[t.id] = (t, nota)
-        ordenados = sorted(melhores.values(), key=lambda p: -p[1])[:k]
+        todos = sorted(melhores.values(), key=lambda p: -p[1])
+        ordenados = todos[:k]
+        # O que a loja ensinou não pode perder lugar para a base geral.
+        da_memoria = [p for p in todos[k:] if p[0].documento.endswith("/memoria")][:MAX_TRECHOS_MEMORIA]
+        ordenados += da_memoria
         return ResultadoBusca(
             trechos=[t for t, _ in ordenados],
             pontuacoes=[n for _, n in ordenados],
@@ -420,6 +450,10 @@ def montar_bloco(trechos: list[Trecho]) -> str:
 
 
 _PADRAO_CITACAO = re.compile(r"\[([a-z0-9_-]+(?:/[a-z0-9_-]+)?#\d+)\]", re.IGNORECASE)
+
+
+def sem_citacoes(texto: str) -> str:
+    return _PADRAO_CITACAO.sub(" ", texto)
 
 
 def citacoes(texto: str) -> list[str]:

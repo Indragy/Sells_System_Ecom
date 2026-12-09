@@ -9,6 +9,7 @@ from fastapi import APIRouter, Body, Header, HTTPException
 
 import cofre
 import fornecedores
+import memoria_empresa
 import perfis
 from rotas.comum import _usuario_assinante
 
@@ -104,6 +105,33 @@ def fornecedores_rascunho(
         return fornecedores.rascunho_cotacao(usuario.tenant_id, fornecedor_id, corpo)
     except fornecedores.FornecedorInvalido as exc:
         raise _422(exc) from exc
+
+
+# ------------------------------------------------------------------ memória da loja
+@router.get("/api/memoria")
+def memoria_listar(authorization: str | None = Header(default=None)) -> dict:
+    """Tudo o que o Alfred lembra desta loja: o que foi ensinado e o que ele
+    calculou do histórico (fornecedores e decisões)."""
+    usuario = _usuario_assinante(authorization)
+    return {"fatos": memoria_empresa.listar(usuario.tenant_id)}
+
+
+@router.post("/api/memoria")
+def memoria_ensinar(corpo: dict = Body(default={}), authorization: str | None = Header(default=None)) -> dict:
+    usuario = _usuario_assinante(authorization)
+    try:
+        return memoria_empresa.ensinar(usuario.tenant_id, corpo.get("texto"), corpo.get("tema") or "outro")
+    except memoria_empresa.MemoriaInvalida as exc:
+        raise _422(exc) from exc
+
+
+@router.delete("/api/memoria/{n}")
+def memoria_esquecer(n: int, authorization: str | None = Header(default=None)) -> dict:
+    """Apaga um fato ensinado. O aprendido some ao apagar a origem (fornecedor ou decisões)."""
+    usuario = _usuario_assinante(authorization)
+    if not memoria_empresa.esquecer(usuario.tenant_id, n):
+        raise HTTPException(status_code=404, detail="Fato não encontrado na memória (só o ensinado pode ser apagado).")
+    return {"apagado": True}
 
 
 # ------------------------------------------------------------------ integrações (cofre)

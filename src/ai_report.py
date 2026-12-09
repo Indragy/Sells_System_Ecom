@@ -25,6 +25,7 @@ import time
 import pandas as pd
 
 import ferramentas_modos
+import memoria_empresa
 import modos
 import rag
 from analysis import (
@@ -398,6 +399,17 @@ MAX_MENSAGENS_HISTORICO = 12
 MAX_CARACTERES_POR_MENSAGEM = 4000
 
 
+def _memoria_da_loja(empresa: str | None) -> list[dict]:
+    """Memória da loja (src/memoria_empresa.py); se o banco falhar, segue sem ela."""
+    if not empresa:
+        return []
+    try:
+        return memoria_empresa.listar(empresa)
+    except Exception as exc:  # noqa: BLE001 — memória indisponível nunca derruba o chat
+        logger.warning("Chat sem memória da loja: %s", exc)
+        return []
+
+
 def _historico_seguro(historico) -> list[dict]:
     """O histórico vem do navegador: só papéis user/assistant, só texto, no
     máximo as últimas 12 mensagens de até 4.000 caracteres, e começando por
@@ -443,7 +455,8 @@ def _conferir_resposta_ia(
     # não contam (dava para plantar um número nelas).
     do_usuario = [m for m in _historico_seguro(historico) if m["role"] == "user"]
     extras = [mensagem or "", *_textos_do_historico(do_usuario), *textos_ferramentas]
-    resultado = validar_texto(reply, payload, extras)
+    # Ids de citação ([t1/memoria#1]) não são SKU nem número: conferidos à parte, abaixo.
+    resultado = validar_texto(rag.sem_citacoes(reply), payload, extras)
     # Citações da base de conhecimento: só valem ids recuperados nesta mensagem.
     citacoes_invalidas = rag.validar_citacoes(reply, ids_recuperados or set())
     if resultado.ok and not citacoes_invalidas:
@@ -559,7 +572,7 @@ def gerar_resposta_chat(
     # Base de conhecimento (src/rag.py): trechos buscados a partir dos fatos
     # calculados e da pergunta, num bloco próprio; sem base, segue sem RAG.
     textos_ferramentas: list[str] = []
-    busca = rag.recuperar(payload, mensagem, empresa)
+    busca = rag.recuperar(payload, mensagem, empresa, memoria=_memoria_da_loja(empresa))
     registro_uso["rag_trechos"] = [t.id for t in busca.trechos]
     registro_uso["rag_ms"] = round(busca.milissegundos, 2)
     registro_uso["rag_aviso"] = busca.aviso

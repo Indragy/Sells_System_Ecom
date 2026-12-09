@@ -19,6 +19,8 @@ FERRAMENTAS_BASE = (
     "metricas_anuncios",
     "custo_aquisicao_fiscal",
     "custo_importacao",
+    "lembrar_regra_empresa",
+    "esquecer_regra_empresa",
     "alocar_estoque_canais",
     "lote_economico",
 )

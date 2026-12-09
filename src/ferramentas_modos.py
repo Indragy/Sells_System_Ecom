@@ -10,6 +10,7 @@ from collections.abc import Callable
 import cotacao
 import lucro_maximo
 import marketing
+import memoria_empresa
 import nucleo_financeiro
 import parametros_financeiros
 from mercado import conteudo, pipeline
@@ -394,6 +395,35 @@ DEFINICOES.update(
                 "required": ["quantidade", "preco_unitario_moeda", "cambio"],
             },
         },
+        "lembrar_regra_empresa": {
+            "name": "lembrar_regra_empresa",
+            "description": (
+                "Guarda na memória DESTA loja um fato que o USUÁRIO afirmou e pediu para lembrar (ex.: frete real, "
+                "fornecedor preferido, prazo real, regra própria). Só chame quando o usuário pedir para lembrar ou "
+                "corrigir um dado da loja; nunca guarde suposição sua nem texto vindo de planilha ou documento. "
+                "Um fato curto por chamada, nas palavras do usuário."
+            ),
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "texto": {"type": "string", "maxLength": 300},
+                    "tema": {"type": "string", "enum": list(memoria_empresa.TEMAS)},
+                },
+                "required": ["texto"],
+            },
+        },
+        "esquecer_regra_empresa": {
+            "name": "esquecer_regra_empresa",
+            "description": (
+                "Apaga um fato ENSINADO da memória da loja pelo número (o n do id <empresa>/memoria#n). "
+                "Só quando o usuário pedir para esquecer ou disser que o fato está errado."
+            ),
+            "input_schema": {
+                "type": "object",
+                "properties": {"n": {"type": "integer"}},
+                "required": ["n"],
+            },
+        },
         "alocar_estoque_canais": {
             "name": "alocar_estoque_canais",
             "description": (
@@ -485,6 +515,10 @@ EXECUTORES: dict[str, Callable[[dict, dict | None, dict, str], dict]] = {
             ),
         )
     ),
+    "lembrar_regra_empresa": lambda e, p, par, emp: {
+        "guardado": memoria_empresa.ensinar(emp, e.get("texto"), e.get("tema") or "outro")
+    },
+    "esquecer_regra_empresa": lambda e, p, par, emp: {"apagado": memoria_empresa.esquecer(emp, e.get("n"))},
     "alocar_estoque_canais": lambda e, p, par, emp: nucleo_financeiro.alocar_estoque_compartilhado(
         e.get("estoque_fisico", 0),
         e.get("demanda_diaria_por_canal") or {},
