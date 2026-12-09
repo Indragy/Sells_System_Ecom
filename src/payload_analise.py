@@ -14,6 +14,7 @@ from typing import Any
 import pandas as pd
 
 from analysis import (
+    HORIZONTE_COBERTURA_ALVO_DIAS,
     ResultadoAnalise,
     calcular_cobertura,
     calcular_data_ruptura,
@@ -418,6 +419,7 @@ def aplicar_promocao_planejada(payload: dict, sku_ou_categoria: str, ativar: boo
                 sem_dado.append(sku["sku"])
                 continue
             nova_previsao = sku["previsao_demanda_diaria"] * (1 + lift)
+            nova_velocidade = sku["velocidade_referencia"] * (1 + lift)
             fatores = dict(sku.get("fatores_previsao") or {})
             fatores["promocao_lift"] = lift
             sku["fatores_previsao"] = fatores
@@ -427,13 +429,15 @@ def aplicar_promocao_planejada(payload: dict, sku_ou_categoria: str, ativar: boo
             if lift_aplicado is None:
                 continue
             nova_previsao = sku["previsao_demanda_diaria"] / (1 + lift_aplicado)
+            nova_velocidade = sku["velocidade_referencia"] / (1 + lift_aplicado)
             fatores = dict(sku.get("fatores_previsao") or {})
             fatores.pop("promocao_lift", None)
             sku["fatores_previsao"] = fatores
             sku["promocao_planejada_ativa"] = False
 
         sku["previsao_demanda_diaria"] = nova_previsao
-        sku["velocidade_referencia"] = nova_previsao
+        # A taxa de compra já tem piso, teto e eventos: escala ela, não a previsão crua.
+        sku["velocidade_referencia"] = nova_velocidade
         _recalcular_campos_dependentes_de_velocidade(sku, hoje)
         ajustados.append(sku["sku"])
 
@@ -453,3 +457,77 @@ def aplicar_promocao_planejada(payload: dict, sku_ou_categoria: str, ativar: boo
         mensagens.append("Nenhuma mudança: já estava nesse estado.")
 
     return payload, " ".join(mensagens)
+
+
+def aplicar_reforco_evento(
+    payload: dict, sku_ou_categoria: str, evento_nome: str, multiplicador: float, eventos: list
+) -> tuple[dict, str]:
+    """Reforço de data comercial INFORMADO pelo lojista (ferramenta de chat
+    `informar_reforco_evento`), para quando o histórico não tem a ocorrência
+    anterior do evento (loja com menos de 1 ano). `multiplicador` é quanto a
+    venda sobe DURANTE a janela do evento (3 = triplica); ele pesa na taxa pela
+    fração do horizonte da compra (máx(30, prazo)) que a janela ocupa — mesma
+    regra de `forecast.fator_eventos_no_horizonte`. Idempotente: informar de
+    novo troca o reforço anterior; multiplicador 1 remove. Nunca soma em cima
+    de um efeito já medido no histórico."""
+    import forecast
+
+    payload = copy.deepcopy(payload)
+    if not (0.1 <= multiplicador <= 10):
+        return payload, "O multiplicador precisa estar entre 0,1 e 10 (ex.: 3 = a venda triplica na data)."
+    evento = next((e for e in eventos if e.nome.lower() == (evento_nome or "").strip().lower()), None)
+    if evento is None:
+        nomes = ", ".join(e.nome for e in eventos)
+        return payload, f'Não conheço a data "{evento_nome}". Datas do calendário: {nomes}.'
+    hoje = pd.Timestamp(payload["data_referencia"])
+    alvo = (sku_ou_categoria or "").strip().lower()
+    afetados = [
+        s
+        for s in payload.get("skus") or []
+        if alvo in ("todos", "loja", "todos os produtos")
+        or s.get("sku", "").lower() == alvo
+        or (s.get("categoria") or "").lower() == alvo
+    ]
+    if not afetados:
+        return payload, f'Não encontrei nenhum SKU ou categoria "{sku_ou_categoria}" no plano atual.'
+
+    ajustados, ja_medidos, fora = [], [], 0
+    for sku in afetados:
+        fatores = dict(sku.get("fatores_previsao") or {})
+        if evento.nome in str(fatores.get("evento", "")):
+            ja_medidos.append(sku["sku"])
+            continue
+        horizonte = max(HORIZONTE_COBERTURA_ALVO_DIAS, int(sku.get("lead_time_dias") or 0))
+        contexto = forecast.ContextoPrevisao(
+            eventos=[evento], fator_evento_por_categoria={("_", evento.nome): float(multiplicador)}
+        )
+        fator_novo, nomes = forecast.fator_eventos_no_horizonte(hoje, horizonte, "_", contexto)
+        reforcos = dict(sku.get("reforco_evento_manual") or {})
+        fator_antigo = float(reforcos.pop(evento.nome, 1.0))
+        if not nomes:
+            fator_novo = 1.0
+            fora += 1
+        if multiplicador != 1 and nomes:
+            reforcos[evento.nome] = fator_novo
+        if abs(fator_novo - fator_antigo) < 1e-12:
+            continue
+        sku["velocidade_referencia"] = sku["velocidade_referencia"] / fator_antigo * fator_novo
+        sku["reforco_evento_manual"] = reforcos
+        _recalcular_campos_dependentes_de_velocidade(sku, hoje)
+        ajustados.append(sku["sku"])
+
+    if ajustados:
+        _recalcular_totais_financeiros_apos_ajuste(payload)
+    mensagens = []
+    if ajustados:
+        mensagens.append(
+            f"Reforço de {evento.nome} ({multiplicador:g}x na data, informado pelo lojista) aplicado em "
+            f"{len(ajustados)} SKU(s): {', '.join(ajustados[:20])}{'…' if len(ajustados) > 20 else ''}."
+        )
+    if ja_medidos:
+        mensagens.append(
+            f"{len(ja_medidos)} SKU(s) já usam o efeito de {evento.nome} medido no histórico — não somei o informado."
+        )
+    if fora and not ajustados:
+        mensagens.append(f"{evento.nome} não cai no período coberto por esta compra — nada mudou.")
+    return payload, " ".join(mensagens) or "Nenhuma mudança: já estava nesse estado."

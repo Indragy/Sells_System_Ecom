@@ -1241,9 +1241,15 @@ def analisar_skus(
         # Eventos que caem no horizonte desta compra (Natal comprado em 01/12),
         # aplicados depois do piso/teto para não serem cortados por eles.
         horizonte_compra = max(HORIZONTE_COBERTURA_ALVO_DIAS, int(fornecedores_sku["lead_time_dias"].max()))
-        fator_evento_compra, eventos_compra = forecast.fator_eventos_no_horizonte(
+        fator_evento_compra, eventos_no_horizonte = forecast.fator_eventos_no_horizonte(
             hoje, horizonte_compra, categoria_sku, contexto_previsao
         )
+        eventos_compra = [e for e in eventos_no_horizonte if not e.endswith("(sem histórico)")]
+        for nome in sorted({e.removesuffix(" (sem histórico)") for e in eventos_no_horizonte} - set(eventos_compra)):
+            previsao.avisos.append(
+                f"'{nome}' cai no horizonte desta compra, mas não há histórico dessa data para estimar o efeito "
+                "— previsão não ajustada; se o lojista informar quanto a venda sobe, use o reforço manual"
+            )
         if eventos_compra and velocidade_referencia > 0 and previsao.metodo != "croston_sba":
             velocidade_referencia *= fator_evento_compra
             previsao.fatores["evento"] = ", ".join(eventos_compra)

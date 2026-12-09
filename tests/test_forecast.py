@@ -434,3 +434,18 @@ def test_sem_vazamento_temporal_mesmo_com_contexto_de_categoria():
     )
 
     assert ctx_original.fatores_sazonais_semanais_categoria == ctx_alterado.fatores_sazonais_semanais_categoria
+
+
+def test_fator_eventos_no_horizonte_pesa_pela_fracao_e_marca_sem_historico():
+    from forecast import ContextoPrevisao, EventoComercial, fator_eventos_no_horizonte
+
+    natal = EventoComercial("Natal", "natal", janela_dias_antes=10, janela_dias_depois=0)
+    bf = EventoComercial("Black Friday", "black_friday", janela_dias_antes=3, janela_dias_depois=1)
+    ctx = ContextoPrevisao(eventos=[natal, bf], fator_evento_por_categoria={("Casa", "Natal"): 1.8})
+    # análise em 01/12/2026, horizonte 30 dias: Natal ocupa 15 a 25/12 = 11 dias; BF (24-28/11) fica fora
+    fator, nomes = fator_eventos_no_horizonte(pd.Timestamp("2026-12-01"), 30, "Casa", ctx)
+    assert fator == pytest.approx(1 + 11 / 30 * 0.8)
+    assert nomes == ["Natal"]
+    # em 10/11 a BF cai no horizonte, mas sem fator medido: não ajusta, só sinaliza
+    fator, nomes = fator_eventos_no_horizonte(pd.Timestamp("2026-11-10"), 30, "Casa", ctx)
+    assert fator == 1.0 and nomes == ["Black Friday (sem histórico)"]

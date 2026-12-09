@@ -430,13 +430,15 @@ def fator_eventos_no_horizonte(
     fator, nomes = 1.0, []
     for evento in contexto.eventos:
         fator_evento = contexto.fator_evento_por_categoria.get((categoria, evento.nome))
-        if fator_evento is None:
-            continue
         for inicio, fim in _janelas_do_evento(evento, (hoje.year - 1, hoje.year, hoje.year + 1)):
             dias = (min(fim, fim_h) - max(inicio, inicio_h)).days + 1
-            if dias > 0:
-                fator += dias / horizonte_dias * (fator_evento - 1.0)
-                nomes.append(evento.nome)
+            if dias <= 0:
+                continue
+            if fator_evento is None:
+                nomes.append(f"{evento.nome} (sem histórico)")
+                continue
+            fator += dias / horizonte_dias * (fator_evento - 1.0)
+            nomes.append(evento.nome)
     return max(fator, 0.0), nomes
 
 

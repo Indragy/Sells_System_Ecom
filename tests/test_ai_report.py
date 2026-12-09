@@ -6,6 +6,7 @@ período.
 """
 from __future__ import annotations
 
+import math
 import sys
 from pathlib import Path
 
@@ -28,6 +29,7 @@ from ai_report import (  # noqa: E402
     _resposta_mock,
     _secao_saude_financeira,
     aplicar_promocao_planejada,
+    aplicar_reforco_evento,
     aplicar_teto_orcamento,
     construir_resposta_historico,
     detectar_teto_orcamento_percentual,
@@ -831,3 +833,55 @@ def test_payload_com_produto_sem_venda_vira_json_e_chega_a_ia(monkeypatch):
     monkeypatch.setattr(anthropic, "Anthropic", _Cliente)
     ai_report.gerar_resposta_chat("Preciso do relatório completo", payload, arquivos_novos=True)
     assert len(enviados) == 1
+
+
+def _payload_antes_da_black_friday() -> dict:
+    payload = _payload_promocao()
+    payload["data_referencia"] = "2026-11-10"  # horizonte 10/11-09/12 contém a Black Friday (24 a 28/11)
+    return payload
+
+
+def _calendario():
+    from forecast import carregar_calendario_comercial
+
+    return carregar_calendario_comercial(Path(__file__).resolve().parent.parent / "data" / "calendario_comercial.json")
+
+
+def test_reforco_evento_informado_pesa_pela_fracao_do_horizonte():
+    # 5 dias de Black Friday em 30 de horizonte, 3x na data: 1 + 5/30 * 2 = 1,333
+    payload, mensagem = aplicar_reforco_evento(_payload_antes_da_black_friday(), "SKU_X", "black friday", 3, _calendario())
+    sku = next(s for s in payload["skus"] if s["sku"] == "SKU_X")
+    assert sku["velocidade_referencia"] == pytest.approx(10 * (1 + 5 / 30 * 2))
+    assert sku["quantidade_sugerida"] == math.ceil(sku["velocidade_referencia"] * 30 + 10)
+    assert "informado pelo lojista" in mensagem
+    assert next(s for s in payload["skus"] if s["sku"] == "SKU_Y")["velocidade_referencia"] == pytest.approx(5.0)
+
+
+def test_reforco_evento_reinformar_troca_e_multiplicador_1_remove():
+    cal = _calendario()
+    payload, _ = aplicar_reforco_evento(_payload_antes_da_black_friday(), "Eletrônicos", "Black Friday", 3, cal)
+    payload, _ = aplicar_reforco_evento(payload, "Eletrônicos", "Black Friday", 2, cal)
+    sku = next(s for s in payload["skus"] if s["sku"] == "SKU_X")
+    assert sku["velocidade_referencia"] == pytest.approx(10 * (1 + 5 / 30))  # trocou, não somou
+    payload, _ = aplicar_reforco_evento(payload, "Eletrônicos", "Black Friday", 1, cal)
+    assert next(s for s in payload["skus"] if s["sku"] == "SKU_X")["velocidade_referencia"] == pytest.approx(10.0)
+
+
+def test_reforco_evento_nao_soma_em_cima_do_efeito_medido_e_recusa_fora_do_horizonte():
+    cal = _calendario()
+    payload = _payload_antes_da_black_friday()
+    payload["skus"][0]["fatores_previsao"]["evento"] = "Black Friday"
+    payload, mensagem = aplicar_reforco_evento(payload, "SKU_X", "Black Friday", 3, cal)
+    assert payload["skus"][0]["velocidade_referencia"] == pytest.approx(10.0)
+    assert "medido no histórico" in mensagem
+    _, mensagem = aplicar_reforco_evento(_payload_promocao(), "SKU_X", "Natal", 3, cal)  # 20/10: Natal fora
+    assert "não cai no período" in mensagem
+    _, mensagem = aplicar_reforco_evento(_payload_promocao(), "SKU_X", "Carnaval", 3, cal)
+    assert "Não conheço" in mensagem
+
+
+def test_promocao_escala_a_taxa_de_compra_sem_descartar_piso_teto_ou_evento():
+    payload = _payload_promocao()
+    payload["skus"][0]["velocidade_referencia"] = 12.0  # taxa já com piso/evento acima da previsão crua (10)
+    payload, _ = aplicar_promocao_planejada(payload, "SKU_X", ativar=True)
+    assert payload["skus"][0]["velocidade_referencia"] == pytest.approx(18.0)

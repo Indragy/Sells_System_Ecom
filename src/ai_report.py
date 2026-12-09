@@ -89,6 +89,7 @@ from payload_analise import (  # noqa: F401 — reexportado: ai_report continua 
     _recalcular_totais_financeiros_apos_ajuste,
     _serializar,
     aplicar_promocao_planejada,
+    aplicar_reforco_evento,
     aplicar_teto_orcamento,
     detectar_teto_orcamento_percentual,
     montar_payload,
@@ -347,6 +348,25 @@ def _executar_ferramenta_chat(nome: str, entrada: dict, payload_atual: dict | No
         )
         return mensagem, payload_atualizado
 
+    if nome == "informar_reforco_evento":
+        if payload_atual is None:
+            return "Não há plano de compras no contexto ainda — não há o que ajustar.", payload_atual
+        from forecast import carregar_calendario_comercial
+
+        try:
+            multiplicador = float(entrada["multiplicador"])
+        except (KeyError, TypeError, ValueError):
+            return "Informe quanto a venda multiplica na data (ex.: 3).", payload_atual
+        eventos = carregar_calendario_comercial(_CAMINHO_CALENDARIO)
+        payload_atualizado, mensagem = aplicar_reforco_evento(
+            payload_atual,
+            sku_ou_categoria=str(entrada.get("sku_ou_categoria", "todos")),
+            evento_nome=str(entrada.get("evento", "")),
+            multiplicador=multiplicador,
+            eventos=eventos,
+        )
+        return mensagem, payload_atualizado
+
     return f"Ferramenta desconhecida: {nome}", payload_atual
 
 
@@ -358,6 +378,9 @@ def _criar_cliente(timeout: float, max_retries: int | None = None):
     return anthropic.Anthropic(timeout=timeout, max_retries=MAX_RETENTATIVAS_IA if max_retries is None else max_retries)
 
 
+_CAMINHO_CALENDARIO = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "calendario_comercial.json"
+)
 MAX_MENSAGENS_HISTORICO = 12
 MAX_CARACTERES_POR_MENSAGEM = 4000
 

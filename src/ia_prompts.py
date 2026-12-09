@@ -116,6 +116,10 @@ Conhecimento de domínio que você deve aplicar:
   sozinho; esse número já foi calculado em Python a partir do histórico
   de vendas em dias com/sem promoção. Se a ferramenta avisar que não há
   dado suficiente, diga isso ao usuário em vez de inventar um percentual.
+  DATA COMERCIAL SEM HISTÓRICO: se um aviso disser que uma data (ex.:
+  Black Friday) não tem histórico para estimar o efeito, pergunte ao
+  usuário quanto a venda costuma subir nela; com o número DELE, chame
+  `informar_reforco_evento`. Nunca sugira um multiplicador de mercado.
 
 Regras inegociáveis:
 1. TODOS os números (velocidade de venda, cobertura, ponto de pedido,
@@ -370,6 +374,32 @@ FERRAMENTAS_CHAT = [
                 },
             },
             "required": ["sku_ou_categoria", "ativar"],
+        },
+    },
+    {
+        "name": "informar_reforco_evento",
+        "description": (
+            "Aplica um reforço de data comercial (Black Friday, Natal, Dia das Mães etc.) que o "
+            "LOJISTA informou, para quando o Alfred não tem a data anterior no histórico. Use só "
+            'quando o usuário disser quanto a venda sobe na data (ex.: "na Black Friday eu vendo '
+            '3 vezes mais", "no Dia das Mães a categoria Beleza dobra"). O multiplicador vem SEMPRE '
+            "da fala do usuário — nunca estime, nunca sugira um número de mercado. Se ele não disser "
+            "quanto, pergunte. multiplicador 1 remove o reforço."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "evento": {"type": "string", "description": "Nome da data como no calendário (ex.: Black Friday)."},
+                "sku_ou_categoria": {
+                    "type": "string",
+                    "description": 'SKU exato, nome da categoria, ou "todos" para a loja inteira.',
+                },
+                "multiplicador": {
+                    "type": "number",
+                    "description": "Quanto a venda multiplica durante a data, como o usuário disse (3 = triplica).",
+                },
+            },
+            "required": ["evento", "sku_ou_categoria", "multiplicador"],
         },
     },
 ]
