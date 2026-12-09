@@ -40,6 +40,7 @@ import sys
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.middleware.gzip import GZipMiddleware
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 PUBLIC_DIR = ROOT_DIR / "public"
@@ -116,6 +117,10 @@ _validar_configuracao_producao()
 
 app = FastAPI(title="Alfred - API")
 instalar_protecao(app, PUBLIC_DIR)
+# A análise (analysis_context) tem ~3,8 KB por SKU em JSON e comprime ~11x:
+# com gzip, a resposta de uma loja de 1.000+ SKUs fica longe do limite de
+# 4,5 MB por resposta da Vercel. SSE (text/event-stream) fica de fora.
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 for _modulo in (paginas, conta, voz, chat, analises, historico, modos, cadastros):
     app.include_router(_modulo.router)

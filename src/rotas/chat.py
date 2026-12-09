@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import time
+import zlib
 
 import pandas as pd
 from fastapi import APIRouter, File, Form, Header, UploadFile
@@ -53,12 +54,30 @@ from rotas.comum import (
 router = APIRouter()
 
 
+MAX_BYTES_CONTEXTO_DESCOMPRIMIDO = 60 * 1024 * 1024
+
+
+def _descomprimir_contexto(bruto: bytes) -> str:
+    """gzip -> texto, com teto no tamanho descomprimido (bomba de compressão
+    vira "sem contexto", nunca memória esgotada)."""
+    try:
+        descompressor = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        texto = descompressor.decompress(bruto, MAX_BYTES_CONTEXTO_DESCOMPRIMIDO)
+        if descompressor.unconsumed_tail:
+            registrar("aviso", "contexto_comprimido_grande_demais")
+            return "null"
+        return texto.decode("utf-8")
+    except (zlib.error, UnicodeDecodeError):
+        return "null"
+
+
 @router.post("/api/chat")
 async def chat(
     message: str = Form(""),
     files: list[UploadFile] = File(default=[]),
     history: str = Form("[]"),
     analysis_context: str = Form("null"),
+    analysis_context_gz: UploadFile | None = File(default=None),
     modo_alfred: str = Form(""),
     perfil: str = Form(""),
     authorization: str | None = Header(default=None),
@@ -75,6 +94,10 @@ async def chat(
     # A análise anterior volta do navegador: só vale se a assinatura do
     # servidor conferir (números alterados ou análise de outra empresa são
     # descartados — auditoria independente de 10/11/2026).
+    if analysis_context_gz is not None:
+        # O navegador manda a análise anterior comprimida (gzip): sem isso, o
+        # PEDIDO de uma loja grande passa do limite de 4,5 MB da Vercel.
+        analysis_context = _descomprimir_contexto(await analysis_context_gz.read())
     contexto_recebido = _parse_json_seguro(analysis_context, None)
     contexto_anterior = conferir(contexto_recebido, usuario.tenant_id)
     contexto_descartado = contexto_recebido is not None and contexto_anterior is None

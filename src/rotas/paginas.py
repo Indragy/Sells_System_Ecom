@@ -5,7 +5,7 @@ from __future__ import annotations
 import html
 
 from fastapi import APIRouter, Header, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
 from auth import (
     config_publica,
@@ -14,6 +14,7 @@ from auth import (
 from conta import (
     renderizar_pagina_legal,
 )
+from registro import registrar
 from rotas.comum import (
     PUBLIC_DIR,
     _url_publica,
@@ -160,3 +161,38 @@ def privacidade() -> HTMLResponse:
 @router.get("/api/health")
 def health() -> dict:
     return {"status": "ok"}
+
+
+def _checar_banco() -> str:
+    import assinatura
+
+    client = assinatura._obter_client()
+    if client is None:
+        return "nao_configurado"
+    client.table(assinatura.TABELA).select("tenant_id").limit(1).execute()
+    return "ok"
+
+
+def _checar_redis() -> str:
+    from protecao import _enviar_upstash, _redis_configurado
+
+    configurado = _redis_configurado()
+    if not configurado:
+        return "nao_configurado"
+    resposta = _enviar_upstash(*configurado, [["PING"]])
+    return "ok" if resposta and resposta[0].get("result") == "PONG" else "falhou"
+
+
+@router.get("/api/health/completo")
+def health_completo() -> JSONResponse:
+    """Para o monitor externo (UptimeRobot etc.): confere banco e Redis de
+    verdade. 503 se algum configurado falhar; nunca expõe endereço ou chave."""
+    checagens: dict[str, str] = {}
+    for nome, checar in (("banco", _checar_banco), ("redis", _checar_redis)):
+        try:
+            checagens[nome] = checar()
+        except Exception as exc:  # noqa: BLE001 — o detalhe fica só no registro
+            registrar("erro", f"health_{nome}_falhou", excecao=exc)
+            checagens[nome] = "falhou"
+    ok = "falhou" not in checagens.values()
+    return JSONResponse({"status": "ok" if ok else "degradado", **checagens}, status_code=200 if ok else 503)

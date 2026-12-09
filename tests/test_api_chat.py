@@ -126,3 +126,59 @@ def test_upload_de_arquivo_corrompido_vira_mensagem_amigavel_no_chat_e_nunca_500
     assert resposta.status_code == 200
     assert "problema de formato" in resposta.json()["reply"]
     assert "Traceback" not in resposta.text
+
+
+def test_contexto_comprimido_vale_como_o_cru_e_resposta_sai_em_gzip():
+    """Etapa 4: o navegador manda a análise anterior em gzip (limite de 4,5 MB
+    por pedido na Vercel) e a resposta grande volta comprimida."""
+    import gzip
+    import json
+
+    client = TestClient(app)
+    resposta_1 = client.post(
+        "/api/chat", data={"message": "analise e sugira compras no máximo 10% do faturamento"}, files=_arquivos()
+    )
+    assert resposta_1.headers.get("content-encoding") == "gzip"
+    payload_1 = resposta_1.json()["analysis_context"]
+    gz = gzip.compress(json.dumps(payload_1).encode())
+    resposta_2 = client.post(
+        "/api/chat",
+        data={"message": "analise e sugira compras de novo"},
+        files=_arquivos() + [("analysis_context_gz", ("contexto.json.gz", gz, "application/gzip"))],
+    )
+    assert resposta_2.status_code == 200
+    assert resposta_2.json()["analysis_context"]["financeiro"]["teto_orcamento_percentual"] == 10
+
+
+def test_bomba_de_compressao_no_contexto_vira_sem_contexto(monkeypatch):
+    import gzip
+
+    from rotas import chat as rota_chat
+
+    monkeypatch.setattr(rota_chat, "MAX_BYTES_CONTEXTO_DESCOMPRIMIDO", 1000)
+    assert rota_chat._descomprimir_contexto(gzip.compress(b"0" * 100_000)) == "null"
+    assert rota_chat._descomprimir_contexto(b"nao e gzip") == "null"
+    assert rota_chat._descomprimir_contexto(gzip.compress(b'{"a": 1}')) == '{"a": 1}'
+
+
+def test_health_completo_sem_banco_nem_redis_configurados(monkeypatch):
+    monkeypatch.delenv("UPSTASH_REDIS_REST_URL", raising=False)
+    resposta = TestClient(app).get("/api/health/completo")
+    assert resposta.status_code == 200
+    assert resposta.json() == {"status": "ok", "banco": "nao_configurado", "redis": "nao_configurado"}
+
+
+def test_health_completo_responde_503_quando_redis_cai(monkeypatch):
+    import protecao
+
+    monkeypatch.setenv("UPSTASH_REDIS_REST_URL", "https://redis.exemplo")
+    monkeypatch.setenv("UPSTASH_REDIS_REST_TOKEN", "ficticio")
+
+    def cai(*_a, **_k):
+        raise ConnectionError("fora do ar")
+
+    monkeypatch.setattr(protecao, "_enviar_upstash", cai)
+    resposta = TestClient(app).get("/api/health/completo")
+    assert resposta.status_code == 503
+    assert resposta.json()["redis"] == "falhou"
+    assert "redis.exemplo" not in resposta.text

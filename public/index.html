@@ -1530,7 +1530,16 @@ async function send() {
   body.append('message',message);
   batch.forEach(f=>body.append('files',f));
   body.append('history',JSON.stringify(history));
-  body.append('analysis_context',JSON.stringify(context));
+  /* Análise anterior vai comprimida (gzip): em loja grande ela passaria
+     do limite de 4,5 MB por pedido. Navegador sem CompressionStream manda crua. */
+  let ctxJson=JSON.stringify(context);
+  if(context&&window.CompressionStream) {
+    try {
+      let gz=await new Response(new Blob([ctxJson]).stream()
+        .pipeThrough(new CompressionStream('gzip'))).blob();
+      body.append('analysis_context_gz',gz,'contexto.json.gz');
+    } catch(e) { body.append('analysis_context',ctxJson); }
+  } else body.append('analysis_context',ctxJson);
   body.append('modo_alfred',ModoAlfred.atual());
   body.append('perfil',PerfilAlfred.atual());
 
