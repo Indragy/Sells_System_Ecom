@@ -532,5 +532,333 @@
    "ponto-de-pedido"
   ],
   "conjunto": "reservado"
+ },
+ {
+  "id": "I01",
+  "pergunta": "Como funciona importar produtos da China para revender no Brasil?",
+  "documentos": [
+   "importacao-visao-geral"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "I02",
+  "pergunta": "Quais são as etapas de uma importação do pedido até a mercadoria chegar no estoque?",
+  "documentos": [
+   "importacao-visao-geral",
+   "importacao-prazo-e-lead-time"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "I03",
+  "pergunta": "Preciso de RADAR para importar mercadoria para minha loja?",
+  "documentos": [
+   "importacao-radar-habilitacao"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "I04",
+  "pergunta": "Qual a diferença entre habilitação limitada e ilimitada no Siscomex?",
+  "documentos": [
+   "importacao-radar-habilitacao"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "I05",
+  "pergunta": "Qual a diferença entre importação por conta e ordem e por encomenda?",
+  "documentos": [
+   "importacao-modalidades"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "I06",
+  "pergunta": "Vale a pena usar uma trading para importar em vez de importar direto?",
+  "documentos": [
+   "importacao-modalidades"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "I07",
+  "pergunta": "O que é NCM e por que ela muda o imposto do produto?",
+  "documentos": [
+   "importacao-ncm-e-tratamento-administrativo"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "I08",
+  "pergunta": "Meu produto precisa de licença do Inmetro ou da Anvisa para importar?",
+  "documentos": [
+   "importacao-ncm-e-tratamento-administrativo"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "I09",
+  "pergunta": "Como descubro a alíquota do imposto de importação de um produto?",
+  "documentos": [
+   "importacao-ncm-e-tratamento-administrativo",
+   "importacao-tributos"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "I10",
+  "pergunta": "O que significa FOB, CIF e EXW na cotação do fornecedor?",
+  "documentos": [
+   "importacao-incoterms"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "I11",
+  "pergunta": "Qual Incoterm é melhor para quem está começando a importar?",
+  "documentos": [
+   "importacao-incoterms"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "I12",
+  "pergunta": "Quais impostos eu pago para importar uma mercadoria?",
+  "documentos": [
+   "importacao-tributos"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "I13",
+  "pergunta": "Como se calcula o ICMS na importação?",
+  "documentos": [
+   "importacao-tributos"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "I14",
+  "pergunta": "O que é AFRMM e quando ele é cobrado?",
+  "documentos": [
+   "importacao-tributos"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "I15",
+  "pergunta": "Quanto custa a taxa do Siscomex?",
+  "documentos": [
+   "importacao-tributos"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "I16",
+  "pergunta": "O que é valor aduaneiro?",
+  "documentos": [
+   "importacao-tributos",
+   "importacao-custo-desembarcado"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "I17",
+  "pergunta": "Como calcular o custo final de um produto importado?",
+  "documentos": [
+   "importacao-custo-desembarcado"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "I18",
+  "pergunta": "Quais despesas entram no custo do produto importado além dos impostos?",
+  "documentos": [
+   "importacao-custo-desembarcado"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "I19",
+  "pergunta": "O preço do fornecedor chinês é barato, mas compensa depois de tudo?",
+  "documentos": [
+   "importacao-custo-desembarcado"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "I20",
+  "pergunta": "Como o câmbio afeta o custo da importação?",
+  "documentos": [
+   "importacao-cambio-e-pagamento"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "I21",
+  "pergunta": "Devo pagar o fornecedor estrangeiro adiantado?",
+  "documentos": [
+   "importacao-cambio-e-pagamento",
+   "importacao-riscos-e-checklist"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "I22",
+  "pergunta": "Quanto tempo demora uma importação marítima da China?",
+  "documentos": [
+   "importacao-prazo-e-lead-time"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "I23",
+  "pergunta": "Como planejar o estoque de produto importado com prazo longo?",
+  "documentos": [
+   "importacao-prazo-e-lead-time"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "I24",
+  "pergunta": "O Ano Novo Chinês atrasa meus pedidos?",
+  "documentos": [
+   "importacao-prazo-e-lead-time"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "I25",
+  "pergunta": "O que é DUIMP e o que muda em relação à DI?",
+  "documentos": [
+   "importacao-duimp-portal-unico"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "I26",
+  "pergunta": "O que é o Portal Único de comércio exterior?",
+  "documentos": [
+   "importacao-duimp-portal-unico"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "I27",
+  "pergunta": "Por que a nota de venda de produto importado para outro estado tem ICMS de 4%?",
+  "documentos": [
+   "icms-importados-4-interestadual"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "I28",
+  "pergunta": "O que é FCI e conteúdo de importação?",
+  "documentos": [
+   "icms-importados-4-interestadual"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "I29",
+  "pergunta": "Posso usar o Remessa Conforme para importar estoque para revenda?",
+  "documentos": [
+   "compras-internacionais-remessa-conforme"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "I30",
+  "pergunta": "Como concorrer com Shein e AliExpress vendendo produto importado?",
+  "documentos": [
+   "compras-internacionais-remessa-conforme"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "I31",
+  "pergunta": "O que muda com a reforma tributária CBS e IBS para quem revende?",
+  "documentos": [
+   "reforma-tributaria-cbs-ibs"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "I32",
+  "pergunta": "Quando começa a cobrança da CBS e do IBS?",
+  "documentos": [
+   "reforma-tributaria-cbs-ibs"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "I33",
+  "pergunta": "Empresa do Simples Nacional pode importar?",
+  "documentos": [
+   "importacao-simples-nacional"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "I34",
+  "pergunta": "No Simples eu pago os impostos de importação separados do DAS?",
+  "documentos": [
+   "importacao-simples-nacional"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "I35",
+  "pergunta": "Como exportar meus produtos para outros países?",
+  "documentos": [
+   "exportacao-basico"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "I36",
+  "pergunta": "Quais cuidados tomar antes de fechar com um fornecedor estrangeiro?",
+  "documentos": [
+   "importacao-riscos-e-checklist"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "I37",
+  "pergunta": "Como evitar receber produto falsificado ou com defeito da China?",
+  "documentos": [
+   "importacao-riscos-e-checklist"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "I38",
+  "pergunta": "Preciso de despachante aduaneiro?",
+  "documentos": [
+   "importacao-visao-geral",
+   "importacao-modalidades"
+  ],
+  "conjunto": "reservado"
+ },
+ {
+  "id": "I39",
+  "pergunta": "Quanto preciso de capital de giro para importar?",
+  "documentos": [
+   "importacao-cambio-e-pagamento",
+   "importacao-prazo-e-lead-time",
+   "capital-de-giro"
+  ],
+  "conjunto": "ajuste"
+ },
+ {
+  "id": "I40",
+  "pergunta": "Comprar no Brasil ou importar: como decidir?",
+  "documentos": [
+   "importacao-custo-desembarcado",
+   "fornecedor-alternativo"
+  ],
+  "conjunto": "reservado"
  }
 ]

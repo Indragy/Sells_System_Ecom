@@ -47,6 +47,12 @@ _STOPWORDS = set(
 
 # Sinônimos do domínio (aplicados à consulta). Chave e valores já normalizados.
 _SINONIMOS = {
+    "ncm": ["tec", "tipi", "classificacao"],
+    "china": ["importacao"],
+    "chines": ["importacao"],
+    "importar": ["importacao"],
+    "estrangeiro": ["importacao"],
+    "compensa": ["desembarcado"],
     "falta": ["ruptura"],
     "acabar": ["ruptura"],
     "acabou": ["ruptura"],

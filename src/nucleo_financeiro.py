@@ -345,6 +345,139 @@ def custo_aquisicao_fiscal(
     }
 
 
+_TRIBUTOS_CREDITAVEIS = ("ipi", "pis", "cofins", "icms")
+
+
+def custo_importacao(
+    *,
+    quantidade: float,
+    preco_unitario_moeda: float,
+    cambio: float,
+    frete_internacional_moeda: float = 0.0,
+    seguro_moeda: float = 0.0,
+    ii_percentual: float | None = None,
+    ipi_percentual: float | None = None,
+    pis_percentual: float | None = None,
+    cofins_percentual: float | None = None,
+    icms_percentual: float | None = None,
+    taxa_siscomex: float | None = None,
+    afrmm_percentual: float = 0.0,
+    outras_despesas_aduaneiras: float = 0.0,
+    despesas_locais: float = 0.0,
+    tributos_creditaveis: list[str] | tuple[str, ...] = (),
+) -> dict:
+    """Custo desembarcado de uma importação para revenda, só com alíquotas
+    INFORMADAS (simulador da Receita, despachante ou contador).
+
+    Valores em moeda estrangeira são do lote inteiro, exceto o preço unitário;
+    `taxa_siscomex`, `outras_despesas_aduaneiras` (entram na base do ICMS) e
+    `despesas_locais` (despachante, armazenagem, frete até o depósito; não
+    entram na base) são em R$ do lote. Regra geral (knowledge/importacao-tributos.md):
+    VA = (mercadoria + frete + seguro) × câmbio; II = VA × aII; IPI = (VA + II) × aIPI;
+    PIS/Cofins = VA × alíquota; AFRMM = frete × câmbio × aAFRMM (só marítimo);
+    ICMS = (VA + II + IPI + PIS + Cofins + Siscomex + AFRMM + outras) ÷ (1 − aICMS) × aICMS.
+    Alíquota que faltar vira lacuna (conta como 0), nunca um número inventado.
+    `tributos_creditaveis`: o que a empresa recupera como crédito (ex.: lucro
+    real); no Simples, em geral, nenhum — o padrão.
+    """
+    _nao_negativo(
+        preco_unitario_moeda=preco_unitario_moeda,
+        frete_internacional_moeda=frete_internacional_moeda,
+        seguro_moeda=seguro_moeda,
+        outras_despesas_aduaneiras=outras_despesas_aduaneiras,
+        despesas_locais=despesas_locais,
+        afrmm_percentual=afrmm_percentual,
+    )
+    if quantidade <= 0:
+        raise ValueError("quantidade precisa ser maior que zero")
+    if cambio <= 0:
+        raise ValueError("câmbio precisa ser maior que zero (R$ por 1 unidade da moeda do fornecedor)")
+    creditaveis = {str(t).strip().lower() for t in tributos_creditaveis}
+    invalidos = creditaveis - set(_TRIBUTOS_CREDITAVEIS)
+    if invalidos:
+        aceitos = ", ".join(_TRIBUTOS_CREDITAVEIS)
+        raise ValueError(f"tributos_creditaveis aceita só {aceitos} (recebido: {sorted(invalidos)})")
+
+    lacunas: list[str] = []
+    aliquotas = {
+        "II": ii_percentual,
+        "IPI": ipi_percentual,
+        "PIS-Importação": pis_percentual,
+        "Cofins-Importação": cofins_percentual,
+        "ICMS": icms_percentual,
+    }
+    for nome, valor in aliquotas.items():
+        if valor is None:
+            lacunas.append(f"alíquota de {nome} não informada (considerada 0 — confira no simulador da Receita)")
+        else:
+            _percentual(**{nome: valor})
+    if icms_percentual is not None and icms_percentual >= 100:
+        raise ValueError("alíquota de ICMS precisa ser menor que 100%")
+    if taxa_siscomex is None:
+        lacunas.append("taxa do Siscomex não informada (considerada 0 — o despachante informa o valor da declaração)")
+    else:
+        _nao_negativo(taxa_siscomex=taxa_siscomex)
+
+    def pct(v):
+        return (v or 0.0) / 100
+
+    mercadoria = preco_unitario_moeda * quantidade * cambio
+    frete = frete_internacional_moeda * cambio
+    seguro = seguro_moeda * cambio
+    va = mercadoria + frete + seguro
+    ii = va * pct(ii_percentual)
+    ipi = (va + ii) * pct(ipi_percentual)
+    pis = va * pct(pis_percentual)
+    cofins = va * pct(cofins_percentual)
+    afrmm = frete * afrmm_percentual / 100
+    siscomex = taxa_siscomex or 0.0
+    soma_base_icms = va + ii + ipi + pis + cofins + siscomex + afrmm + outras_despesas_aduaneiras
+    base_icms = soma_base_icms / (1 - pct(icms_percentual))
+    icms = base_icms * pct(icms_percentual)
+    tributos = {"ii": ii, "ipi": ipi, "pis": pis, "cofins": cofins, "icms": icms}
+    creditos = sum(v for k, v in tributos.items() if k in creditaveis)
+    desembolso = va + sum(tributos.values()) + siscomex + afrmm + outras_despesas_aduaneiras + despesas_locais
+    custo = desembolso - creditos
+
+    def r(v):
+        return round(v, 2)
+
+    partes = {
+        "mercadoria": mercadoria,
+        "frete_e_seguro_internacional": frete + seguro,
+        "tributos_que_viram_custo": sum(v for k, v in tributos.items() if k not in creditaveis),
+        "taxas_aduaneiras_siscomex_afrmm_outras": siscomex + afrmm + outras_despesas_aduaneiras,
+        "despesas_locais": despesas_locais,
+    }
+    return {
+        "valor_aduaneiro": r(va),
+        "ii": r(ii),
+        "ipi": r(ipi),
+        "pis_importacao": r(pis),
+        "cofins_importacao": r(cofins),
+        "afrmm": r(afrmm),
+        "taxa_siscomex": r(siscomex),
+        "base_icms": r(base_icms),
+        "icms": r(icms),
+        "desembolso_total": r(desembolso),
+        "creditos_recuperaveis": r(creditos),
+        "custo_total": r(custo),
+        "custo_unitario": r(custo / quantidade),
+        "multiplicador_sobre_preco_fornecedor": r(custo / mercadoria) if mercadoria else None,
+        "participacao_percentual": {k: r(100 * v / custo) if custo else 0.0 for k, v in partes.items()},
+        "premissas": [
+            "valor aduaneiro = (mercadoria + frete + seguro internacionais) × câmbio",
+            "II = VA × alíquota; IPI = (VA + II) × alíquota; PIS/Cofins-Importação = VA × alíquota",
+            "AFRMM = frete internacional × alíquota (só transporte marítimo; 0 se não informado)",
+            "ICMS por dentro: base = (VA + II + IPI + PIS + Cofins + Siscomex + AFRMM + outras) ÷ (1 − alíquota)",
+            "o que entra na base do ICMS e os benefícios variam por estado — confirme com o despachante/contador",
+            "créditos: " + (", ".join(sorted(creditaveis)) if creditaveis else "nenhum (ex.: Simples Nacional)"),
+            "câmbio dos impostos é o do Siscomex na data do registro; o do pagamento pode ser outro",
+        ],
+        "lacunas": lacunas,
+    }
+
+
 def alocar_estoque_compartilhado(
     estoque_fisico: float,
     demanda_diaria_por_canal: dict[str, float],

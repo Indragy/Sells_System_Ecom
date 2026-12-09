@@ -361,6 +361,39 @@ DEFINICOES.update(
                 "required": ["preco_unitario", "quantidade"],
             },
         },
+        "custo_importacao": {
+            "name": "custo_importacao",
+            "description": (
+                "Custo desembarcado de uma IMPORTAÇÃO para revenda (II, IPI, PIS/Cofins-Importação, ICMS por dentro, "
+                "Siscomex, AFRMM, despesas) a partir das alíquotas e do câmbio INFORMADOS pelo usuário. Moeda "
+                "estrangeira: preço unitário e frete/seguro do lote; despesas em R$ do lote. Nunca invente alíquota "
+                "nem câmbio; se faltar, chame assim mesmo e mostre as lacunas."
+            ),
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "quantidade": {"type": "number"},
+                    "preco_unitario_moeda": {"type": "number"},
+                    "cambio": {"type": "number"},
+                    "frete_internacional_moeda": {"type": "number"},
+                    "seguro_moeda": {"type": "number"},
+                    "ii_percentual": {"type": "number"},
+                    "ipi_percentual": {"type": "number"},
+                    "pis_percentual": {"type": "number"},
+                    "cofins_percentual": {"type": "number"},
+                    "icms_percentual": {"type": "number"},
+                    "taxa_siscomex": {"type": "number"},
+                    "afrmm_percentual": {"type": "number"},
+                    "outras_despesas_aduaneiras": {"type": "number"},
+                    "despesas_locais": {"type": "number"},
+                    "tributos_creditaveis": {
+                        "type": "array",
+                        "items": {"type": "string", "enum": ["ipi", "pis", "cofins", "icms"]},
+                    },
+                },
+                "required": ["quantidade", "preco_unitario_moeda", "cambio"],
+            },
+        },
         "alocar_estoque_canais": {
             "name": "alocar_estoque_canais",
             "description": (
@@ -427,6 +460,28 @@ EXECUTORES: dict[str, Callable[[dict, dict | None, dict, str], dict]] = {
                 "mva_percentual",
                 "regime",
                 "credito_icms_percentual",
+            ),
+        )
+    ),
+    "custo_importacao": lambda e, p, par, emp: nucleo_financeiro.custo_importacao(
+        **_so(
+            e,
+            (
+                "quantidade",
+                "preco_unitario_moeda",
+                "cambio",
+                "frete_internacional_moeda",
+                "seguro_moeda",
+                "ii_percentual",
+                "ipi_percentual",
+                "pis_percentual",
+                "cofins_percentual",
+                "icms_percentual",
+                "taxa_siscomex",
+                "afrmm_percentual",
+                "outras_despesas_aduaneiras",
+                "despesas_locais",
+                "tributos_creditaveis",
             ),
         )
     ),

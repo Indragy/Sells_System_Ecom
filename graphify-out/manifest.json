@@ -294,10 +294,10 @@
     "semantic_hash": "a80fb1058385f89d8e9c17d9b8b2570e"
   },
   "avaliacao/rag/casos.json": {
-    "mtime": 1794385658.8348632,
-    "seen": 1794385988.8225431,
-    "ast_hash": "38f4f767172ae4ef402115b4d7db8e6a",
-    "semantic_hash": "38f4f767172ae4ef402115b4d7db8e6a"
+    "mtime": 1796848442.2932403,
+    "seen": 1796848555.3662646,
+    "ast_hash": "c02add31e9bd71bc6258a523346690ee",
+    "semantic_hash": ""
   },
   "avaliacao/resultado_testes.json": {
     "mtime": 1794385658.834978,
@@ -510,10 +510,10 @@
     "semantic_hash": "7997882b4e41eee36044256de9352a2e"
   },
   "src/rag.py": {
-    "mtime": 1794385658.8428822,
-    "seen": 1794385988.8225722,
-    "ast_hash": "2c7685e22320072053633f0afcad9083",
-    "semantic_hash": "2c7685e22320072053633f0afcad9083"
+    "mtime": 1796848442.2942588,
+    "seen": 1796848555.3696282,
+    "ast_hash": "460ca2cb5f8cb814daa506f693939b96",
+    "semantic_hash": ""
   },
   "src/registro.py": {
     "mtime": 1796197747.0403173,
@@ -1362,9 +1362,9 @@
     "semantic_hash": ""
   },
   "src/ferramentas_modos.py": {
-    "mtime": 1796198213.7309797,
-    "seen": 1796198622.2601042,
-    "ast_hash": "5a6f4700cff21bd43569dc684a238ab9",
+    "mtime": 1796848442.2935345,
+    "seen": 1796848555.368822,
+    "ast_hash": "7bb70eeb510b5939204040d6869a9a7d",
     "semantic_hash": ""
   },
   "src/lucro_maximo.py": {
@@ -1410,9 +1410,9 @@
     "semantic_hash": ""
   },
   "src/modos/base.py": {
-    "mtime": 1796794880.7180734,
-    "seen": 1796796057.8690786,
-    "ast_hash": "dea3236fd0beb99b824a2e5fb098344d",
+    "mtime": 1796848442.2937539,
+    "seen": 1796848555.3693624,
+    "ast_hash": "70d4c1230365c35e2c08e20c1c09edf9",
     "semantic_hash": ""
   },
   "src/modos/economico.py": {
@@ -1434,9 +1434,9 @@
     "semantic_hash": ""
   },
   "src/nucleo_financeiro.py": {
-    "mtime": 1796198140.7067943,
-    "seen": 1796198622.2604504,
-    "ast_hash": "cfb0687cea6c3cafe2124faf5ab54492",
+    "mtime": 1796848446.7823842,
+    "seen": 1796848555.3694696,
+    "ast_hash": "d8f502f609b60fdd1ec45e14761b1efc",
     "semantic_hash": ""
   },
   "src/parametros_financeiros.py": {
@@ -2229,6 +2229,114 @@
     "mtime": 1796795162.2472293,
     "seen": 1796796057.8710146,
     "ast_hash": "b07466bd088335f5c0b2b8daba9674d2",
+    "semantic_hash": ""
+  },
+  "avaliacao/rag/avaliar_importacao.py": {
+    "mtime": 1796847996.2788775,
+    "seen": 1796848555.3662596,
+    "ast_hash": "f59471712a2cdadfa7bba276c9843c80",
+    "semantic_hash": ""
+  },
+  "tests/test_custo_importacao.py": {
+    "mtime": 1796848309.6483555,
+    "seen": 1796848555.37087,
+    "ast_hash": "0d04d33be1602d411368c5f72c7173ec",
+    "semantic_hash": ""
+  },
+  "knowledge/compras-internacionais-remessa-conforme.md": {
+    "mtime": 1796848140.9657571,
+    "seen": 1796848555.375509,
+    "ast_hash": "7d9e4bd6e0024fd3aa031c259091b03f",
+    "semantic_hash": ""
+  },
+  "knowledge/exportacao-basico.md": {
+    "mtime": 1796848664.6450074,
+    "seen": 1796848779.3152924,
+    "ast_hash": "8989edbc0b08d496b2f4c8159c06ee88",
+    "semantic_hash": ""
+  },
+  "knowledge/icms-importados-4-interestadual.md": {
+    "mtime": 1796848140.965639,
+    "seen": 1796848555.3758767,
+    "ast_hash": "db4d4eaf4ae749660b03f29366eb017c",
+    "semantic_hash": ""
+  },
+  "knowledge/importacao-cambio-e-pagamento.md": {
+    "mtime": 1796848664.6423852,
+    "seen": 1796848779.3154175,
+    "ast_hash": "f1b9ffbe08e18c39b2c0c3b4f6f3f5c1",
+    "semantic_hash": ""
+  },
+  "knowledge/importacao-custo-desembarcado.md": {
+    "mtime": 1796848293.8800087,
+    "seen": 1796848555.3758821,
+    "ast_hash": "f16bafa44ae3b701babfcedb6a084883",
+    "semantic_hash": ""
+  },
+  "knowledge/importacao-duimp-portal-unico.md": {
+    "mtime": 1796848102.2094626,
+    "seen": 1796848555.3758848,
+    "ast_hash": "e00e531780993b6e61b4bd7c23c64407",
+    "semantic_hash": ""
+  },
+  "knowledge/importacao-incoterms.md": {
+    "mtime": 1796848062.6360195,
+    "seen": 1796848555.3758874,
+    "ast_hash": "9129c06c65cdac2426c4ad1cadbb4697",
+    "semantic_hash": ""
+  },
+  "knowledge/importacao-modalidades.md": {
+    "mtime": 1796848062.6358902,
+    "seen": 1796848555.3758893,
+    "ast_hash": "3e29561591b25658bd656e8cd0b470e5",
+    "semantic_hash": ""
+  },
+  "knowledge/importacao-ncm-e-tratamento-administrativo.md": {
+    "mtime": 1796848062.6359406,
+    "seen": 1796848555.3758917,
+    "ast_hash": "8e5e893aa0ac957f25c19326daa0b711",
+    "semantic_hash": ""
+  },
+  "knowledge/importacao-prazo-e-lead-time.md": {
+    "mtime": 1796848102.209392,
+    "seen": 1796848555.3758936,
+    "ast_hash": "f2c274332cfe355b9df049e7687c7de5",
+    "semantic_hash": ""
+  },
+  "knowledge/importacao-radar-habilitacao.md": {
+    "mtime": 1796848062.6358402,
+    "seen": 1796848555.3758957,
+    "ast_hash": "6c44c01d0c4cff6eb1ebc89c6096bd60",
+    "semantic_hash": ""
+  },
+  "knowledge/importacao-riscos-e-checklist.md": {
+    "mtime": 1796848179.5472286,
+    "seen": 1796848555.375898,
+    "ast_hash": "098aa1d85067badcc117081d56aaa0c3",
+    "semantic_hash": ""
+  },
+  "knowledge/importacao-simples-nacional.md": {
+    "mtime": 1796848140.9659076,
+    "seen": 1796848555.3758998,
+    "ast_hash": "476b78f8c41a535f800a99cb77110d42",
+    "semantic_hash": ""
+  },
+  "knowledge/importacao-tributos.md": {
+    "mtime": 1796848187.324587,
+    "seen": 1796848555.3759022,
+    "ast_hash": "eb9c7dfff6bd6b87d267d8f304bf40b3",
+    "semantic_hash": ""
+  },
+  "knowledge/importacao-visao-geral.md": {
+    "mtime": 1796848062.6357749,
+    "seen": 1796848555.3759043,
+    "ast_hash": "d97225639aae75f10aab7ed83ca1de97",
+    "semantic_hash": ""
+  },
+  "knowledge/reforma-tributaria-cbs-ibs.md": {
+    "mtime": 1796848140.9658391,
+    "seen": 1796848555.3761795,
+    "ast_hash": "bd49049231e2d4ebdf79a40973e999b4",
     "semantic_hash": ""
   },
   "alfred-mcp/package-lock.json": {

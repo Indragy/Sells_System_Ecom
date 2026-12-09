@@ -18,6 +18,7 @@ FERRAMENTAS_BASE = (
     "analisar_anuncios",
     "metricas_anuncios",
     "custo_aquisicao_fiscal",
+    "custo_importacao",
     "alocar_estoque_canais",
     "lote_economico",
 )
