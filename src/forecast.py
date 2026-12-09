@@ -387,6 +387,59 @@ def evento_esta_ativo(evento: EventoComercial, hoje: pd.Timestamp) -> bool:
     return False
 
 
+def _janelas_do_evento(evento: EventoComercial, anos) -> list[tuple[pd.Timestamp, pd.Timestamp]]:
+    """(início, fim) inclusivos da janela do evento em cada ano pedido."""
+    janelas = []
+    for ano in anos:
+        data_evento = data_do_evento(evento, ano)
+        if data_evento is not None:
+            janelas.append(
+                (
+                    data_evento - pd.Timedelta(days=evento.janela_dias_antes),
+                    data_evento + pd.Timedelta(days=evento.janela_dias_depois),
+                )
+            )
+    return janelas
+
+
+def mascara_dias_de_evento(indice: pd.DatetimeIndex, eventos: list[EventoComercial]) -> np.ndarray:
+    """True nos dias de `indice` que caem na janela de algum evento do calendário.
+    Usada para tirar a Black Friday (e afins) das médias recentes: um pico de
+    evento não é "alta sustentada" de demanda."""
+    mascara = np.zeros(len(indice), dtype=bool)
+    if len(indice) == 0:
+        return mascara
+    anos = range(indice.min().year - 1, indice.max().year + 2)
+    for evento in eventos:
+        for inicio, fim in _janelas_do_evento(evento, anos):
+            mascara |= np.asarray((indice >= inicio) & (indice <= fim))
+    return mascara
+
+
+def fator_eventos_no_horizonte(
+    hoje: pd.Timestamp, horizonte_dias: int, categoria: str | None, contexto: ContextoPrevisao
+) -> tuple[float, list[str]]:
+    """Fator médio dos eventos que caem DENTRO do horizonte da compra
+    [hoje, hoje + horizonte): cada evento pesa pela fração de dias do horizonte
+    que ele ocupa. Antes o evento só entrava se `hoje` já estivesse na janela
+    — quem comprava em 01/12 comprava sem o Natal."""
+    if not categoria or horizonte_dias <= 0:
+        return 1.0, []
+    inicio_h = hoje.normalize()
+    fim_h = inicio_h + pd.Timedelta(days=horizonte_dias - 1)
+    fator, nomes = 1.0, []
+    for evento in contexto.eventos:
+        fator_evento = contexto.fator_evento_por_categoria.get((categoria, evento.nome))
+        if fator_evento is None:
+            continue
+        for inicio, fim in _janelas_do_evento(evento, (hoje.year - 1, hoje.year, hoje.year + 1)):
+            dias = (min(fim, fim_h) - max(inicio, inicio_h)).days + 1
+            if dias > 0:
+                fator += dias / horizonte_dias * (fator_evento - 1.0)
+                nomes.append(evento.nome)
+    return max(fator, 0.0), nomes
+
+
 def calcular_fator_evento(serie_completa: pd.Series, evento: EventoComercial) -> float | None:
     """Compara a demanda dentro da janela do evento (nos anos cobertos
     pelo histórico) com a demanda normal — mesmo princípio dos fatores
@@ -727,7 +780,9 @@ def prever_demanda_diaria(
             "sazonal_anual_origem": origem_mensal,
         }
 
-        for evento in contexto.eventos:
+        # Na compra, o evento entra pelo horizonte (ver `fator_eventos_no_horizonte`,
+        # aplicado em analysis.py depois do piso/teto); aqui só fora da compra.
+        for evento in [] if para_compra else contexto.eventos:
             if categoria and evento_esta_ativo(evento, hoje):
                 fator_evento = contexto.fator_evento_por_categoria.get((categoria, evento.nome))
                 if fator_evento is not None:

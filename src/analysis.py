@@ -37,6 +37,7 @@ PESOS_VELOCIDADE_REFERENCIA = {7: 0.5, 14: 0.3, 30: 0.2}
 
 _TOLERANCIA_CONTA = 1e-6
 FOLGA_TETO_PREVISAO = 1.25
+Z_TETO_SEGURANCA_SKU_NOVO = 1.65
 # Compra que, por causa do pedido mínimo ou da caixa, cobre mais dias que isto
 # ganha alerta de capital parado (auditoria 05/11/2026, falha 7).
 DIAS_ALERTA_EXCESSO_POR_MINIMO = 90
@@ -90,7 +91,11 @@ def calcular_estoque_seguranca_fallback_pico_demanda(
     consumo esperado no lead time normal — usado só quando não há histórico
     suficiente para o método estatístico (ver `escolher_metodo_estoque_seguranca`)."""
     bruto = pico_demanda_diaria * lead_time_maximo_dias - demanda_diaria_planejada * lead_time_dias
-    return max(bruto, 0.0)
+    # Simulação de 09/12/2026: com prazo longo, o pico de lançamento virava
+    # 130 dias de venda de segurança. Teto = z(95%) × σ × √prazo, supondo
+    # σ = demanda (coeficiente de variação 1, conservador para SKU novo).
+    teto = Z_TETO_SEGURANCA_SKU_NOVO * demanda_diaria_planejada * math.sqrt(max(lead_time_maximo_dias, 0.0))
+    return max(min(bruto, teto), 0.0)
 
 
 def _serie_diaria_demanda(
@@ -233,6 +238,24 @@ def calcular_velocidade_vendas(vendas: pd.DataFrame, hoje: pd.Timestamp) -> pd.D
     )
 
     return df
+
+
+def _medias_sem_evento(
+    serie: pd.Series | None, dias_recentes: pd.DatetimeIndex, eh_evento: np.ndarray
+) -> tuple[float, float, float]:
+    """Médias de 7/14/30 dias (mesma regra de `calcular_velocidade_vendas`:
+    dia sem venda conta como 0) sem os dias de evento do calendário."""
+    valores = (
+        serie.reindex(dias_recentes, fill_value=0.0).to_numpy(dtype="float64")
+        if serie is not None
+        else np.zeros(len(dias_recentes))
+    )
+    medias = []
+    for janela in JANELAS_DIAS:
+        v, e = valores[-janela:], eh_evento[-janela:]
+        dias_validos = int((~e).sum())
+        medias.append(float(v[~e].sum() / dias_validos) if dias_validos else float(v.mean()))
+    return medias[0], medias[1], medias[2]
 
 
 def calcular_cobertura(estoque_atual: int, velocidade_referencia: float) -> float | None:
@@ -1097,6 +1120,8 @@ def analisar_skus(
     )
     contexto_previsao = forecast.calcular_contexto_previsao(vendas, categoria_por_sku, hoje, eventos_comerciais or [])
     series_diarias_por_sku = forecast.construir_series_diarias_por_sku(vendas, hoje)
+    dias_recentes = pd.date_range(hoje.normalize() - pd.Timedelta(days=max(JANELAS_DIAS)), periods=max(JANELAS_DIAS))
+    dias_recentes_evento = forecast.mascara_dias_de_evento(dias_recentes, eventos_comerciais or [])
 
     linhas = []
     comparativos: dict[str, pd.DataFrame] = {}
@@ -1175,13 +1200,31 @@ def analisar_skus(
         # - piso = média dos últimos 30 dias;
         # - alta sustentada (14 dias ≥ 1,2× a média de 30 E 7 dias sem recuar
         #   abaixo da média de 14): piso = média ponderada 7/14/30.
+        # Simulação de 09/12/2026: a Black Friday nos últimos 7 dias virava
+        # "alta sustentada" em 2/3 dos SKUs e inflava a compra. As médias do
+        # piso ignoram os dias de evento do calendário.
         media_30d = float(vel_row["velocidade_30d_total"])
-        media_14d = float(vel_row["velocidade_14d_total"])
-        media_7d = float(vel_row["velocidade_7d_total"])
-        alta_sustentada = media_30d > 0 and media_14d >= 1.2 * media_30d and media_7d >= 0.9 * media_14d
-        piso_previsao = velocidade_referencia_baseline if alta_sustentada else media_30d
+        media_7d_piso, media_14d_piso, media_30d_piso = _medias_sem_evento(
+            series_diarias_por_sku.get(sku), dias_recentes, dias_recentes_evento
+        )
+        alta_sustentada = (
+            media_30d_piso > 0 and media_14d_piso >= 1.2 * media_30d_piso and media_7d_piso >= 0.9 * media_14d_piso
+        )
+        piso_previsao = (
+            sum(
+                m * PESOS_VELOCIDADE_REFERENCIA[j]
+                for j, m in zip(JANELAS_DIAS, (media_7d_piso, media_14d_piso, media_30d_piso), strict=True)
+            )
+            / sum(PESOS_VELOCIDADE_REFERENCIA.values())
+            if alta_sustentada
+            else media_30d_piso
+        )
         origem_piso = "tendência (alta sustentada)" if alta_sustentada else "média dos últimos 30 dias"
-        previsao_ajustada_pelo_piso = velocidade_referencia < piso_previsao - 1e-9
+        if dias_recentes_evento.any():
+            origem_piso += " sem os dias de evento"
+        # Croston já é a melhor estimativa para venda intermitente; o piso de
+        # média recente pegava um pico isolado e comprava em excesso.
+        previsao_ajustada_pelo_piso = previsao.metodo != "croston_sba" and velocidade_referencia < piso_previsao - 1e-9
         if previsao_ajustada_pelo_piso:
             velocidade_referencia = piso_previsao
         # Teto (auditoria independente de 10/11/2026): sem evento comercial na
@@ -1194,6 +1237,21 @@ def analisar_skus(
                 f"({FOLGA_TETO_PREVISAO:.2f}x a {origem_piso}) — sem evento comercial que justifique mais"
             )
             velocidade_referencia = teto_previsao
+
+        # Eventos que caem no horizonte desta compra (Natal comprado em 01/12),
+        # aplicados depois do piso/teto para não serem cortados por eles.
+        horizonte_compra = max(HORIZONTE_COBERTURA_ALVO_DIAS, int(fornecedores_sku["lead_time_dias"].max()))
+        fator_evento_compra, eventos_compra = forecast.fator_eventos_no_horizonte(
+            hoje, horizonte_compra, categoria_sku, contexto_previsao
+        )
+        if eventos_compra and velocidade_referencia > 0 and previsao.metodo != "croston_sba":
+            velocidade_referencia *= fator_evento_compra
+            previsao.fatores["evento"] = ", ".join(eventos_compra)
+            previsao.fatores["fator_evento"] = fator_evento_compra
+            previsao.avisos.append(
+                f"{', '.join(eventos_compra)} no horizonte de {horizonte_compra} dias da compra: "
+                f"taxa ajustada em {fator_evento_compra:.2f}x (efeito medido no histórico da categoria)"
+            )
 
         # Full (auditoria independente de 10/11/2026): o estoque de um Full só
         # atende o canal dele. Conta até o que esse canal vende no horizonte

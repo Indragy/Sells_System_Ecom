@@ -587,12 +587,21 @@ def test_calcular_estoque_seguranca_estatistico_formula_z_sigma_raiz_lead_time()
 
 
 def test_calcular_estoque_seguranca_fallback_pico_demanda_formula():
-    # pico 10/dia, lead_time_maximo 20 dias, demanda planejada 4/dia, lead_time normal 10 dias
-    # -> 10*20 - 4*10 = 200 - 40 = 160
+    # pico 5/dia, lead_time_maximo 12 dias, demanda planejada 4/dia, lead_time normal 10 dias
+    # -> 5*12 - 4*10 = 20 (abaixo do teto 1,65*4*raiz(12) = 22,9)
+    resultado = calcular_estoque_seguranca_fallback_pico_demanda(
+        pico_demanda_diaria=5.0, lead_time_maximo_dias=12, demanda_diaria_planejada=4.0, lead_time_dias=10
+    )
+    assert resultado == pytest.approx(20.0)
+
+
+def test_calcular_estoque_seguranca_fallback_tem_teto_para_sku_novo():
+    # pico 10/dia sustentado por 20 dias daria 160 (40 dias de venda);
+    # o teto é 1,65 * 4 * raiz(20) = 29,5.
     resultado = calcular_estoque_seguranca_fallback_pico_demanda(
         pico_demanda_diaria=10.0, lead_time_maximo_dias=20, demanda_diaria_planejada=4.0, lead_time_dias=10
     )
-    assert resultado == pytest.approx(160.0)
+    assert resultado == pytest.approx(1.65 * 4 * 20**0.5)
 
 
 def test_calcular_estoque_seguranca_fallback_nunca_fica_negativo():

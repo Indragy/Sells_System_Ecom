@@ -30,6 +30,7 @@ sys.path.insert(0, str(RAIZ / "src"))
 
 from analysis import analisar_skus  # noqa: E402
 from fontes import FontePlanilhas  # noqa: E402
+from forecast import carregar_calendario_comercial  # noqa: E402
 
 HOJE = pd.Timestamp("2026-12-01")
 HORIZ_PREV = 30
@@ -78,7 +79,9 @@ def simular(estoque: int, transito: int, q: int, chegada: int, demanda: np.ndarr
 
 def main() -> None:
     dados = FontePlanilhas(ENT / "vendas.csv", ENT / "estoque.csv", ENT / "fornecedores.csv").carregar()
-    res = analisar_skus(dados.vendas, dados.estoque, dados.fornecedores, hoje=HOJE).resumo.set_index("sku")
+    eventos = carregar_calendario_comercial(RAIZ / "data" / "calendario_comercial.json")  # igual à API
+    res = analisar_skus(dados.vendas, dados.estoque, dados.fornecedores, hoje=HOJE, eventos_comerciais=eventos)
+    res = res.resumo.set_index("sku")
 
     skus = pd.read_csv(GAB / "skus.csv").set_index("sku")
     real = pd.read_csv(GAB / "demanda_real.csv", parse_dates=["data"])
@@ -117,7 +120,8 @@ def main() -> None:
         margem = float(s.preco) - float(s.custo)
 
         linha = {"sku": sku, "fornecedor_rec": forn, "metodo": r.metodo_previsao, "real30": real30,
-                 "prev_alfred30": float(r.previsao_demanda_diaria) * HORIZ_PREV, "prev_mm30": mm * HORIZ_PREV,
+                 "prev_alfred30": float(r.velocidade_referencia) * HORIZ_PREV,  # taxa usada na compra (com piso e teto)
+                 "prev_alfred_cru30": float(r.previsao_demanda_diaria) * HORIZ_PREV, "prev_mm30": mm * HORIZ_PREV,
                  "q_alfred": q_alf, "q_mm": q_mm, "custo": custo, "margem": margem}
         for nome, q in (("alfred", q_alf), ("mm", q_mm)):
             perdida, dias_rup, final = simular(int(s.estoque), int(s.transito), q, chegada, dem)

@@ -372,9 +372,9 @@
     "semantic_hash": ""
   },
   "src/analysis.py": {
-    "mtime": 1796197858.3742788,
-    "seen": 1796198622.2597613,
-    "ast_hash": "7713b52ef1288e9826c7c736c1492e1a",
+    "mtime": 1796792245.7424593,
+    "seen": 1796792408.1724803,
+    "ast_hash": "965f2b345f3ca88adc6297dc0da19e41",
     "semantic_hash": ""
   },
   "src/assinatura.py": {
@@ -468,10 +468,10 @@
     "semantic_hash": "46e592e0a9ed705562dc4524ca55cf9d"
   },
   "src/forecast.py": {
-    "mtime": 1794385658.8414147,
-    "seen": 1794385988.822567,
-    "ast_hash": "8ab4c92757aa5e57c09dc6b102548c85",
-    "semantic_hash": "8ab4c92757aa5e57c09dc6b102548c85"
+    "mtime": 1796792245.7429404,
+    "seen": 1796792408.1728365,
+    "ast_hash": "fc46cea024e5c1905b32b19115fe80bc",
+    "semantic_hash": ""
   },
   "src/historico.py": {
     "mtime": 1794385658.8414147,
@@ -654,10 +654,10 @@
     "semantic_hash": "610e15e60c509406308f95ec466e1d7a"
   },
   "tests/test_analysis.py": {
-    "mtime": 1794385658.8450475,
-    "seen": 1794385988.822592,
-    "ast_hash": "a061eda80c796e9ad2472f80b710e249",
-    "semantic_hash": "a061eda80c796e9ad2472f80b710e249"
+    "mtime": 1796792245.7431676,
+    "seen": 1796792408.1736138,
+    "ast_hash": "3b5266eab6b630f2f08b88295e637c90",
+    "semantic_hash": ""
   },
   "tests/test_api_auth.py": {
     "mtime": 1794385658.8450475,
@@ -2010,9 +2010,9 @@
     "semantic_hash": ""
   },
   "simulacao/comparar.py": {
-    "mtime": 1796645695.593692,
-    "seen": 1796645758.6694832,
-    "ast_hash": "d61d2913bfeb0b5f0ecc94bef204debd",
+    "mtime": 1796792344.450715,
+    "seen": 1796792408.1724257,
+    "ast_hash": "e8565d1a148a1450fbffce074a798c8e",
     "semantic_hash": ""
   },
   "simulacao/gerar_loja.py": {
@@ -2208,9 +2208,15 @@
     "semantic_hash": ""
   },
   "simulacao/RESULTADO.md": {
-    "mtime": 1796645747.164004,
-    "seen": 1796645758.675534,
-    "ast_hash": "eb029b6323192cc9438d5b365da8b215",
+    "mtime": 1796792391.4787178,
+    "seen": 1796792408.177061,
+    "ast_hash": "126a4249f37bdb252434d734848a89b6",
+    "semantic_hash": ""
+  },
+  "simulacao/backtest_origens.py": {
+    "mtime": 1796792221.1827078,
+    "seen": 1796792408.1724231,
+    "ast_hash": "db093da7e9fe244271507df91bd9b511",
     "semantic_hash": ""
   },
   "alfred-mcp/package-lock.json": {

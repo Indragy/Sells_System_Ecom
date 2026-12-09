@@ -5,7 +5,7 @@
 > O resultado mostra como o Alfred se comporta **neste cenário sintético**. Não é prova de
 > resultado em cliente.
 
-Reproduzir (≈10 s):
+Reproduzir (≈1 min no total):
 
 ```bash
 python simulacao/gerar_loja.py
@@ -19,142 +19,164 @@ python simulacao/comparar.py
 python simulacao/comparar.py --pior-prazo
 ```
 
+```bash
+python simulacao/backtest_origens.py
+```
+
+## 0. Correção da primeira versão deste relatório (07/12)
+
+A primeira versão media o erro da previsão com a coluna `previsao_demanda_diaria`.
+Essa coluna é a previsão **crua**. A taxa que o Alfred usa de fato na compra é
+`velocidade_referencia`, já com piso e teto. Com a taxa certa, o retrato mudou:
+
+- **Antes (errado):** "o Alfred prevê cerca de 21% abaixo do real em dezembro".
+- **Certo:** o Alfred comprava **12% acima** do real, com erro de 32,7% contra 23,9% da média móvel.
+
+A simulação de estoque (venda perdida e capital parado) já usava a quantidade sugerida
+de verdade e estava certa. Ela também não passava o calendário comercial, que a API passa.
+Agora passa.
+
 ## 1. O cenário
 
 | Item | Valor |
 |---|---|
-| SKUs | 150, de 4 categorias (Eletrônicos, Casa, Moda, Beleza) |
+| SKUs | 150, de 4 categorias |
 | Canais | Mercado Livre 55%, Shopee 30%, Site próprio 15% |
-| Histórico enviado ao Alfred | 01/12/2025 a 30/11/2026: 89.135 linhas de pedido |
-| Data da análise | 01/12/2026 |
-| Gabarito (fora das planilhas) | demanda real diária, incluindo a venda perdida e os 60 dias seguintes (Natal incluído) |
-| Fornecedores | 4. Alfa: 12 dias. Gama: 7 dias. Beta: 25 dias, até 45. Delta: 30 dias, até 50. Todos com MOQ e caixa fechada |
-| Demanda | Tendência, semana, mês por categoria, Black Friday ×3, Natal ×1,8, Dia das Mães ×1,7 (Moda e Beleza), ruído binomial negativo |
+| Histórico enviado | 01/12/2025 a 30/11/2026: 89.135 linhas de pedido |
+| Data da análise | 01/12/2026, e mais 6 datas no backtest |
+| Gabarito (fora das planilhas) | demanda real diária, incluindo a venda perdida e os 60 dias seguintes |
+| Fornecedores | Alfa: 12 dias. Gama: 7 dias. Beta: 25 dias, até 45. Delta: 30 dias, até 50. Todos com pedido mínimo e caixa fechada |
+| Demanda | Tendência, semana, mês por categoria, Black Friday ×3, Natal ×1,8, Dia das Mães ×1,7, ruído |
 
 Casos difíceis:
 
-- 22 SKUs intermitentes (15%);
-- 10 SKUs novos (10 a 28 dias de vida);
-- 20 SKUs com ruptura no histórico (venda observada 0, demanda real > 0);
+- 22 SKUs intermitentes;
+- 10 SKUs novos;
+- 20 SKUs com ruptura no histórico;
 - 5 SKUs zerados hoje;
-- 3 promoções (×3 por 7 dias, depois ×0,6 por 14 dias);
-- 8 SKUs com 15–25% de devolução.
+- 3 promoções com pico e queda;
+- 8 SKUs com devolução alta.
 
 Sujeira nas planilhas:
 
-- separador `;`;
-- colunas com nomes variados ("Data da Venda", "Cód. Produto", "Qtde", "Situação Pedido"…);
+- separador `;` e colunas com nomes variados;
 - datas em 3 formatos;
-- preço com "R$ 1.234,56" e com vírgula;
+- preço com "R$ 1.234,56";
 - linhas em branco;
-- 179 pedidos exportados duas vezes;
-- 9 SKUs duplicados no estoque;
+- 179 pedidos duplicados;
+- SKU repetido no estoque;
 - pedidos cancelados e devolvidos.
 
-## 2. A planilha suja entrou?
+**A planilha suja entrou inteira.** As 17 colunas foram reconhecidas. Os duplicados, os
+cancelados e os devolvidos saíram, com aviso de cada um. A análise leva ~3 s.
 
-**Sim, inteira.** O Alfred:
+## 2. O que estava errado e foi corrigido no Alfred (09/12)
 
-- reconheceu as 17 colunas com nomes diferentes e avisou cada uma;
-- leu os 3 formatos de data e o "R$ 1.234,56";
-- descartou os 179 pedidos duplicados e os 9 SKUs repetidos no estoque, e avisou;
-- tirou 4.708 pedidos cancelados ou devolvidos;
-- ignorou as linhas em branco.
+| # | Defeito encontrado na simulação | Correção |
+|---|---|---|
+| 1 | A Black Friday dos últimos 7 dias virava "alta sustentada" em 100 dos 150 SKUs e inflava a taxa de compra | O piso (média de 7/14/30 dias) ignora os dias de evento do calendário |
+| 2 | O piso da média recente atropelava o Croston nos intermitentes: erro de 126% | Croston sem piso e sem evento herdado da categoria |
+| 3 | Um evento só entrava se a data da análise já estivesse dentro dele: quem compra em 01/12 comprava sem o Natal | O evento entra pela fração do horizonte da compra que ele ocupa, depois do piso e do teto |
+| 4 | O estoque de segurança de SKU novo com prazo longo chegava a 130 dias de venda | Teto de 1,65 × demanda × √(prazo máximo) |
 
-Nenhuma linha válida se perdeu. A análise dos 150 SKUs levou ~3 s.
+Arquivos: `src/analysis.py`, `src/forecast.py` e o teste novo em `tests/test_analysis.py`.
+Os 734 testes passam.
 
-## 3. Resultado: decisão única em 01/12, 60 dias de demanda real
+## 3. Resultado em 01/12: decisão única, 60 dias de demanda real
 
 Como foi a comparação:
 
-- **Previsão.** Comparamos a previsão dos próximos 30 dias com a demanda real.
+- **Erro:** a taxa de compra × 30 contra a demanda real dos 30 dias seguintes.
   - WAPE = Σ|previsto − real| / Σ real.
-  - Viés = Σ(previsto − real) / Σ real. Um viés negativo quer dizer que a previsão ficou abaixo do real.
-- **Estoque.** Simulamos dia a dia, com o mesmo estoque inicial e o mesmo fornecedor.
+  - Viés negativo quer dizer previsão abaixo do real.
+- **Estoque:** simulação dia a dia, com o mesmo estoque inicial e o mesmo fornecedor.
   - O pedido chega no prazo **real**.
   - O estoque em trânsito chega no dia 5.
-- **Média móvel (MM28).** É a média das vendas válidas dos últimos 28 dias.
-  - Usa a mesma regra de compra do Alfred, mas **sem estoque de segurança**.
+- **MM28:** média das vendas válidas dos últimos 28 dias, com a mesma regra de compra, **sem
+  estoque de segurança**.
 
-| Grupo | SKUs | WAPE Alfred | WAPE MM28 | Viés Alfred | Viés MM28 | Venda perdida Alfred (un / margem R$) | Venda perdida MM28 (un / margem R$) | Compra Alfred R$ | Compra MM28 R$ | Parado no dia 60, Alfred R$ | Parado no dia 60, MM28 R$ |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| **TOTAL** | 150 | **29,5%** | **23,9%** | −21,7% | −20,1% | 14.421 / 1,67 mi | 18.908 / 2,13 mi | **1,76 mi** | **0,42 mi** | **1,41 mi** | **0,45 mi** |
-| Regular | 82 | 24,8% | 17,2% | −24,7% | −15,3% | 6.368 / 570 mil | 8.468 / 700 mil | 358 mil | 126 mil | 341 mil | 239 mil |
-| Intermitente | 22 | **60,6%** | 95,0% | +7,4% | +31,1% | 246 / 28 mil | 367 / 40 mil | 38 mil | 9 mil | 68 mil | 52 mil |
-| Novo (<30 dias) | 10 | 37,9% | 19,0% | +28,4% | −8,3% | 1.374 / 146 mil | 2.556 / 308 mil | **979 mil** | 74 mil | **878 mil** | 85 mil |
-| Ruptura no histórico | 20 | 29,5% | 22,8% | −29,5% | −20,3% | 1.298 / 106 mil | 1.672 / 151 mil | 103 mil | 15 mil | 75 mil | 28 mil |
-| Ruptura hoje (estoque 0) | 5 | **41,2%** | 62,1% | −41,2% | −62,1% | 3.910 / 661 mil | 4.500 / 760 mil | 261 mil | 191 mil | 0 | 0 |
-| Promoção pico+queda | 3 | 27,8% | 17,8% | −27,8% | −17,8% | 66 / 8 mil | 66 / 8 mil | 0 | 0 | 21 mil | 21 mil |
-| Devolução alta | 8 | 38,6% | 31,5% | −38,6% | −31,5% | 1.159 / 147 mil | 1.279 / 167 mil | 23 mil | 8 mil | 23 mil | 23 mil |
-| Fornecedor com prazo variável | 62 | 30,2% | 23,2% | −21,5% | −18,5% | 5.547 / 557 mil | 7.687 / 781 mil | 1,39 mi | 0,28 mi | 1,08 mi | 0,17 mi |
+| Total (150 SKUs) | Alfred antes | **Alfred depois** | MM28 |
+|---|---|---|---|
+| Erro (WAPE) | 32,7% | **17,0%** | 23,9% |
+| Viés | +12,0% | **−1,4%** | −20,1% |
+| Venda perdida (un) | 14.421 | **13.834** | 18.873 |
+| Margem perdida | R$ 1,67 mi | **R$ 1,51 mi** | R$ 2,13 mi |
+| Compra no dia 1 | R$ 1,76 mi | **R$ 1,03 mi** | R$ 0,44 mi |
+| Estoque parado no dia 60 | R$ 1,41 mi | **R$ 0,57 mi** | R$ 0,46 mi |
 
-Os grupos se sobrepõem: um SKU pode estar em mais de um. O prazo real sorteado foi de 28 dias para a Beta e 30 para a Delta.
+Alfred depois das correções, por grupo (os grupos se sobrepõem):
 
-**Teste de estresse: os fornecedores variáveis entregam no prazo máximo** (45 e 50 dias), com `--pior-prazo`.
+| Grupo | SKUs | WAPE Alfred | WAPE MM28 | Viés Alfred | Viés MM28 | Venda perdida Alfred / MM28 (un) | Parado no dia 60, Alfred / MM28 |
+|---|---|---|---|---|---|---|---|
+| Regular | 82 | **13,1%** | 17,2% | +4,1% | −15,3% | 6.713 / 8.468 | R$ 319 mil / R$ 239 mil |
+| Intermitente | 22 | **68,2%** | 95,0% | −19,0% | +31,1% | 265 / 338 | R$ 67 mil / R$ 66 mil |
+| Novo (<30 dias) | 10 | 29,4% | **19,0%** | −3,4% | −8,3% | 1.520 / 2.550 | R$ 90 mil / R$ 85 mil |
+| Ruptura no histórico | 20 | **11,4%** | 22,8% | +0,1% | −20,3% | 1.165 / 1.672 | R$ 33 mil / R$ 28 mil |
+| Ruptura hoje (estoque 0) | 5 | **28,2%** | 62,1% | −28,2% | −62,1% | 2.922 / 4.500 | R$ 19 mil / 0 |
+| Promoção pico+queda | 3 | **9,3%** | 17,8% | +4,4% | −17,8% | 66 / 66 | R$ 21 mil / R$ 21 mil |
+| Devolução alta | 8 | **23,0%** | 31,5% | −13,9% | −31,5% | 1.183 / 1.279 | R$ 23 mil / R$ 23 mil |
+| Fornecedor com prazo variável | 64 | **14,8%** | 23,5% | −4,8% | −18,7% | 5.525 / 7.657 | R$ 279 mil / R$ 185 mil |
+
+**Teste de estresse: os fornecedores variáveis entregam no prazo máximo** (45 e 50 dias).
 
 | | Alfred | MM28 |
 |---|---|---|
-| Venda perdida | 16.751 un / R$ 1,90 mi | 19.729 un / R$ 2,21 mi |
-| Parado no dia 60 | R$ 1,63 mi | R$ 0,53 mi |
+| Venda perdida | 16.116 un / R$ 1,74 mi | 19.699 un / R$ 2,21 mi |
+| Parado no dia 60 | R$ 0,80 mi | R$ 0,55 mi |
 
-## 4. O que isso diz (leitura de compras)
+## 4. Backtest em 7 datas de análise (`backtest_origens.py`)
 
-1. **A previsão do Alfred erra mais que uma média móvel simples.**
-   - O WAPE total foi 29,5% contra 23,9%.
-   - Nos SKUs regulares foi 24,8% contra 17,2%.
-   - Isso repete o backtest anterior (`avaliacao_comercial/`): a média aparada com tendência não ganha da MM28 quando a venda é estável.
-2. **As duas previsões ficaram ~20% abaixo do real em dezembro.** O Natal fica de fora pelas mesmas razões do backtest:
-   - o fator de evento só entra quando a data da análise já está dentro da janela do evento (13 a 24/12);
-   - a janela de 180 dias nunca aplica sazonalidade anual.
+| Data da análise | WAPE Alfred antes | **WAPE Alfred depois** | WAPE MM28 | Viés Alfred depois | Viés MM28 |
+|---|---|---|---|---|---|
+| 01/03 | 18,9% | **18,3%** | 20,2% | −4,9% | −16,5% |
+| 20/04 (Dia das Mães no horizonte) | 24,6% | **24,7%** | 27,4% | −11,6% | −22,8% |
+| 01/07 | 16,6% | **16,7%** | 17,6% | −1,4% | −3,5% |
+| 01/09 | 18,6% | 18,0% | **15,1%** | +1,8% | −7,5% |
+| 01/11 (Black Friday no horizonte) | 36,2% | **35,9%** | 41,0% | −35,3% | −40,2% |
+| 15/11 | 38,8% | **36,2%** | 41,4% | −35,8% | −40,6% |
+| 01/12 (Natal no horizonte) | 32,7% | **17,0%** | 23,9% | −1,4% | −20,1% |
+| **Média** | 26,6% | **23,8%** | 26,7% | | |
 
-   Quem decide compra em 01/12 compra pouco para o Natal.
-3. **Onde o Alfred ganha de verdade:**
-   - **Intermitente** (Croston): WAPE 61% contra 95%, e um viés quase nulo.
-   - **Ruptura hoje**: ele corrige parte da venda zerada. O viés foi −41% contra −62%.
-4. **Ele perde 24% menos venda** (14,4 mil contra 18,9 mil unidades, R$ 467 mil a mais de margem preservada). O motivo é o estoque de segurança, não a previsão. Para isso:
-   - compra 4,2× mais (R$ 1,76 mi contra R$ 0,42 mi);
-   - termina com 3,1× mais capital parado (R$ 1,41 mi contra R$ 0,45 mi).
+## 5. Leitura de compras
 
-   Cada R$ 1 de margem salva custou ~R$ 2 a mais de estoque no dia 60.
-5. **Bug de dinheiro: SKU novo com prazo longo.**
-   - Sem histórico, o estoque de segurança cai no método "pico de demanda" e explode com o prazo.
-   - Exemplo: o LJ0123 vende ~17 un/dia, tem estoque de segurança de 2.304 un (≈130 dias) e uma compra sugerida de R$ 263 mil.
-   - Os 10 SKUs novos concentram **R$ 878 mil dos R$ 1,41 mi parados** (62%).
-   - Correção sugerida, fora deste escopo: limitar o estoque de segurança de SKU novo a N dias de venda, ou pedir confirmação humana quando ele passar de X dias.
-6. **Promoção:**
-   - Nenhum dos dois métodos comprou; havia estoque.
-   - As duas previsões ficaram ~20–28% abaixo: a queda pós-promo terminou antes da análise, e o Natal pesa mais.
-   - O caso pico+queda não foi bem testado aqui, porque as 3 promoções caíram longe da data da análise.
-7. **Devolução:**
-   - O Alfred exclui as vendas devolvidas da velocidade.
-   - Contra a demanda **líquida** (o que não volta), o viés foi −23,9%; a MM28 ficou em −15,1%.
-   - Contra a demanda bruta, foi −38,6%.
-   - Isso só está certo se o item devolvido volta vendável ao estoque. O Alfred não pergunta isso.
-8. **Prazo variável:** com o prazo máximo, o Alfred perde 2.330 unidades a mais e a MM28, 821 a mais. Mesmo assim, o Alfred continua perdendo menos no total.
+1. **A taxa de compra do Alfred agora ganha da média móvel em 6 de 7 datas** (erro médio de 23,8%
+   contra 26,7%). Perde só em 01/09, por 3 pontos.
+2. **O Natal entra quando a data da análise é 01/12**: viés de −1% contra −20%. O efeito vem do
+   Natal de 2025, que está no histórico.
+3. **A Black Friday (01/11) e o Dia das Mães (20/04) ainda ficam de fora**: viés de −35% e −12%.
+   O histórico simulado começa em 12/2025 e não tem a ocorrência anterior desses eventos. O
+   Alfred não inventa o efeito e avisa que não há histórico. **Com 2 anos de vendas, isso
+   funciona.** Com 12 meses ou menos, o lojista precisa informar o reforço à mão.
+4. **Ele perde 27% menos venda que a MM28** (R$ 620 mil a mais de margem preservada) e deixa
+   R$ 110 mil a mais parado no dia 60. Cada R$ 1 a mais de estoque parado preservou ~R$ 5,6 de
+   margem. Antes das correções, essa troca era de R$ 1 para R$ 0,5.
+5. **SKU novo:** o estoque parado desses SKUs caiu de R$ 878 mil para R$ 90 mil. O erro (29%)
+   ainda é pior que o da MM28 (19%): com menos de 30 dias, a previsão robusta tem pouco dado.
+6. **Devolução:** contra a demanda líquida (o que não volta), o viés foi +6,7%; a MM28 ficou em
+   −15,1%. Isso só está certo se o item devolvido volta vendável ao estoque. O Alfred não
+   pergunta isso.
 
-## 5. Veredito (sobre dados simulados)
+## 6. O que ainda falta
 
-| Pergunta | Resposta |
+| Item | Situação |
 |---|---|
-| Aguenta planilha suja de lojista? | **Sim.** Foi o melhor resultado do teste. |
-| Prevê melhor que uma média móvel? | **Não**, exceto em intermitentes e SKUs zerados hoje. |
-| Evita ruptura? | **Em parte.** Perde 24% menos venda, mas ainda erra o Natal (−21% de viés). |
-| Evita estoque parado? | **Não.** Deixa 3× mais capital parado, 62% dele em SKUs novos. |
-| Pode ir para cliente decidir compra sozinho? | **Não**, sem antes: (a) limitar o estoque de segurança de SKU novo; (b) aplicar o evento futuro (Natal) na previsão feita antes da janela; (c) usar sazonalidade anual quando houver 12 meses. |
+| Sazonalidade anual (mês a mês) | **Não feito.** Com 12 meses não há como separar sazonalidade de tendência. Com 24 meses, o efeito dos eventos já entra pelo calendário |
+| Escolher o método por SKU pelo menor erro recente | **Não feito.** Depois das correções, o Alfred já ganha da MM28 na média; fica para quando houver dado real |
+| Tendência só quando for estatisticamente significativa | **Não feito.** O piso e o teto já limitam o efeito |
+| Reforço manual de evento quando não há histórico | **Não feito.** É a próxima correção de maior valor (Black Friday em loja com menos de 1 ano) |
 
-## 6. Limites deste teste
+## 7. Limites deste teste
 
-- É **uma decisão única** com 60 dias, não uma revisão contínua. Na vida real o lojista
-  repediria no meio do caminho, o que reduz a ruptura dos dois métodos.
-- A MM28 não tem estoque de segurança. Por isso ela perde mais venda por construção, e a
-  comparação justa de ruptura fica entre "Alfred" e "MM28 + algum estoque de segurança",
-  que não foi rodada.
-- O prazo real é **um sorteio** por fornecedor (o estresse cobre o pior caso).
-- O "em trânsito" chega no dia 5 por premissa; a planilha não traz data.
-- Uma única semente. Outras sementes mudam os números; a direção dos achados 1, 3, 4 e 5
-  deve se manter, mas isso não foi verificado.
-- Gerador e gabarito foram escritos pela mesma pessoa que conhece o Alfred: há risco de o
-  cenário favorecer ou punir comportamentos conhecidos.
+- Uma única semente e uma loja simulada. Outras sementes mudam os números; a direção não foi
+  verificada.
+- A decisão de compra é única, sem recompra no meio do caminho.
+- A MM28 não tem estoque de segurança, então perde mais venda por construção.
+- O prazo real é um sorteio por fornecedor; o estresse cobre o pior caso.
+- No backtest de várias datas, o estoque informado é o de 01/12 (afeta só a censura de ruptura).
+- O gerador e o gabarito foram escritos por quem conhece o Alfred: há risco de o cenário
+  favorecer ou punir comportamentos conhecidos.
+- `avaliacao_comercial/backtest_previsao.py` mede a previsão crua, sem piso, teto nem evento do
+  horizonte, e não foi refeito.
 
 Arquivos (em `simulacao/dados/`, fora do git, recriados pela semente):
 
