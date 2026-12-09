@@ -12,6 +12,8 @@ FERRAMENTAS_BASE = (
     "ajustar_teto_orcamento",
     "calcular_preco_venda",
     "informar_promocao_planejada",
+    "informar_reforco_evento",
+    "consultar_skus",
     # Fase II: contas que qualquer modo pode precisar (a IA chama; o Python calcula).
     "analisar_anuncios",
     "metricas_anuncios",

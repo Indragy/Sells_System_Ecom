@@ -348,6 +348,19 @@ def _executar_ferramenta_chat(nome: str, entrada: dict, payload_atual: dict | No
         )
         return mensagem, payload_atualizado
 
+    if nome == "consultar_skus":
+        if payload_atual is None:
+            return "Não há plano de compras no contexto ainda.", payload_atual
+        alvos = {str(a).strip().lower() for a in (entrada.get("skus_ou_categoria") or [])}
+        achados = [
+            s
+            for s in payload_atual.get("skus") or []
+            if s.get("sku", "").lower() in alvos or (s.get("categoria") or "").lower() in alvos
+        ][:20]
+        if not achados:
+            return "Nenhum SKU ou categoria com esse nome no plano atual.", payload_atual
+        return _bloco_dados_nao_confiaveis({"skus_detalhe": achados}), payload_atual
+
     if nome == "informar_reforco_evento":
         if payload_atual is None:
             return "Não há plano de compras no contexto ainda — não há o que ajustar.", payload_atual
