@@ -9,6 +9,7 @@ import pandas as pd
 from fastapi import APIRouter, Body, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import JSONResponse, Response
 
+import cota_ia
 from ai_report import (
     NOMES_DOCUMENTOS,
     _construir_doc_backtest,
@@ -333,13 +334,24 @@ def report(authorization: str | None = Header(default=None)) -> JSONResponse:
         dados.vendas, dados.estoque, dados.fornecedores, hoje=hoje, eventos_comerciais=EVENTOS_COMERCIAIS
     )
 
+    # O relatório gasta até MAX_TOKENS_RESPOSTA de saída: reserva o dobro da
+    # estimativa do chat e fica cobrado pelo pior caso (esta rota não mede o uso real).
+    reserva_ia = 2 * cota_ia.estimativa_reserva_usd()
+    if not cota_ia.reservar(usuario.tenant_id, reserva_ia):
+        return JSONResponse(
+            {"erro": "O limite diário de uso da inteligência artificial foi atingido. Tente de novo amanhã."},
+            status_code=429,
+        )
     try:
         markdown = gerar_relatorio_markdown(resultado, hoje)
     except Exception as exc:  # noqa: BLE001 — falha aqui é registrada e nunca derruba o fluxo principal
+        cota_ia.ajustar(usuario.tenant_id, reserva_ia, 0)
         registrar("erro", "relatorio_ia_falhou", excecao=exc, usuario=usuario.id)
         return JSONResponse(
             {"erro": "A inteligência artificial não respondeu agora. Tente de novo em instantes."}, status_code=502
         )
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        cota_ia.ajustar(usuario.tenant_id, reserva_ia, 0)  # modo simulado: não gastou nada
 
     return JSONResponse(
         {

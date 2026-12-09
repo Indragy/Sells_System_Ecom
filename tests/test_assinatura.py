@@ -359,3 +359,21 @@ def test_assinatura_de_outro_plano_nao_libera_acesso(banco):
     assert _enviar_webhook(outro, _assinar(outro)).status_code == 200
     assinatura._cache.clear()
     assert assinatura.acesso_liberado("empresa-a") == (False, "plano_invalido")
+
+
+# --- Teto de IA por plano (price_id da assinatura) --------------------------
+
+
+def test_teto_de_ia_vem_do_plano_e_report_responde_429_quando_estoura(banco, monkeypatch):
+    import cota_ia
+
+    cota_ia.limpar()
+    corpo = _evento_assinatura("customer.subscription.created", "active")
+    assert _enviar_webhook(corpo, _assinar(corpo)).status_code == 200
+    monkeypatch.setenv("ALFRED_TETO_IA_POR_PRICE", '{"price_mensal": 0.05, "price_pro": 1.0}')
+    monkeypatch.setenv("ALFRED_RESERVA_IA_USD", "0.10")
+    assert cota_ia.teto_diario_usd("empresa-a") == 0.05  # plano da assinatura
+    assert cota_ia.teto_diario_usd("empresa-sem-plano") == 2.0  # sem plano: teto padrão
+    resposta = _cliente().get("/api/report", headers=A)
+    assert resposta.status_code == 429, resposta.text
+    assert cota_ia.gasto_hoje("empresa-a") == 0  # a reserva negada foi desfeita

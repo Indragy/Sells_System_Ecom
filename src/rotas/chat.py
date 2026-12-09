@@ -214,6 +214,12 @@ async def chat(
             )
 
     uso_ia: dict = {}
+    # Reserva a cota ANTES de chamar a IA; o finally troca pela conta real
+    # (ou devolve tudo, se a IA nem rodou ou deu erro).
+    reserva_ia = cota_ia.estimativa_reserva_usd()
+    ia_liberada = cota_ia.reservar(usuario.tenant_id, reserva_ia)
+    if not ia_liberada:
+        reserva_ia = 0.0
     try:
         reply, documentos, periodo_solicitado, payload = gerar_resposta_chat(
             message,
@@ -222,7 +228,7 @@ async def chat(
             historico,
             uso=uso_ia,
             prazo=prazo_ia,
-            permitir_ia=not cota_ia.excedeu(usuario.tenant_id),
+            permitir_ia=ia_liberada,
             empresa=usuario.tenant_id,
             modo=modo_alfred,
             perfil=perfil_ativo,
@@ -249,6 +255,8 @@ async def chat(
             },
             status_code=500,
         )
+    finally:
+        cota_ia.ajustar(usuario.tenant_id, reserva_ia, uso_ia.get("custo_estimado_usd"))
     # payload pode ter sido atualizado aqui (ex.: a IA chamou a ferramenta
     # ajustar_teto_orcamento) — reatribuído de propósito, para o
     # analysis_context devolvido ao fim desta função (e o painel no
@@ -312,7 +320,6 @@ async def chat(
     # servidor e na resposta, para o dono acompanhar o gasto por relatório.
     if uso_ia:
         registrar("info", "uso_ia", usuario=usuario.id, **uso_ia)
-        cota_ia.registrar_gasto(usuario.tenant_id, uso_ia.get("custo_estimado_usd"))
 
     return JSONResponse(
         {
