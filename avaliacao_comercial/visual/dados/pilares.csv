@@ -1,0 +1,29 @@
+pilar,subcriterio,status,nota,meta_venda,origem,fonte
+Aprendizado,,,3,7,LIDO,01_analise_4_pilares.md (07/12/2026)
+Aprendizado,Demanda base (média aparada),FUNCIONA,10,7,HIPOTESE,"status LIDO em forecast.py:194-205; nota pela regra FUNCIONA=10, PARCIAL=5, FALHA/NÃO ENCONTRADO=0"
+Aprendizado,Tendência sem teste de significância,PARCIAL,5,7,HIPOTESE,"status LIDO em forecast.py:208-240; nota pela regra FUNCIONA=10, PARCIAL=5, FALHA/NÃO ENCONTRADO=0"
+Aprendizado,Sazonalidade anual (nunca entra na compra),FALHA,0,7,HIPOTESE,"status LIDO em forecast.py:49, :713-715; nota pela regra FUNCIONA=10, PARCIAL=5, FALHA/NÃO ENCONTRADO=0"
+Aprendizado,Datas comerciais só com 'hoje' na janela,PARCIAL,5,7,HIPOTESE,"status LIDO em forecast.py:375-388; nota pela regra FUNCIONA=10, PARCIAL=5, FALHA/NÃO ENCONTRADO=0"
+Aprendizado,Venda intermitente (Croston SBA),FUNCIONA,10,7,HIPOTESE,"status LIDO em forecast.py:456-500; nota pela regra FUNCIONA=10, PARCIAL=5, FALHA/NÃO ENCONTRADO=0"
+Aprendizado,Feedback muda a próxima recomendação,NAO_ENCONTRADO,0,7,HIPOTESE,"status LIDO em 01_analise_4_pilares.md §1.1; nota pela regra FUNCIONA=10, PARCIAL=5, FALHA/NÃO ENCONTRADO=0"
+Aprendizado,Backtest automático por cliente,PARCIAL,5,7,HIPOTESE,"status LIDO em rotas/analises.py:132; nota pela regra FUNCIONA=10, PARCIAL=5, FALHA/NÃO ENCONTRADO=0"
+Orquestração,,,6,7,LIDO,01_analise_4_pilares.md (07/12/2026)
+Orquestração,"Cálculo determinístico, IA só explica",FUNCIONA,10,7,HIPOTESE,"status LIDO em test_pi08; nota pela regra FUNCIONA=10, PARCIAL=5, FALHA/NÃO ENCONTRADO=0"
+Orquestração,Ferramenta fora do modo recusada,FUNCIONA,10,7,HIPOTESE,"status LIDO em ai_report.py:597-598; nota pela regra FUNCIONA=10, PARCIAL=5, FALHA/NÃO ENCONTRADO=0"
+Orquestração,Degrada sem 500 na falha da IA,FUNCIONA,10,7,HIPOTESE,"status LIDO em test_ia_fora_do_ar_429...; nota pela regra FUNCIONA=10, PARCIAL=5, FALHA/NÃO ENCONTRADO=0"
+Orquestração,Fila assíncrona,NAO_ENCONTRADO,0,7,HIPOTESE,"status LIDO em rotas/chat.py:57; nota pela regra FUNCIONA=10, PARCIAL=5, FALHA/NÃO ENCONTRADO=0"
+Orquestração,Contexto enxuto para a IA,FALHA,0,7,HIPOTESE,"status LIDO em ia_prompts.py:433-439 (corrigido em 09/12, não reavaliado); nota pela regra FUNCIONA=10, PARCIAL=5, FALHA/NÃO ENCONTRADO=0"
+Orquestração,Versão do prompt no rastro,NAO_ENCONTRADO,0,7,HIPOTESE,"status LIDO em 01_analise_4_pilares.md §1.2; nota pela regra FUNCIONA=10, PARCIAL=5, FALHA/NÃO ENCONTRADO=0"
+Orquestração,Regressão automática de qualidade,PARCIAL,5,7,HIPOTESE,"status LIDO em eval/fase2; nota pela regra FUNCIONA=10, PARCIAL=5, FALHA/NÃO ENCONTRADO=0"
+Memória,,,5,7,LIDO,01_analise_4_pilares.md (07/12/2026)
+Memória,Conversa de curto prazo,FUNCIONA,10,7,HIPOTESE,"status LIDO em ai_report.py:361-375; nota pela regra FUNCIONA=10, PARCIAL=5, FALHA/NÃO ENCONTRADO=0"
+Memória,Análise assinada (pesada),PARCIAL,5,7,HIPOTESE,"status LIDO em contexto_assinado.py; nota pela regra FUNCIONA=10, PARCIAL=5, FALHA/NÃO ENCONTRADO=0"
+Memória,Dados por empresa (cofre),FUNCIONA,10,7,HIPOTESE,"status LIDO em dados_empresa.py, cofre.py; nota pela regra FUNCIONA=10, PARCIAL=5, FALHA/NÃO ENCONTRADO=0"
+Memória,Isolamento no Supabase real,PARCIAL,5,7,HIPOTESE,"status LIDO em G1 não verificado; nota pela regra FUNCIONA=10, PARCIAL=5, FALHA/NÃO ENCONTRADO=0"
+Memória,Detecção de parâmetro velho,NAO_ENCONTRADO,0,7,HIPOTESE,"status LIDO em parametros_financeiros.py; nota pela regra FUNCIONA=10, PARCIAL=5, FALHA/NÃO ENCONTRADO=0"
+Conhecimento,,,5,7,LIDO,01_analise_4_pilares.md (07/12/2026)
+Conhecimento,Regra de reposição (10/11 casos),FUNCIONA,10,7,HIPOTESE,"status LIDO em conferencia_compras.py; nota pela regra FUNCIONA=10, PARCIAL=5, FALHA/NÃO ENCONTRADO=0"
+Conhecimento,Base RAG revisada por especialista,NAO_ENCONTRADO,0,7,HIPOTESE,"status LIDO em knowledge/*.md; nota pela regra FUNCIONA=10, PARCIAL=5, FALHA/NÃO ENCONTRADO=0"
+Conhecimento,Taxas de canal preenchidas e datadas,FALHA,0,7,HIPOTESE,"status LIDO em parametros_financeiros.json:2; nota pela regra FUNCIONA=10, PARCIAL=5, FALHA/NÃO ENCONTRADO=0"
+Conhecimento,Fiscal validado por contador,NAO_ENCONTRADO,0,7,HIPOTESE,"status LIDO em nucleo_financeiro.py:336-343; nota pela regra FUNCIONA=10, PARCIAL=5, FALHA/NÃO ENCONTRADO=0"
+Conhecimento,Calendário comercial,FUNCIONA,10,7,HIPOTESE,"status LIDO em data/calendario_comercial.json; nota pela regra FUNCIONA=10, PARCIAL=5, FALHA/NÃO ENCONTRADO=0"

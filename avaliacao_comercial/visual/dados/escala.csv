@@ -1,0 +1,7 @@
+assinantes,mrr_brl,custo_ia_brl,infra_brl,suporte_brl,taxa_pagamento_brl,margem_bruta_brl,margem_bruta_pct,primeiro_gargalo,origem_gargalo,fonte_gargalo,origem,fonte
+100,21700,5427,600,2850,905,11918,54.9,"Tempo de 60 s e 4,5 MB por requisição, sem fila",MEDIDO,25 simultâneos: p95 87 s (carga.csv),HIPOTESE,mix 30% Pro; custos por conta de 03_unit_economics.csv; infra 05_plano_escala: R$ 400-800
+1000,217000,54272,5500,28500,9048,119680,55.2,Conexões do banco e jobs simultâneos,HIPOTESE,"05_plano_escala, degrau 2",HIPOTESE,mix 30% Pro; custos por conta de 03_unit_economics.csv; infra 05_plano_escala: R$ 3-8 mil
+3000,651000,162816,30000,85500,27144,345540,53.1,Tempo de função para lojas grandes; custo de banco,HIPOTESE,"05_plano_escala, degrau 3",HIPOTESE,mix 30% Pro; custos por conta de 03_unit_economics.csv; infra 05_plano_escala: R$ 20-40 mil
+10000,2170000,542720,100000,285000,90480,1151800,53.1,Limite de tokens por minuto da API de IA,HIPOTESE,não estudado nos relatórios,HIPOTESE,mix 30% Pro; custos por conta de 03_unit_economics.csv; infra extrapolado: R$ 10/conta
+15000,3255000,814080,150000,427500,135720,1727700,53.1,"Cotas de Redis e do banco (comandos, linhas)",HIPOTESE,não estudado nos relatórios,HIPOTESE,mix 30% Pro; custos por conta de 03_unit_economics.csv; infra extrapolado: R$ 10/conta
+50000,10850000,2713600,500000,1425000,452400,5759000,53.1,Suporte humano e dependência de um provedor de IA,HIPOTESE,não estudado nos relatórios,HIPOTESE,mix 30% Pro; custos por conta de 03_unit_economics.csv; infra extrapolado: R$ 10/conta

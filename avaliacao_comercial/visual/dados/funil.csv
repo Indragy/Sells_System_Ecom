@@ -1,0 +1,7 @@
+etapa,nome,pessoas_pct,abandono_provavel,origem,origem_abandono,fonte
+1,Criar conta (e-mail e senha),,confirmação de e-mail,NAO_VERIFICADO,HIPOTESE,fluxo LIDO em public/auth.js:187; conversão sem medição
+2,Cartão no checkout do Stripe,,cartão antes de ver valor,NAO_VERIFICADO,HIPOTESE,fluxo LIDO em assinatura.py:141-143; conversão sem medição
+3,Baixar modelos de planilha,,,NAO_VERIFICADO,,"fluxo LIDO em /modelos/{vendas,estoque,fornecedores}.csv; conversão sem medição"
+4,Exportar vendas e estoque do ERP,,formato e período,NAO_VERIFICADO,HIPOTESE,fluxo LIDO em 02_portoes_aptidao.md G10; conversão sem medição
+5,Montar planilha de fornecedores à mão,,horas com 100 SKUs (mais provável),NAO_VERIFICADO,HIPOTESE,fluxo LIDO em ingest.py:275-293; conversão sem medição
+6,Enviar e ler a 1ª recomendação,,,NAO_VERIFICADO,,fluxo LIDO em rotas/chat.py:57; conversão sem medição

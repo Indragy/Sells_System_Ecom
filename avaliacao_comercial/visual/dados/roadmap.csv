@@ -1,0 +1,18 @@
+id,item,portao,esforco_dias,dependencia,inicio,fim,responsavel,fase,status,gatilho,origem,fonte
+1,"Previsão sem defeito (tendência, sazonalidade, evento)",G9,3.5,,2026-12-10,2026-12-15,fundador + Claude Code,piloto,a fazer,,HIPOTESE,"04_plano_ficar_apto.md (esforço: ponto médio da faixa; datas em série, 1 pessoa)"
+2,Método por SKU pelo menor erro recente,G9,2,1,2026-12-16,2026-12-17,fundador + Claude Code,piloto,a fazer,,HIPOTESE,"04_plano_ficar_apto.md (esforço: ponto médio da faixa; datas em série, 1 pessoa)"
+3,Investigar divergência de pouco histórico,G9,0.5,,2026-12-18,2026-12-18,fundador + Claude Code,piloto,a fazer,,HIPOTESE,"04_plano_ficar_apto.md (esforço: ponto médio da faixa; datas em série, 1 pessoa)"
+4,Prompt só com resumo,"G4,G5",1.5,,2026-12-21,2026-12-22,fundador + Claude Code,piloto,feito em 09/12,,HIPOTESE,"04_plano_ficar_apto.md (esforço: ponto médio da faixa; datas em série, 1 pessoa)"
+5,"Teto de IA por plano, global e no /api/report",G4,1,4,2026-12-23,2026-12-23,fundador + Claude Code,piloto,feito em 09/12; falha aberta: reforço de evento fura o teto (payload_analise.py:519-520),,HIPOTESE,"04_plano_ficar_apto.md (esforço: ponto médio da faixa; datas em série, 1 pessoa)"
+6,Deploy de preview + rollback documentado,G2,1,,2026-12-24,2026-12-24,fundador,piloto,a fazer,,HIPOTESE,"04_plano_ficar_apto.md (esforço: ponto médio da faixa; datas em série, 1 pessoa)"
+7,Isolamento no Supabase de branch,G1,0.25,6,2026-12-25,2026-12-25,fundador,piloto,a fazer,,HIPOTESE,"04_plano_ficar_apto.md (esforço: ponto médio da faixa; datas em série, 1 pessoa)"
+8,Stripe em modo teste (roteiro completo),G3,1,6,2026-12-28,2026-12-28,fundador,piloto,a fazer,,HIPOTESE,"04_plano_ficar_apto.md (esforço: ponto médio da faixa; datas em série, 1 pessoa)"
+9,"Dados legais, DPO, operadores e DPAs",G8,1,,2026-12-29,2026-12-29,fundador + jurídico,piloto,a fazer,piloto controlado (até 10 contas),HIPOTESE,"04_plano_ficar_apto.md (esforço: ponto médio da faixa; datas em série, 1 pessoa)"
+10,"Resposta enxuta, upload por storage, sem bloquear o loop",G5,3.5,6,2026-12-30,2027-01-04,fundador + Claude Code,venda,a fazer,,HIPOTESE,"04_plano_ficar_apto.md (esforço: ponto médio da faixa; datas em série, 1 pessoa)"
+11,"Sentry, monitor externo e alerta de custo",G7,0.75,6,2027-01-05,2027-01-05,fundador,venda,parcial em 09/12: health com banco e Redis; sem alerta,,HIPOTESE,"04_plano_ficar_apto.md (esforço: ponto médio da faixa; datas em série, 1 pessoa)"
+12,3 chamadas reais + rodada 5 da prova,G6,0.5,4,2027-01-06,2027-01-06,fundador + avaliador,venda,a fazer,,HIPOTESE,"04_plano_ficar_apto.md (esforço: ponto médio da faixa; datas em série, 1 pessoa)"
+13,Backtest em 1 a 3 lojas reais autorizadas,G11,3,"1,2",2027-01-07,2027-01-11,fundador + lojistas,venda,a fazer,,HIPOTESE,"04_plano_ficar_apto.md (esforço: ponto médio da faixa; datas em série, 1 pessoa)"
+14,Teto e preço refeitos com custo real,"G12,G13",0.5,12,2027-01-12,2027-01-12,fundador,venda,a fazer,apto a vender,HIPOTESE,"04_plano_ficar_apto.md (esforço: ponto médio da faixa; datas em série, 1 pessoa)"
+15,Degrau 1: 0 a 100 assinantes,,,14,2027-01-13,2027-07-12,fundador + time do degrau,escala,condicional ao item 14,"churn < 5% por 2 meses, margem ≥ 60%",HIPOTESE,05_plano_escala_100_1000_3000.md (duração de 6 meses: HIPÓTESE)
+16,Degrau 2: 100 a 1.000,,,15,2027-07-13,2028-07-07,fundador + time do degrau,escala,condicional ao item 14,"churn < 3,5%, NRR > 100%, margem ≥ 70%",HIPOTESE,05_plano_escala_100_1000_3000.md (duração de 12 meses: HIPÓTESE)
+17,Degrau 3: 1.000 a 3.000,,,16,2028-07-08,2029-07-03,fundador + time do degrau,escala,condicional ao item 14,LTV/CAC > 3 e payback < 12 meses,HIPOTESE,05_plano_escala_100_1000_3000.md (duração de 12 meses: HIPÓTESE)

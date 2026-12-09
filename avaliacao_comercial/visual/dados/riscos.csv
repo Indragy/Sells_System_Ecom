@@ -1,0 +1,10 @@
+risco,probabilidade,impacto,mitigacao,origem,fonte
+Vazamento entre clientes,2,5,G1 + teste de isolamento em todo deploy,HIPOTESE,"05_plano_escala (baixa=2, média=3, alta=4; crítico=5) e 00_VEREDITO"
+Custo de IA fora do teto,3,4,teto por plano reservado antes da chamada; teto global,HIPOTESE,"05_plano_escala (baixa=2, média=3, alta=4; crítico=5) e 00_VEREDITO"
+Previsão pior que o ERP do cliente,4,5,corrigir G9; backtest da loja no onboarding,HIPOTESE,"05_plano_escala (baixa=2, média=3, alta=4; crítico=5) e 00_VEREDITO"
+Dependência de um canal de aquisição,4,3,testar 2 canais no degrau 1,HIPOTESE,"05_plano_escala (baixa=2, média=3, alta=4; crítico=5) e 00_VEREDITO"
+LGPD incompleta no 1º pagante,3,4,"G8: controlador, DPO, operadores, DPAs",HIPOTESE,"05_plano_escala (baixa=2, média=3, alta=4; crítico=5) e 00_VEREDITO"
+ERP lançar recurso equivalente,4,4,prova por backtest e fluxo completo dentro do Alfred,HIPOTESE,"05_plano_escala (baixa=2, média=3, alta=4; crítico=5) e 00_VEREDITO"
+Instabilidade sob carga (60 s),4,4,fila assíncrona e resposta enxuta (G5),HIPOTESE,"05_plano_escala (baixa=2, média=3, alta=4; crítico=5) e 00_VEREDITO"
+Mudança de API de marketplace/ERP,3,3,adaptadores isolados e testes de contrato,HIPOTESE,"05_plano_escala (baixa=2, média=3, alta=4; crítico=5) e 00_VEREDITO"
+Dependência de um provedor de IA,2,3,o Alfred entrega as contas sem IA; plano de saída,HIPOTESE,"05_plano_escala (baixa=2, média=3, alta=4; crítico=5) e 00_VEREDITO"

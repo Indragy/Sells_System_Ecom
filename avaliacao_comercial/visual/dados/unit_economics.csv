@@ -1,0 +1,110 @@
+plano,cenario,item,valor,origem,fonte
+Essencial,atual_prompt_inteiro,preço,97.0,HIPOTESE,03_unit_economics.csv
+Essencial,atual_prompt_inteiro,custo de IA,215.76,HIPOTESE,03_unit_economics.csv
+Essencial,atual_prompt_inteiro,taxa de pagamento,4.26,LIDO,03_unit_economics.csv
+Essencial,atual_prompt_inteiro,suporte,15.0,HIPOTESE,03_unit_economics.csv
+Essencial,atual_prompt_inteiro,margem bruta,-141.02,HIPOTESE,03_unit_economics.csv
+Essencial,atual_prompt_inteiro,margem bruta %,-145.4,HIPOTESE,03_unit_economics.csv
+Essencial,atual_prompt_inteiro,CAC,300.0,HIPOTESE,03_unit_economics.csv
+Essencial,atual_prompt_inteiro,churn mensal,0.06,HIPOTESE,03_unit_economics.csv
+Essencial,atual_prompt_inteiro,LTV,-2350.0,HIPOTESE,03_unit_economics.csv
+Essencial,atual_prompt_inteiro,LTV/CAC,-7.83,HIPOTESE,03_unit_economics.csv
+Essencial,atual_prompt_inteiro,payback (meses),nunca,HIPOTESE,03_unit_economics.csv
+Essencial,atual_prompt_inteiro,infraestrutura,3.0,HIPOTESE,03_unit_economics.md
+Essencial,atual_prompt_inteiro | pior caso (teto de IA todo dia),preço,97.0,HIPOTESE,03_unit_economics.csv
+Essencial,atual_prompt_inteiro | pior caso (teto de IA todo dia),custo de IA,330.0,HIPOTESE,03_unit_economics.csv
+Essencial,atual_prompt_inteiro | pior caso (teto de IA todo dia),taxa de pagamento,4.26,LIDO,03_unit_economics.csv
+Essencial,atual_prompt_inteiro | pior caso (teto de IA todo dia),suporte,15.0,HIPOTESE,03_unit_economics.csv
+Essencial,atual_prompt_inteiro | pior caso (teto de IA todo dia),margem bruta,-255.26,HIPOTESE,03_unit_economics.csv
+Essencial,atual_prompt_inteiro | pior caso (teto de IA todo dia),margem bruta %,-263.2,HIPOTESE,03_unit_economics.csv
+Essencial,atual_prompt_inteiro | pior caso (teto de IA todo dia),CAC,300.0,HIPOTESE,03_unit_economics.csv
+Essencial,atual_prompt_inteiro | pior caso (teto de IA todo dia),churn mensal,0.06,HIPOTESE,03_unit_economics.csv
+Essencial,atual_prompt_inteiro | pior caso (teto de IA todo dia),LTV,-4254.0,HIPOTESE,03_unit_economics.csv
+Essencial,atual_prompt_inteiro | pior caso (teto de IA todo dia),LTV/CAC,-14.18,HIPOTESE,03_unit_economics.csv
+Essencial,atual_prompt_inteiro | pior caso (teto de IA todo dia),payback (meses),nunca,HIPOTESE,03_unit_economics.csv
+Essencial,atual_prompt_inteiro | pior caso (teto de IA todo dia),infraestrutura,3.0,HIPOTESE,03_unit_economics.md
+Essencial,apos_correcao_prompt,preço,97.0,HIPOTESE,03_unit_economics.csv
+Essencial,apos_correcao_prompt,custo de IA,41.75,HIPOTESE,03_unit_economics.csv
+Essencial,apos_correcao_prompt,taxa de pagamento,4.26,LIDO,03_unit_economics.csv
+Essencial,apos_correcao_prompt,suporte,15.0,HIPOTESE,03_unit_economics.csv
+Essencial,apos_correcao_prompt,margem bruta,32.99,HIPOTESE,03_unit_economics.csv
+Essencial,apos_correcao_prompt,margem bruta %,34.0,HIPOTESE,03_unit_economics.csv
+Essencial,apos_correcao_prompt,CAC,300.0,HIPOTESE,03_unit_economics.csv
+Essencial,apos_correcao_prompt,churn mensal,0.06,HIPOTESE,03_unit_economics.csv
+Essencial,apos_correcao_prompt,LTV,550.0,HIPOTESE,03_unit_economics.csv
+Essencial,apos_correcao_prompt,LTV/CAC,1.83,HIPOTESE,03_unit_economics.csv
+Essencial,apos_correcao_prompt,payback (meses),9.1,HIPOTESE,03_unit_economics.csv
+Essencial,apos_correcao_prompt,infraestrutura,3.0,HIPOTESE,03_unit_economics.md
+Essencial,apos_correcao_prompt | pior caso (teto de IA todo dia),preço,97.0,HIPOTESE,03_unit_economics.csv
+Essencial,apos_correcao_prompt | pior caso (teto de IA todo dia),custo de IA,66.0,HIPOTESE,03_unit_economics.csv
+Essencial,apos_correcao_prompt | pior caso (teto de IA todo dia),taxa de pagamento,4.26,LIDO,03_unit_economics.csv
+Essencial,apos_correcao_prompt | pior caso (teto de IA todo dia),suporte,15.0,HIPOTESE,03_unit_economics.csv
+Essencial,apos_correcao_prompt | pior caso (teto de IA todo dia),margem bruta,8.74,HIPOTESE,03_unit_economics.csv
+Essencial,apos_correcao_prompt | pior caso (teto de IA todo dia),margem bruta %,9.0,HIPOTESE,03_unit_economics.csv
+Essencial,apos_correcao_prompt | pior caso (teto de IA todo dia),CAC,300.0,HIPOTESE,03_unit_economics.csv
+Essencial,apos_correcao_prompt | pior caso (teto de IA todo dia),churn mensal,0.06,HIPOTESE,03_unit_economics.csv
+Essencial,apos_correcao_prompt | pior caso (teto de IA todo dia),LTV,146.0,HIPOTESE,03_unit_economics.csv
+Essencial,apos_correcao_prompt | pior caso (teto de IA todo dia),LTV/CAC,0.49,HIPOTESE,03_unit_economics.csv
+Essencial,apos_correcao_prompt | pior caso (teto de IA todo dia),payback (meses),34.3,HIPOTESE,03_unit_economics.csv
+Essencial,apos_correcao_prompt | pior caso (teto de IA todo dia),infraestrutura,3.0,HIPOTESE,03_unit_economics.md
+Pro,atual_prompt_inteiro,preço,497.0,HIPOTESE,03_unit_economics.csv
+Pro,atual_prompt_inteiro,custo de IA,242.0,HIPOTESE,03_unit_economics.csv
+Pro,atual_prompt_inteiro,taxa de pagamento,20.22,LIDO,03_unit_economics.csv
+Pro,atual_prompt_inteiro,suporte,60.0,HIPOTESE,03_unit_economics.csv
+Pro,atual_prompt_inteiro,margem bruta,171.78,HIPOTESE,03_unit_economics.csv
+Pro,atual_prompt_inteiro,margem bruta %,34.6,HIPOTESE,03_unit_economics.csv
+Pro,atual_prompt_inteiro,CAC,1500.0,HIPOTESE,03_unit_economics.csv
+Pro,atual_prompt_inteiro,churn mensal,0.035,HIPOTESE,03_unit_economics.csv
+Pro,atual_prompt_inteiro,LTV,4908.0,HIPOTESE,03_unit_economics.csv
+Pro,atual_prompt_inteiro,LTV/CAC,3.27,HIPOTESE,03_unit_economics.csv
+Pro,atual_prompt_inteiro,payback (meses),8.7,HIPOTESE,03_unit_economics.csv
+Pro,atual_prompt_inteiro,infraestrutura,3.0,HIPOTESE,03_unit_economics.md
+Pro,atual_prompt_inteiro | pior caso (teto de IA todo dia),preço,497.0,HIPOTESE,03_unit_economics.csv
+Pro,atual_prompt_inteiro | pior caso (teto de IA todo dia),custo de IA,330.0,HIPOTESE,03_unit_economics.csv
+Pro,atual_prompt_inteiro | pior caso (teto de IA todo dia),taxa de pagamento,20.22,LIDO,03_unit_economics.csv
+Pro,atual_prompt_inteiro | pior caso (teto de IA todo dia),suporte,60.0,HIPOTESE,03_unit_economics.csv
+Pro,atual_prompt_inteiro | pior caso (teto de IA todo dia),margem bruta,83.78,HIPOTESE,03_unit_economics.csv
+Pro,atual_prompt_inteiro | pior caso (teto de IA todo dia),margem bruta %,16.9,HIPOTESE,03_unit_economics.csv
+Pro,atual_prompt_inteiro | pior caso (teto de IA todo dia),CAC,1500.0,HIPOTESE,03_unit_economics.csv
+Pro,atual_prompt_inteiro | pior caso (teto de IA todo dia),churn mensal,0.035,HIPOTESE,03_unit_economics.csv
+Pro,atual_prompt_inteiro | pior caso (teto de IA todo dia),LTV,2394.0,HIPOTESE,03_unit_economics.csv
+Pro,atual_prompt_inteiro | pior caso (teto de IA todo dia),LTV/CAC,1.6,HIPOTESE,03_unit_economics.csv
+Pro,atual_prompt_inteiro | pior caso (teto de IA todo dia),payback (meses),17.9,HIPOTESE,03_unit_economics.csv
+Pro,atual_prompt_inteiro | pior caso (teto de IA todo dia),infraestrutura,3.0,HIPOTESE,03_unit_economics.md
+Pro,apos_correcao_prompt,preço,497.0,HIPOTESE,03_unit_economics.csv
+Pro,apos_correcao_prompt,custo de IA,83.49,HIPOTESE,03_unit_economics.csv
+Pro,apos_correcao_prompt,taxa de pagamento,20.22,LIDO,03_unit_economics.csv
+Pro,apos_correcao_prompt,suporte,60.0,HIPOTESE,03_unit_economics.csv
+Pro,apos_correcao_prompt,margem bruta,330.29,HIPOTESE,03_unit_economics.csv
+Pro,apos_correcao_prompt,margem bruta %,66.5,HIPOTESE,03_unit_economics.csv
+Pro,apos_correcao_prompt,CAC,1500.0,HIPOTESE,03_unit_economics.csv
+Pro,apos_correcao_prompt,churn mensal,0.035,HIPOTESE,03_unit_economics.csv
+Pro,apos_correcao_prompt,LTV,9437.0,HIPOTESE,03_unit_economics.csv
+Pro,apos_correcao_prompt,LTV/CAC,6.29,HIPOTESE,03_unit_economics.csv
+Pro,apos_correcao_prompt,payback (meses),4.5,HIPOTESE,03_unit_economics.csv
+Pro,apos_correcao_prompt,infraestrutura,3.0,HIPOTESE,03_unit_economics.md
+Pro,apos_correcao_prompt | pior caso (teto de IA todo dia),preço,497.0,HIPOTESE,03_unit_economics.csv
+Pro,apos_correcao_prompt | pior caso (teto de IA todo dia),custo de IA,247.5,HIPOTESE,03_unit_economics.csv
+Pro,apos_correcao_prompt | pior caso (teto de IA todo dia),taxa de pagamento,20.22,LIDO,03_unit_economics.csv
+Pro,apos_correcao_prompt | pior caso (teto de IA todo dia),suporte,60.0,HIPOTESE,03_unit_economics.csv
+Pro,apos_correcao_prompt | pior caso (teto de IA todo dia),margem bruta,166.28,HIPOTESE,03_unit_economics.csv
+Pro,apos_correcao_prompt | pior caso (teto de IA todo dia),margem bruta %,33.5,HIPOTESE,03_unit_economics.csv
+Pro,apos_correcao_prompt | pior caso (teto de IA todo dia),CAC,1500.0,HIPOTESE,03_unit_economics.csv
+Pro,apos_correcao_prompt | pior caso (teto de IA todo dia),churn mensal,0.035,HIPOTESE,03_unit_economics.csv
+Pro,apos_correcao_prompt | pior caso (teto de IA todo dia),LTV,4751.0,HIPOTESE,03_unit_economics.csv
+Pro,apos_correcao_prompt | pior caso (teto de IA todo dia),LTV/CAC,3.17,HIPOTESE,03_unit_economics.csv
+Pro,apos_correcao_prompt | pior caso (teto de IA todo dia),payback (meses),9.0,HIPOTESE,03_unit_economics.csv
+Pro,apos_correcao_prompt | pior caso (teto de IA todo dia),infraestrutura,3.0,HIPOTESE,03_unit_economics.md
+Essencial,apos_correcao_prompt,ponto de equilíbrio (assinantes),12,HIPOTESE,"03_unit_economics.md (09/12/2026), sem pró-labore"
+Essencial,sensibilidade: custo de IA x2,margem bruta %,27.2,HIPOTESE,03_unit_economics.csv
+Essencial,sensibilidade: custo de IA x2,LTV/CAC,1.46,HIPOTESE,03_unit_economics.csv
+Essencial,sensibilidade: churn x2,margem bruta %,34.0,HIPOTESE,03_unit_economics.csv
+Essencial,sensibilidade: churn x2,LTV/CAC,0.92,HIPOTESE,03_unit_economics.csv
+Essencial,sensibilidade: CAC x2,margem bruta %,34.0,HIPOTESE,03_unit_economics.csv
+Essencial,sensibilidade: CAC x2,LTV/CAC,0.92,HIPOTESE,03_unit_economics.csv
+Pro,sensibilidade: custo de IA x2,margem bruta %,49.7,HIPOTESE,03_unit_economics.csv
+Pro,sensibilidade: custo de IA x2,LTV/CAC,4.7,HIPOTESE,03_unit_economics.csv
+Pro,sensibilidade: churn x2,margem bruta %,66.5,HIPOTESE,03_unit_economics.csv
+Pro,sensibilidade: churn x2,LTV/CAC,3.15,HIPOTESE,03_unit_economics.csv
+Pro,sensibilidade: CAC x2,margem bruta %,66.5,HIPOTESE,03_unit_economics.csv
+Pro,sensibilidade: CAC x2,LTV/CAC,3.15,HIPOTESE,03_unit_economics.csv

@@ -1,0 +1,18 @@
+item,plano,valor,unidade,origem,fonte
+custo por chamada real (3 a 5 chamadas),,,US$,NAO_VERIFICADO,sem chave de teste nesta sessão
+custo por análise (/api/report),,,US$,NAO_VERIFICADO,sem chave de teste nesta sessão
+custo por mensagem (estimado),,0.069,US$,HIPOTESE,"53,7 mil caracteres MEDIDOS ÷ 3,5 car/token (HIPÓTESE) × US$ 2/US$ 10 por Mtok (LIDO) — 03_premissas.csv"
+uso médio por dia,Essencial,0.345,US$/dia,HIPOTESE,5 mensagens/dia
+teto por plano,Essencial,0.4,US$/dia,LIDO,03_premissas.csv (proposta)
+uso médio por dia,Pro,0.69,US$/dia,HIPOTESE,10 mensagens/dia
+teto por plano,Pro,1.5,US$/dia,LIDO,03_premissas.csv (proposta)
+teto padrão sem plano,,2.0,US$/dia,LIDO,cota_ia.py:20-24
+exposição máxima com 100 contas no teto padrão,,33000,R$/mês,HIPOTESE,"contas × US$ 2 × 30 dias × R$ 5,50 (03_unit_economics.md)"
+exposição máxima com 100 contas no teto Essencial,Essencial,6600,R$/mês,HIPOTESE,"contas × US$ 0,40 × 30 dias × R$ 5,50"
+gasto médio com 100 contas Essencial,Essencial,4174,R$/mês,HIPOTESE,"contas × US$ 0,069 × 5 msgs × 22 dias × R$ 5,50"
+exposição máxima com 1000 contas no teto padrão,,330000,R$/mês,HIPOTESE,"contas × US$ 2 × 30 dias × R$ 5,50 (03_unit_economics.md)"
+exposição máxima com 1000 contas no teto Essencial,Essencial,66000,R$/mês,HIPOTESE,"contas × US$ 0,40 × 30 dias × R$ 5,50"
+gasto médio com 1000 contas Essencial,Essencial,41745,R$/mês,HIPOTESE,"contas × US$ 0,069 × 5 msgs × 22 dias × R$ 5,50"
+exposição máxima com 3000 contas no teto padrão,,990000,R$/mês,HIPOTESE,"contas × US$ 2 × 30 dias × R$ 5,50 (03_unit_economics.md)"
+exposição máxima com 3000 contas no teto Essencial,Essencial,198000,R$/mês,HIPOTESE,"contas × US$ 0,40 × 30 dias × R$ 5,50"
+gasto médio com 3000 contas Essencial,Essencial,125235,R$/mês,HIPOTESE,"contas × US$ 0,069 × 5 msgs × 22 dias × R$ 5,50"
