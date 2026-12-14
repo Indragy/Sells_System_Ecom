@@ -20,6 +20,16 @@ psql "$URL" -q -v ON_ERROR_STOP=1 -c "do \$\$ begin
   if not exists (select from pg_roles where rolname='anon') then create role anon; end if;
   if not exists (select from pg_roles where rolname='authenticated') then create role authenticated; end if;
 end \$\$;"
+# Funções de auth que o Supabase já tem (auth.jwt() e auth.uid() leem as claims do
+# JWT que o PostgREST põe em request.jwt.claims). Num Postgres puro, criadas aqui.
+psql "$URL" -q -v ON_ERROR_STOP=1 <<'SQL'
+create schema if not exists auth;
+create or replace function auth.jwt() returns jsonb language sql stable as
+  $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
+create or replace function auth.uid() returns uuid language sql stable as
+  $$ select nullif(auth.jwt() ->> 'sub', '')::uuid $$;
+grant usage on schema auth to anon, authenticated;
+SQL
 for rodada in 1 2; do
   for arquivo in "$RAIZ"/supabase/migrations/*.sql; do
     psql "$URL" -q -v ON_ERROR_STOP=1 -f "$arquivo" >/dev/null
@@ -64,6 +74,52 @@ values ('t1', 'cus_x', 'sub_x', 'active', 'price_x', now(), false, now(), 170000
 on conflict (tenant_id) do update set status = excluded.status;
 SQL
 echo "gravação de exemplo em todas as tabelas: ok"
+# RLS como segunda barreira (item 2 / G1): mesmo se alguém conceder SELECT ao
+# papel authenticated, cada JWT só vê o próprio tenant; user_metadata não vale;
+# sem tenant no JWT, nada. Tudo dentro de uma transação desfeita no fim.
+psql "$URL" -q -v ON_ERROR_STOP=1 <<'SQL'
+begin;
+insert into public.dados_empresa (tenant_id, chave, valor) values
+  ('11111111-1111-1111-1111-111111111111', 'k', '{}'), ('22222222-2222-2222-2222-222222222222', 'k', '{}');
+insert into public.pedidos_historico (tenant_id, id_pedido, data_venda, sku, quantidade, preco_unitario) values
+  ('11111111-1111-1111-1111-111111111111', 'X1', '2026-10-01', 'A', 1, 1),
+  ('22222222-2222-2222-2222-222222222222', 'X1', '2026-10-01', 'A', 1, 1);
+grant select, insert on public.pedidos_historico, public.dados_empresa to authenticated;
+set local role authenticated;
+do $$
+declare n int;
+begin
+  -- dono A pelo sub
+  perform set_config('request.jwt.claims', '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}', true);
+  select count(*) into n from public.pedidos_historico;
+  if n <> 1 then raise exception 'RLS: A deveria ver 1 pedido, viu %', n; end if;
+  select count(*) into n from public.pedidos_historico where tenant_id = '22222222-2222-2222-2222-222222222222';
+  if n <> 0 then raise exception 'RLS: A viu pedido de B'; end if;
+  -- user_metadata tentando se passar por B: ignorado
+  perform set_config('request.jwt.claims',
+    '{"sub":"11111111-1111-1111-1111-111111111111","user_metadata":{"tenant_id":"22222222-2222-2222-2222-222222222222"}}', true);
+  select count(*) into n from public.dados_empresa where tenant_id = '22222222-2222-2222-2222-222222222222';
+  if n <> 0 then raise exception 'RLS: user_metadata abriu dado de outra empresa'; end if;
+  -- app_metadata (escrito só pelo servidor) define o tenant
+  perform set_config('request.jwt.claims',
+    '{"sub":"33333333-3333-3333-3333-333333333333","app_metadata":{"tenant_id":"22222222-2222-2222-2222-222222222222"}}', true);
+  select count(*) into n from public.dados_empresa;
+  if n <> 1 then raise exception 'RLS: app_metadata deveria dar 1 linha de B, deu %', n; end if;
+  -- sem tenant no JWT: nada
+  perform set_config('request.jwt.claims', '{}', true);
+  select count(*) into n from public.pedidos_historico;
+  if n <> 0 then raise exception 'RLS: JWT sem tenant viu % linhas', n; end if;
+  -- gravar em nome de outra empresa: recusado
+  perform set_config('request.jwt.claims', '{"sub":"11111111-1111-1111-1111-111111111111"}', true);
+  begin
+    insert into public.dados_empresa (tenant_id, chave, valor) values ('22222222-2222-2222-2222-222222222222', 'z', '{}');
+    raise exception 'RLS: gravou em outra empresa';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+rollback;
+SQL
+echo "RLS por empresa (segunda barreira): ok"
 psql "$URL" -At -c "select table_name || ' (RLS ' || case when c.relrowsecurity then 'ligado' else 'DESLIGADO' end || ')'
   from information_schema.tables t join pg_class c on c.relname = t.table_name
   where t.table_schema='public' order by 1"

@@ -34,6 +34,8 @@ jobs:
         run: ruff format --check src api
       - name: Banco do zero (todas as migrações num Postgres vazio, 2 vezes)
         run: scripts/testar_migracoes.sh
+      - name: Ataques entre empresas, abuso e upload hostil (auditoria)
+        run: python -m pytest -q -p no:cacheprovider auditoria_100usuarios/test_ataques.py
       - name: Testes com cobertura mínima de 85%
         run: python -m pytest -q -p no:cacheprovider tests --cov=src --cov=api --cov-report=term --cov-fail-under=85
 
