@@ -142,6 +142,27 @@ end $$;
 rollback;
 SQL
 echo "ia_uso só inserção: ok"
+
+# Item 4: evento do Stripe repetido não entra duas vezes; tabela só inserção.
+psql "$URL" -q -v ON_ERROR_STOP=1 <<'SQL'
+begin;
+insert into public.eventos_stripe (id, tipo) values ('evt_1', 'customer.subscription.updated');
+do $$ begin
+  begin
+    insert into public.eventos_stripe (id, tipo) values ('evt_1', 'customer.subscription.updated');
+    raise exception 'eventos_stripe: evento repetido entrou';
+  exception when unique_violation then null;
+  end;
+  begin
+    delete from public.eventos_stripe;
+    raise exception 'eventos_stripe: DELETE passou';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+update public.assinaturas set plano = 'cabo', inadimplente_desde = now() where false;
+rollback;
+SQL
+echo "eventos_stripe idempotente e só inserção: ok"
 psql "$URL" -At -c "select table_name || ' (RLS ' || case when c.relrowsecurity then 'ligado' else 'DESLIGADO' end || ')'
   from information_schema.tables t join pg_class c on c.relname = t.table_name
   where t.table_schema='public' order by 1"

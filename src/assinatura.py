@@ -33,7 +33,12 @@ from historico import HistoricoIndisponivel, _obter_client
 from registro import registrar
 
 TABELA = "assinaturas"
+TABELA_EVENTOS = "eventos_stripe"
 STATUS_COM_ACESSO = {"active", "trialing"}
+STATUS_INADIMPLENTE = {"past_due", "unpaid", "incomplete"}
+# Inadimplente: bloqueado na hora; passados estes dias sem pagar, a conta é
+# rebaixada para o Recruta (grátis), sem apagar nada (item 4 do plano).
+DIAS_CARENCIA = 5
 _CACHE_SEGUNDOS = 30
 _cache: dict[str, tuple[float, dict | None]] = {}
 
@@ -102,9 +107,47 @@ def acesso_liberado(tenant_id: str) -> tuple[bool, str]:
         return False, "plano_invalido"
     if status in STATUS_COM_ACESSO:
         return True, status
-    if status in ("past_due", "unpaid", "incomplete"):
+    if status in STATUS_INADIMPLENTE:
+        if _carencia_vencida(assinatura):
+            return True, "rebaixada_recruta"
         return False, "pagamento_pendente"
     return False, "cancelada"
+
+
+def _carencia_vencida(assinatura: dict) -> bool:
+    """Sem data de início da inadimplência, a carência não venceu (bloqueia)."""
+    desde = assinatura.get("inadimplente_desde")
+    if not desde:
+        return False
+    try:
+        inicio = datetime.fromisoformat(str(desde).replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return (datetime.now(timezone.utc) - inicio).total_seconds() > DIAS_CARENCIA * 86400
+
+
+def plano_do_price(price_id: str | None) -> str:
+    """Plano pelo price do Stripe (ALFRED_PLANO_POR_PRICE, JSON
+    {"price_...": "essencial"}). Price desconhecido: Recruta (falha fechada)."""
+    from orcamento_ia import PLANOS
+
+    try:
+        mapa = json.loads(os.environ.get("ALFRED_PLANO_POR_PRICE") or "{}")
+    except ValueError:
+        registrar("aviso", "plano_por_price_invalido")
+        mapa = {}
+    plano = mapa.get(price_id) if price_id else None
+    return plano if plano in PLANOS else "recruta"
+
+
+def plano_efetivo(tenant_id: str) -> str:
+    """Plano que vale agora, lido do banco (gravado só pelo webhook). Fora de
+    `active`/`trialing` (inadimplente na carência, rebaixado, cancelado ou sem
+    assinatura): Recruta."""
+    assinatura = obter_assinatura(tenant_id) or {}
+    if assinatura.get("status") not in STATUS_COM_ACESSO:
+        return "recruta"
+    return assinatura.get("plano") or plano_do_price(assinatura.get("price_id"))
 
 
 def resumo_publico(tenant_id: str) -> dict:
@@ -180,20 +223,27 @@ def _salvar_assinatura(
     # Evento atrasado (o Stripe não garante ordem): se já aplicamos um evento
     # mais novo desta empresa, este é ignorado — um "updated" velho não
     # reativa uma assinatura cancelada (auditoria independente de 10/11/2026).
-    if evento_criado_em:
-        resposta = _client_obrigatorio().table(TABELA).select("*").eq("tenant_id", tenant_id).execute()
-        atual = (resposta.data or [None])[0] or {}
-        if int(atual.get("ultimo_evento_em") or 0) > int(evento_criado_em):
-            registrar("aviso", "webhook_evento_antigo_ignorado", tenant=tenant_id, evento_em=evento_criado_em)
-            return tenant_id
+    resposta = _client_obrigatorio().table(TABELA).select("*").eq("tenant_id", tenant_id).execute()
+    atual = (resposta.data or [None])[0] or {}
+    if evento_criado_em and int(atual.get("ultimo_evento_em") or 0) > int(evento_criado_em):
+        registrar("aviso", "webhook_evento_antigo_ignorado", tenant=tenant_id, evento_em=evento_criado_em)
+        return tenant_id
     itens = (assinatura_stripe.get("items") or {}).get("data") or [{}]
     item = itens[0]
+    status = assinatura_stripe.get("status")
+    price_id = (item.get("price") or {}).get("id")
+    inadimplente_desde = None
+    if status in STATUS_INADIMPLENTE:
+        # Conta a carência desde a PRIMEIRA vez que ficou inadimplente.
+        inadimplente_desde = atual.get("inadimplente_desde") or _iso(evento_criado_em or int(time.time()))
     registro = {
         "tenant_id": tenant_id,
         "stripe_customer_id": assinatura_stripe.get("customer"),
         "stripe_subscription_id": assinatura_stripe.get("id"),
-        "status": assinatura_stripe.get("status"),
-        "price_id": (item.get("price") or {}).get("id"),
+        "status": status,
+        "price_id": price_id,
+        "plano": plano_do_price(price_id),
+        "inadimplente_desde": inadimplente_desde,
         "periodo_atual_fim": _iso(item.get("current_period_end") or assinatura_stripe.get("current_period_end")),
         "cancelar_no_fim_do_periodo": bool(assinatura_stripe.get("cancel_at_period_end")),
         "ultimo_evento_em": int(evento_criado_em) if evento_criado_em else None,
@@ -244,17 +294,71 @@ def processar_webhook(corpo: bytes, cabecalho_assinatura: str | None) -> str:
 
     tipo = evento["type"]
     objeto = evento["data"]["object"]
+    id_evento = evento.get("id")
+    # Idempotência: evento já aplicado (o Stripe reenvia) não é aplicado de novo.
+    if id_evento and _evento_ja_aplicado(id_evento):
+        registrar("info", "webhook_repetido_ignorado", id_evento=id_evento, tipo=tipo)
+        return tipo
+    tenant = None
     if tipo in EVENTOS_DE_ASSINATURA:
-        _salvar_assinatura(objeto, evento_criado_em=evento.get("created"))
+        tenant = _salvar_assinatura(objeto, evento_criado_em=evento.get("created"))
     elif tipo == "checkout.session.completed" and objeto.get("subscription"):
         assinatura = _stripe().Subscription.retrieve(objeto["subscription"])
-        _salvar_assinatura(_como_dict(assinatura), tenant_id=objeto.get("client_reference_id"))
+        tenant = _salvar_assinatura(_como_dict(assinatura), tenant_id=objeto.get("client_reference_id"))
     elif tipo in ("invoice.payment_failed", "invoice.paid") and _assinatura_da_fatura(objeto):
         # O status (past_due/active) também chega por customer.subscription.updated;
         # reler aqui garante o estado certo mesmo se os eventos chegarem fora de ordem.
         assinatura = _stripe().Subscription.retrieve(_assinatura_da_fatura(objeto))
-        _salvar_assinatura(_como_dict(assinatura))
+        tenant = _salvar_assinatura(_como_dict(assinatura))
+    if id_evento:
+        _marcar_evento_aplicado(id_evento, tipo, evento.get("created"), tenant)
     return tipo
+
+
+def _evento_ja_aplicado(id_evento: str) -> bool:
+    resposta = _client_obrigatorio().table(TABELA_EVENTOS).select("id").eq("id", id_evento).execute()
+    return bool(resposta.data)
+
+
+def _marcar_evento_aplicado(id_evento: str, tipo: str, criado_em: int | None, tenant_id: str | None) -> None:
+    linha = {"id": id_evento, "tipo": tipo, "criado_em_stripe": criado_em, "tenant_id": tenant_id}
+    try:
+        _client_obrigatorio().table(TABELA_EVENTOS).insert(linha).execute()
+    except Exception as exc:  # noqa: BLE001 — duas entregas simultâneas: a segunda bate na chave; o estado já está certo
+        registrar("aviso", "webhook_evento_ja_registrado", id_evento=id_evento, excecao=exc)
+
+
+def reconciliar() -> dict:
+    """Confere cada assinatura do banco com o Stripe (fonte da verdade) e
+    corrige o que divergir. Roda uma vez por dia (rota interna). Devolve o
+    resumo: quantas conferidas, quais divergiam e quais falharam."""
+    stripe = _stripe()
+    linhas = _client_obrigatorio().table(TABELA).select("*").execute().data or []
+    divergencias, falhas, conferidas = [], [], 0
+    for linha in linhas:
+        sub_id = linha.get("stripe_subscription_id")
+        if not sub_id:
+            continue
+        try:
+            sub = _como_dict(stripe.Subscription.retrieve(sub_id))
+        except Exception as exc:  # noqa: BLE001 — uma falha não para as outras; vai para o resumo
+            falhas.append({"tenant_id": linha["tenant_id"], "erro": type(exc).__name__})
+            continue
+        conferidas += 1
+        itens = (sub.get("items") or {}).get("data") or [{}]
+        price = (itens[0].get("price") or {}).get("id")
+        if sub.get("status") != linha.get("status") or price != linha.get("price_id"):
+            divergencias.append(
+                {
+                    "tenant_id": linha["tenant_id"],
+                    "banco": [linha.get("status"), linha.get("price_id")],
+                    "stripe": [sub.get("status"), price],
+                }
+            )
+            _salvar_assinatura(sub, tenant_id=linha["tenant_id"], evento_criado_em=int(time.time()))
+    resumo = {"conferidas": conferidas, "corrigidas": len(divergencias), "divergencias": divergencias, "falhas": falhas}
+    registrar("aviso" if divergencias or falhas else "info", "reconciliacao_stripe", **resumo)
+    return resumo
 
 
 __all__ = [
@@ -265,6 +369,8 @@ __all__ = [
     "cobranca_configurada",
     "criar_checkout",
     "criar_portal",
+    "plano_efetivo",
     "processar_webhook",
+    "reconciliar",
     "resumo_publico",
 ]

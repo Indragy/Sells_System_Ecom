@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import os
 
 from fastapi import APIRouter, Body, Header, HTTPException, Request
@@ -14,6 +15,7 @@ from assinatura import (
     criar_checkout,
     criar_portal,
     processar_webhook,
+    reconciliar,
     resumo_publico,
 )
 from auth import (
@@ -122,3 +124,19 @@ async def stripe_webhook(request: Request) -> dict:
         registrar("erro", "webhook_stripe_falhou", excecao=exc)
         raise HTTPException(status_code=500, detail="Erro ao processar o evento.") from exc
     return {"recebido": tipo}
+
+
+@router.get("/api/interno/reconciliar-assinaturas")
+def reconciliar_assinaturas(authorization: str | None = Header(default=None)) -> dict:
+    """Reconciliação diária com o Stripe (chamada pelo agendador da Vercel com
+    `Authorization: Bearer <CRON_SECRET>`). Sem o segredo configurado, ou com
+    outro valor, recusa (falha fechada)."""
+    segredo = os.environ.get("CRON_SECRET") or ""
+    recebido = (authorization or "").removeprefix("Bearer ").strip()
+    if len(segredo) < 32 or not hmac.compare_digest(recebido.encode(), segredo.encode()):
+        raise HTTPException(status_code=401, detail="Não autorizado.")
+    try:
+        return reconciliar()
+    except Exception as exc:
+        registrar("erro", "reconciliacao_stripe_falhou", excecao=exc)
+        raise HTTPException(status_code=503, detail="Reconciliação indisponível agora.") from exc

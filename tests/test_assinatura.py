@@ -43,8 +43,17 @@ class _Consulta:
         self.modo, self.registro, self.chave = "upsert", registro, on_conflict
         return self
 
+    def insert(self, registro):
+        self.modo, self.registro = "insert", registro
+        return self
+
     def execute(self):
         linhas = self.banco.setdefault(self.nome, [])
+        if self.modo == "insert":  # como o Postgres: chave repetida é erro
+            if any(l.get("id") == self.registro.get("id") for l in linhas):
+                raise RuntimeError("duplicate key value violates unique constraint")
+            linhas.append(dict(self.registro))
+            return type("R", (), {"data": [self.registro]})()
         if self.modo == "upsert":
             linhas[:] = [l for l in linhas if l[self.chave] != self.registro[self.chave]] + [dict(self.registro)]
             return type("R", (), {"data": [self.registro]})()
@@ -338,7 +347,7 @@ def test_resumo_da_assinatura_para_a_tela_de_conta(banco):
 
 
 def _evento_com_data(tipo, status, criado, price="price_mensal"):
-    evento = json.loads(_evento_assinatura(tipo, status))
+    evento = json.loads(_evento_assinatura(tipo, status, id_evento=f"evt_{tipo}_{criado}"))
     evento["created"] = criado
     evento["data"]["object"]["items"]["data"][0]["price"]["id"] = price
     return json.dumps(evento).encode()
@@ -377,3 +386,113 @@ def test_teto_de_ia_vem_do_plano_e_reserva_acima_do_teto_e_negada(banco, monkeyp
     assert cota_ia.gasto_hoje("empresa-a") == 0  # a reserva negada não conta gasto
     # /api/report (relatório legado que chamava a IA) foi removido no item 0.
     assert _cliente().get("/api/report", headers=A).status_code in (404, 405)
+
+
+# --- Item 4 (G3): eventos, plano no banco, carência e reconciliação ----------
+
+
+def test_webhook_repetido_nao_reaplica_e_fica_registrado_uma_vez(banco):
+    ativo = _evento_com_data("customer.subscription.updated", "active", criado=1000)
+    assert _enviar_webhook(ativo, _assinar(ativo)).status_code == 200
+    # Uma pessoa muda o banco à mão (ou outro evento já mudou): o reenvio do
+    # MESMO evento não pode desfazer isso.
+    banco.tabelas["assinaturas"][0]["status"] = "canceled"
+    assert _enviar_webhook(ativo, _assinar(ativo)).status_code == 200
+    assert banco.tabelas["assinaturas"][0]["status"] == "canceled"
+    assert [e["id"] for e in banco.tabelas["eventos_stripe"]] == ["evt_customer.subscription.updated_1000"]
+
+
+def test_plano_vem_do_banco_gravado_pelo_webhook(banco, monkeypatch):
+    import orcamento_ia
+
+    monkeypatch.setenv("ALFRED_PLANO_POR_PRICE", json.dumps({"price_mensal": "essencial", "price_pro": "pro"}))
+    corpo = _evento_com_data("customer.subscription.created", "active", criado=1000)
+    _enviar_webhook(corpo, _assinar(corpo))
+    assert banco.tabelas["assinaturas"][0]["plano"] == "essencial"
+    assert orcamento_ia.plano_da_conta("empresa-a") == "essencial"
+    assert orcamento_ia.plano_da_conta("empresa-b") == "recruta"  # sem assinatura
+
+
+def test_price_desconhecido_vira_recruta(banco, monkeypatch):
+    monkeypatch.setenv("ALFRED_PLANO_POR_PRICE", "{}")
+    corpo = _evento_com_data("customer.subscription.created", "active", criado=1000)
+    _enviar_webhook(corpo, _assinar(corpo))
+    assert assinatura.plano_efetivo("empresa-a") == "recruta"
+
+
+def test_inadimplente_bloqueado_na_hora_e_rebaixado_para_recruta_depois_de_5_dias(banco, monkeypatch):
+    import time as _time
+
+    import orcamento_ia
+
+    monkeypatch.setenv("ALFRED_PLANO_POR_PRICE", json.dumps({"price_mensal": "essencial"}))
+    agora = int(_time.time())
+    ativo = _evento_com_data("customer.subscription.created", "active", criado=agora - 100)
+    _enviar_webhook(ativo, _assinar(ativo))
+    assert _cliente().get("/api/historico", headers=A).status_code == 200
+
+    inicio = _time.perf_counter()
+    atrasado = _evento_com_data("customer.subscription.updated", "past_due", criado=agora - 50)
+    _enviar_webhook(atrasado, _assinar(atrasado))
+    r = _cliente().get("/api/historico", headers=A)
+    assert r.status_code == 402 and r.json()["detail"]["codigo"] == "pagamento_pendente"
+    assert _time.perf_counter() - inicio < 60  # bloqueado em menos de 1 minuto
+    assert orcamento_ia.plano_da_conta("empresa-a") == "recruta"
+
+    # Novo evento de inadimplência não reinicia a carência.
+    de_novo = _evento_com_data("customer.subscription.updated", "unpaid", criado=agora - 10)
+    _enviar_webhook(de_novo, _assinar(de_novo))
+    linha = banco.tabelas["assinaturas"][0]
+    assert linha["inadimplente_desde"].startswith(_time.strftime("%Y-%m-%d", _time.gmtime(agora - 50)))
+
+    # 6 dias depois: rebaixada para o Recruta, sem apagar nada.
+    linha["inadimplente_desde"] = "2020-01-01T00:00:00+00:00"
+    assinatura._cache.clear()
+    assert assinatura.acesso_liberado("empresa-a") == (True, "rebaixada_recruta")
+    assert orcamento_ia.plano_da_conta("empresa-a") == "recruta"
+    assert linha["stripe_subscription_id"] == "sub_123"  # dados mantidos
+
+    # Pagou: volta ao plano e zera a inadimplência.
+    pago = _evento_com_data("customer.subscription.updated", "active", criado=agora)
+    _enviar_webhook(pago, _assinar(pago))
+    assert banco.tabelas["assinaturas"][0]["inadimplente_desde"] is None
+    assert orcamento_ia.plano_da_conta("empresa-a") == "essencial"
+
+
+def test_reconciliacao_corrige_divergencia_e_relata(banco, monkeypatch):
+    import stripe
+
+    corpo = _evento_com_data("customer.subscription.created", "active", criado=1000)
+    _enviar_webhook(corpo, _assinar(corpo))
+
+    class _Sub:
+        def __init__(self, status):
+            self.status = status
+
+        def __str__(self):
+            objeto = json.loads(_evento_assinatura("x", self.status))["data"]["object"]
+            return json.dumps(objeto)
+
+    estado = {"status": "active"}
+    monkeypatch.setattr(stripe.Subscription, "retrieve", staticmethod(lambda _id: _Sub(estado["status"])))
+    limpo = assinatura.reconciliar()
+    assert limpo == {"conferidas": 1, "corrigidas": 0, "divergencias": [], "falhas": []}
+
+    estado["status"] = "canceled"  # um webhook se perdeu
+    resumo = assinatura.reconciliar()
+    assert resumo["corrigidas"] == 1 and resumo["divergencias"][0]["stripe"][0] == "canceled"
+    assert banco.tabelas["assinaturas"][0]["status"] == "canceled"
+    assert assinatura.reconciliar()["corrigidas"] == 0  # depois de corrigir, limpa
+
+
+def test_rota_de_reconciliacao_exige_o_segredo(banco, monkeypatch):
+    monkeypatch.delenv("CRON_SECRET", raising=False)
+    assert _cliente().get("/api/interno/reconciliar-assinaturas").status_code == 401  # sem segredo: fechado
+    monkeypatch.setenv("CRON_SECRET", "s" * 40)
+    assert _cliente().get("/api/interno/reconciliar-assinaturas", headers={"Authorization": "Bearer errado"}).status_code == 401
+    monkeypatch.setattr(assinatura, "reconciliar", lambda: {"conferidas": 0})
+    import rotas.conta as rota_conta
+
+    monkeypatch.setattr(rota_conta, "reconciliar", lambda: {"conferidas": 0})
+    r = _cliente().get("/api/interno/reconciliar-assinaturas", headers={"Authorization": "Bearer " + "s" * 40})
+    assert r.status_code == 200 and r.json() == {"conferidas": 0}

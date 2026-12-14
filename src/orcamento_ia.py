@@ -29,7 +29,6 @@ produção), em que a contagem fica na memória do processo.
 
 from __future__ import annotations
 
-import json
 import math
 import os
 import secrets
@@ -130,26 +129,20 @@ def cambio_usd_brl() -> float:
 
 
 def plano_da_conta(tenant_id: str) -> str:
-    """Plano da conta pelo price_id da assinatura (ALFRED_PLANO_POR_PRICE, JSON
-    {"<price_id>": "essencial"}). Sem plano reconhecido: Recruta (falha fechada).
-    No modo local, sem cobrança, vale o Pro."""
+    """Plano que vale agora, lido do banco (gravado só pelo webhook do Stripe,
+    src/assinatura.py). Sem cobrança configurada: Pro no modo local, senão
+    Recruta. Erro ao ler: Recruta (falha fechada)."""
     from auth import modo_local_ativo
 
     try:
-        from assinatura import cobranca_configurada, obter_assinatura
+        from assinatura import cobranca_configurada, plano_efetivo
 
         if not cobranca_configurada():
             return "pro" if modo_local_ativo() else "recruta"
-        price_id = (obter_assinatura(tenant_id) or {}).get("price_id")
+        plano = plano_efetivo(tenant_id)
     except Exception as exc:  # noqa: BLE001 — sem o plano, vale o menor
         registrar("aviso", "orcamento_ia_plano_indisponivel", excecao=exc)
         return "recruta"
-    try:
-        mapa = json.loads(os.environ.get("ALFRED_PLANO_POR_PRICE") or "{}")
-    except ValueError:
-        registrar("aviso", "orcamento_ia_plano_por_price_invalido")
-        mapa = {}
-    plano = mapa.get(price_id) if price_id else None
     return plano if plano in PLANOS else "recruta"
 
 

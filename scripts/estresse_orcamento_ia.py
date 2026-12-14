@@ -21,7 +21,9 @@ from tests import redis_local  # noqa: E402
 
 servidor = redis_local.RedisLocal()
 os.environ.update(
-    UPSTASH_REDIS_REST_URL=servidor.url, UPSTASH_REDIS_REST_TOKEN="token-ficticio", ALFRED_MODO_LOCAL="0"
+    UPSTASH_REDIS_REST_URL=servidor.url,
+    UPSTASH_REDIS_REST_TOKEN="token-ficticio",  # noqa: S106 — Redis local de teste, sem senha real
+    ALFRED_MODO_LOCAL="0",
 )
 import orcamento_ia as oi  # noqa: E402
 
@@ -39,7 +41,7 @@ try:
         lock = threading.Lock()
         motivo = None
 
-        def usuario():
+        def usuario(tenant=tenant, lock=lock):
             global principal, haiku, motivo
             while True:
                 d = oi.autorizar(tenant, e_analise=False, modelo_principal=MODELO)
