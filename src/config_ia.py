@@ -14,6 +14,9 @@ import os
 # "claude-sonnet-5-5", custa o mesmo; trocar exige testar a resposta de
 # novo, por isso não é feito em silêncio).
 MODELO_TESTADO = "claude-sonnet-5"
+# Modelo barato usado quando a conta passa do orçamento de IA do plano
+# (src/orcamento_ia.py). Preço na tabela abaixo.
+MODELO_ECONOMICO = (os.environ.get("ALFRED_MODELO_IA_ECONOMICO") or "claude-haiku-5-5").strip()
 
 
 def modelo_configurado() -> str:

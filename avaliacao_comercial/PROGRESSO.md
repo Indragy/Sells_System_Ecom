@@ -5,7 +5,7 @@ Evidências de cada item: `avaliacao_comercial/evidencias/<item>.md`.
 
 ## Item atual
 
-1 (G2): bloqueado por conta/chave (seção 7). Seguindo para o item 2 (G1) na parte que não depende do ambiente de teste.
+4 (C/G3): cobrança. Itens 1 e 2 dependem do ambiente de teste (seção 7); o item 3 foi feito no ambiente substituto.
 
 ## Lista de tarefas
 
@@ -13,8 +13,8 @@ Evidências de cada item: `avaliacao_comercial/evidencias/<item>.md`.
 |---|---|---|---|---|
 | 0 | Correções iniciais (rotas `def`, chave com SKU, sem `/api/report`) | **concluído** | ver `git log` (item 0) | `evidencias/item0.md` |
 | 1 | G2 ambiente seguro com rollback | bloqueado (seção 7) | — | — |
-| 2 | G1 isolamento | pendente | | |
-| 3 | B/G4 orçamento de IA | pendente | | |
+| 2 | G1 isolamento | **parcial**: RLS por `app_metadata`, teste de rotas e ataques no CI; falta rodar contra a branch do Supabase (seção 7) | ver `git log` (item 2) | `evidencias/item2.md` |
+| 3 | B/G4 orçamento de IA | **concluído no ambiente substituto**; custo real por mensagem não verificado (precisa chave Anthropic de teste) | ver `git log` (item 3) | `evidencias/item3.md` |
 | 4 | C/G3 cobrança | pendente | | |
 | 5 | A roteamento Haiku/Sonnet | pendente | | |
 | 6 | D fila de análises | pendente | | |
@@ -37,6 +37,9 @@ Evidências de cada item: `avaliacao_comercial/evidencias/<item>.md`.
 - O prompt manda ler `avaliacao_comercial/07_plano_agentes/` e `08_escala_1000_5000/`. No repositório, o plano dos agentes está em `avaliacao_comercial/plano_agentes/` (mesmo conteúdo da pasta `07_plano_agentes/` do zip). **A pasta `08_escala_1000_5000/` (plano_escala_1000_5000.md e modelo_escala.py) não existe no repositório nem no pacote gerado nesta sessão.** As cotas por plano (seção 5.1 dela) serão definidas a partir de `plano_integrado.md` e `financeiro_margens_e_unit_economics.md`, e marcadas como decisão provisória.
 - Ambiente de teste substituto, enquanto o G2 não existe: Postgres 16 local com os papéis do Supabase (`scripts/testar_migracoes.sh`), Redis local (`redis-server`) e IA simulada (`auditoria_100usuarios/servidor_stub.py`). Isso prova o código, não o ambiente real; cada evidência diz qual dos dois foi usado.
 - `ruff check .` falhava em 3 roteiros de análise commitados antes (`avaliacao_comercial/plano_agentes/*.py`, `visual/gerar_graficos.py`). Corrigido com exceções de estilo só para esses roteiros e 1 correção de sintaxe compatível com Python 3.10.
+
+- Item 3: o prompt pede "100% só Haiku" e também "gasto ≤ 20% do preço". As duas regras só valem juntas se o Haiku rodar dentro dos 20%: o teto duro é 20% do preço e o "100%" mostrado ao usuário é esse teto dividido por 1,25. Cotas por plano provisórias em `src/orcamento_ia.py` (`PLANOS`). Sem Redis e fora do modo local, a IA fica desligada (falha fechada).
+- Item 3: `src/cota_ia.py` (teto diário antigo) deixou de ser usado pela rota de chat; fica até uma limpeza futura.
 
 ## Divergências entre documento e código
 

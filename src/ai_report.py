@@ -35,6 +35,7 @@ from analysis import (
 )
 from config_ia import (
     MAX_RETENTATIVAS_IA,
+    PRECOS_USD_POR_MILHAO,
     TIMEOUT_SEGUNDOS_CHAT,
     TIMEOUT_SEGUNDOS_RELATORIO,
     modelo_configurado,
@@ -497,6 +498,30 @@ def _resposta_sem_ia(mensagem: str, payload: dict, exc: Exception) -> tuple[str,
     return reply, documentos, None, payload
 
 
+def _proxima_rodada_passa_do_teto(registro_uso: dict, resposta, teto_usd: float | None) -> bool:
+    """Estimativa da próxima chamada: a entrada da última (o histórico só
+    cresce) + 20% e o máximo de saída. Custo desconhecido conta como passou."""
+    if teto_usd is None:
+        return False
+    gasto = registro_uso.get("custo_estimado_usd")
+    precos = PRECOS_USD_POR_MILHAO.get(registro_uso.get("modelo"))
+    if gasto is None or precos is None:
+        return True
+    uso = getattr(resposta, "usage", None)
+    entrada = int(getattr(uso, "input_tokens", 0) or 0) + int(getattr(uso, "cache_read_input_tokens", 0) or 0)
+    proxima = (entrada * 1.2 * precos[0] + MAX_TOKENS_CHAT * precos[1]) / 1_000_000
+    return gasto + proxima > teto_usd
+
+
+_FRASES_SEM_IA = {
+    "cota_diaria": "O limite diário de uso da IA desta conta foi atingido",
+    "orcamento_esgotado": "O orçamento de IA do seu plano neste mês acabou",
+    "disjuntor_global": "A IA está pausada para todas as contas por um limite de segurança de custo",
+    "sem_redis": "A IA está desligada agora porque o controle de custo está fora do ar",
+    "ia_desligada": "A IA está desligada agora pela administração do Alfred",
+}
+
+
 def gerar_resposta_chat(
     mensagem: str,
     payload: dict | None,
@@ -509,6 +534,8 @@ def gerar_resposta_chat(
     empresa: str | None = None,
     modo: str | None = None,
     perfil: str | None = None,
+    motivo_sem_ia: str | None = None,
+    teto_custo_usd: float | None = None,
 ) -> tuple[str, dict[str, str], str | None, dict | None]:
     """Responde uma mensagem de chat. `payload` é o resultado já calculado
     (de planilhas recém-enviadas nesta mensagem, ou de uma análise anterior
@@ -555,19 +582,22 @@ def gerar_resposta_chat(
         uso.update(novo_registro_uso(modelo))
     registro_uso = uso if uso is not None else novo_registro_uso(modelo)
     if not permitir_ia:
-        # Teto diário de gasto com a IA desta empresa (src/cota_ia.py).
+        # Orçamento de IA da conta esgotado, disjuntor global ou controle de
+        # custo fora do ar (src/orcamento_ia.py): só as contas, sem IA.
+        motivo = motivo_sem_ia or "cota_diaria"
+        frase = _FRASES_SEM_IA.get(motivo, _FRASES_SEM_IA["cota_diaria"])
         registro_uso["ia_falhou"] = True
-        registro_uso["motivo_falha"] = "cota_diaria"
+        registro_uso["motivo_falha"] = motivo
         if payload is None or "skus" not in payload:
             return (
-                "O limite diário de uso da IA desta conta foi atingido. Envie as planilhas para receber a "
-                "análise calculada (sem texto da IA) ou tente amanhã.",
+                f"{frase}. Envie as planilhas para receber a análise calculada (sem texto da IA)"
+                + (" ou tente amanhã." if motivo == "cota_diaria" else "."),
                 {},
                 None,
                 payload,
             )
         reply, documentos, _, payload_ok = _resposta_sem_ia(mensagem, payload, RuntimeError("cota"))
-        reply = reply.replace("A IA não respondeu agora", "O limite diário de uso da IA desta conta foi atingido")
+        reply = reply.replace("A IA não respondeu agora", frase)
         return reply, documentos, None, payload_ok
     # Base de conhecimento (src/rag.py): trechos buscados a partir dos fatos
     # calculados e da pergunta, num bloco próprio; sem base, segue sem RAG.
@@ -626,6 +656,15 @@ def gerar_resposta_chat(
                 raise
             return _resposta_sem_ia(mensagem, payload_atual, exc)
         somar_uso(registro_uso, getattr(resposta, "usage", None))
+
+        if resposta.stop_reason == "tool_use" and _proxima_rodada_passa_do_teto(registro_uso, resposta, teto_custo_usd):
+            # Teto de custo desta mensagem (reserva do orçamento, src/orcamento_ia.py):
+            # mais uma rodada passaria dele, então fecha só com as contas.
+            registro_uso["ia_falhou"] = True
+            registro_uso["motivo_falha"] = "teto_custo_mensagem"
+            if payload_atual is None or "skus" not in payload_atual:
+                return _RESPOSTA_VAZIA_FALLBACK, {}, None, payload_atual
+            return _resposta_sem_ia(mensagem, payload_atual, RuntimeError("teto"))
 
         if resposta.stop_reason != "tool_use":
             texto = "".join(bloco.text for bloco in resposta.content if bloco.type == "text").strip()

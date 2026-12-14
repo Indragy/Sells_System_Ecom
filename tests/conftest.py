@@ -13,6 +13,7 @@ os.environ.setdefault("ALFRED_MODO_LOCAL", "1")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
+import orcamento_ia  # noqa: E402
 import protecao  # noqa: E402
 
 
@@ -20,6 +21,9 @@ import protecao  # noqa: E402
 def _limites_zerados():
     # O limite de requisições é por IP; nos testes tudo vem do mesmo
     # "cliente de teste", então cada teste começa com a contagem zerada.
+    # O mesmo vale para as cotas e o orçamento de IA por conta (item 3).
     protecao.limpar_limites()
+    orcamento_ia.limpar()
     yield
     protecao.limpar_limites()
+    orcamento_ia.limpar()

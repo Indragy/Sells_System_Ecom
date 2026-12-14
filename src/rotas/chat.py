@@ -10,8 +10,8 @@ import pandas as pd
 from fastapi import APIRouter, File, Form, Header, UploadFile
 from fastapi.responses import JSONResponse
 
-import cota_ia
 import modos
+import orcamento_ia
 import perfis
 from ai_report import (
     _formatar_percentual,
@@ -23,7 +23,7 @@ from ai_report import (
 )
 from analysis import analisar_skus
 from chat_logs import registrar_interacao
-from config_ia import ORCAMENTO_SEGUNDOS_PEDIDO
+from config_ia import ORCAMENTO_SEGUNDOS_PEDIDO, modelo_configurado
 from contexto_assinado import assinar, conferir
 from fontes import FontePlanilhas
 from historico import (
@@ -87,6 +87,55 @@ def chat(
     # 3 s para montar e devolver a resposta antes do maxDuration da Vercel.
     prazo_ia = time.monotonic() + ORCAMENTO_SEGUNDOS_PEDIDO - 3
     usuario = _usuario_assinante(authorization)
+    # Orçamento de IA (item 3, src/orcamento_ia.py): mensagem longa demais,
+    # trava de 1 chat e 1 análise por conta, cotas do plano e teto de gasto.
+    if orcamento_ia.mensagem_longa(message):
+        return JSONResponse(
+            {"erro": orcamento_ia.texto_bloqueio("mensagem_longa"), "motivo": "mensagem_longa"}, status_code=413
+        )
+    arquivos_validos = [f for f in files if f is not None and f.filename]
+    decisao = orcamento_ia.autorizar(
+        usuario.tenant_id, e_analise=bool(arquivos_validos), modelo_principal=modelo_configurado()
+    )
+    if decisao.resposta_bloqueio:
+        orcamento_ia.encerrar(usuario.tenant_id, decisao, None, chamou_ia=False)
+        return JSONResponse({"erro": decisao.resposta_bloqueio, "motivo": decisao.motivo}, status_code=429)
+    uso_ia: dict = {}
+    try:
+        resposta = _responder(
+            usuario,
+            decisao,
+            uso_ia,
+            prazo_ia,
+            message,
+            arquivos_validos,
+            history,
+            analysis_context,
+            analysis_context_gz,
+            modo_alfred,
+            perfil,
+        )
+    finally:
+        orcamento_ia.encerrar(
+            usuario.tenant_id, decisao, uso_ia.get("custo_estimado_usd"), chamou_ia=bool(uso_ia.get("chamadas"))
+        )
+        orcamento_ia.registrar_uso(usuario.tenant_id, decisao, uso_ia)
+    return resposta
+
+
+def _responder(
+    usuario,
+    decisao: orcamento_ia.Decisao,
+    uso_ia: dict,
+    prazo_ia: float,
+    message: str,
+    arquivos_validos: list[UploadFile],
+    history: str,
+    analysis_context: str,
+    analysis_context_gz: UploadFile | None,
+    modo_alfred: str,
+    perfil: str,
+) -> JSONResponse:
     # Perfil escolhido nesta mensagem; senão o salvo da empresa (padrão: intermediário).
     perfil_ativo = perfis.validar(perfil) or perfis.ler(usuario.tenant_id)
 
@@ -103,7 +152,6 @@ def chat(
     contexto_descartado = contexto_recebido is not None and contexto_anterior is None
     modo = "anthropic" if os.environ.get("ANTHROPIC_API_KEY") else "mock"
 
-    arquivos_validos = [f for f in files if f is not None and f.filename]
     payload: dict | None = contexto_anterior
     arquivos_novos = False
     avisos_ingestao: list[str] = []
@@ -236,13 +284,8 @@ def chat(
                 "nesta conversa, já que esta mensagem não mencionou um novo valor"
             )
 
-    uso_ia: dict = {}
-    # Reserva a cota ANTES de chamar a IA; o finally troca pela conta real
-    # (ou devolve tudo, se a IA nem rodou ou deu erro).
-    reserva_ia = cota_ia.estimativa_reserva_usd()
-    ia_liberada = cota_ia.reservar(usuario.tenant_id, reserva_ia)
-    if not ia_liberada:
-        reserva_ia = 0.0
+    # A reserva de custo já foi feita em `chat` (orcamento_ia.autorizar); o
+    # acerto com o custo real acontece lá, no finally.
     try:
         reply, documentos, periodo_solicitado, payload = gerar_resposta_chat(
             message,
@@ -251,7 +294,10 @@ def chat(
             historico,
             uso=uso_ia,
             prazo=prazo_ia,
-            permitir_ia=ia_liberada,
+            permitir_ia=decisao.liberada,
+            motivo_sem_ia=decisao.motivo,
+            modelo=decisao.modelo,
+            teto_custo_usd=decisao.reserva_usd or None,
             empresa=usuario.tenant_id,
             modo=modo_alfred,
             perfil=perfil_ativo,
@@ -278,8 +324,6 @@ def chat(
             },
             status_code=500,
         )
-    finally:
-        cota_ia.ajustar(usuario.tenant_id, reserva_ia, uso_ia.get("custo_estimado_usd"))
     # payload pode ter sido atualizado aqui (ex.: a IA chamou a ferramenta
     # ajustar_teto_orcamento) — reatribuído de propósito, para o
     # analysis_context devolvido ao fim desta função (e o painel no
@@ -307,6 +351,9 @@ def chat(
                 "\n\n_Consulta ao histórico por período ainda não está configurada neste "
                 "ambiente (requer SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY)._"
             )
+
+    if decisao.aviso:
+        reply += f"\n\n_{decisao.aviso}_"
 
     if contexto_descartado and not arquivos_novos:
         reply += (

@@ -28,6 +28,10 @@ jobs:
           cache-dependency-path: requirements*.txt
       - name: Instalar dependências
         run: pip install -r requirements-dev.txt
+      - name: Redis local para o teste do orçamento de IA (item 3)
+        run: sudo apt-get install -y redis-server && sudo systemctl stop redis-server || true
+      - name: Orçamento de IA contra Redis de verdade (não pode pular)
+        run: python -m pytest -q -p no:cacheprovider tests/test_orcamento_ia.py -rs | tee /tmp/orc.txt && ! grep -q "SKIPPED.*redis-server" /tmp/orc.txt
       - name: Ruff (zero erros)
         run: ruff check .
       - name: Formatação de src/ e api/

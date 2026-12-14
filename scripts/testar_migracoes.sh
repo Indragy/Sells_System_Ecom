@@ -120,6 +120,28 @@ end $$;
 rollback;
 SQL
 echo "RLS por empresa (segunda barreira): ok"
+
+# Item 3: ia_uso é só inserção (nem o dono da tabela altera ou apaga).
+psql "$URL" -q -v ON_ERROR_STOP=1 <<'SQL'
+begin;
+insert into public.ia_uso (tenant_id, plano, modelo, chamadas, tokens_entrada, tokens_saida, custo_usd, reserva_usd)
+  values ('11111111-1111-1111-1111-111111111111', 'cabo', 'claude-sonnet-5', 1, 100, 20, 0.0004, 0.08);
+do $$ begin
+  begin
+    update public.ia_uso set custo_usd = 0;
+    raise exception 'ia_uso: UPDATE passou';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    delete from public.ia_uso;
+    raise exception 'ia_uso: DELETE passou';
+  exception when insufficient_privilege then null;
+  end;
+  if (select count(*) from public.ia_uso) <> 1 then raise exception 'ia_uso: linha sumiu'; end if;
+end $$;
+rollback;
+SQL
+echo "ia_uso só inserção: ok"
 psql "$URL" -At -c "select table_name || ' (RLS ' || case when c.relrowsecurity then 'ligado' else 'DESLIGADO' end || ')'
   from information_schema.tables t join pg_class c on c.relname = t.table_name
   where t.table_schema='public' order by 1"

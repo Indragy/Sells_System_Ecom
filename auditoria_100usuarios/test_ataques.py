@@ -125,6 +125,17 @@ def ctx(tmp_path, monkeypatch):
     auth._cache.clear()
     protecao.limpar_limites()
     cota_ia.limpar()
+    # Orçamento de IA (item 3): fora do modo local e sem Redis, a IA nunca é
+    # chamada (falha fechada) e os ataques de injeção não teriam o que testar.
+    # Aqui a contagem fica na memória (mesma lógica do script Lua) e o plano é
+    # o Pro; as cotas e a falha fechada têm testes próprios (tests/test_orcamento_ia.py).
+    import orcamento_ia
+
+    orcamento_ia.limpar()
+    monkeypatch.setattr(
+        orcamento_ia, "_executar", lambda cmds: orcamento_ia._memoria.executar([orcamento_ia._para_memoria(x) for x in cmds])
+    )
+    monkeypatch.setattr(orcamento_ia, "plano_da_conta", lambda t: "pro")
     from index import app
 
     yield TestClient(app, raise_server_exceptions=False), banco
