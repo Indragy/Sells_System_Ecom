@@ -1,0 +1,34 @@
+flowchart LR
+  subgraph client ["Lojista"]
+    browser["Navegador: painel e chat (index.html)"]
+  end
+  subgraph gateway ["Vercel"]
+    vercelFn["Função FastAPI: limite 60 s, 4,5 MB (FALHA G5: sem fila)"]
+  end
+  subgraph service ["Serviços do Alfred"]
+    analises["Análise de SKUs e previsão (FALHA G9: perde da média móvel)"]
+    chatSvc["Chat com ferramentas e memória por loja"]
+    cotaIa["Cota de IA por plano (G4: reforço de evento fura o teto)"]
+    assinatura["Assinatura e webhook (G3: Stripe real não testado)"]
+  end
+  subgraph datastore ["Dados"]
+    supabase[("Supabase Postgres (G1: isolamento real não testado)")]
+    redis[("Redis: cota e limite de taxa")]
+  end
+  subgraph external ["Terceiros"]
+    claudeApi["API de IA: relatório e chat (custo real não medido)"]
+    stripe["Stripe: checkout, portal e webhook"]
+  end
+  browser -->|"HTTPS: upload de planilha"| vercelFn
+  vercelFn -->|"POST /api/analises"| analises
+  vercelFn -->|"POST /api/chat"| chatSvc
+  vercelFn -->|"POST /api/assinatura e webhook"| assinatura
+  analises -->|"reserva antes da chamada"| cotaIa
+  chatSvc -->|"reserva antes da chamada"| cotaIa
+  cotaIa -->|"contadores"| redis
+  analises -->|"histórico e decisões"| supabase
+  chatSvc -->|"memória da loja"| supabase
+  assinatura -->|"status da assinatura"| supabase
+  analises -.->|"IA: relatório (só resumo no prompt)"| claudeApi
+  chatSvc -.->|"IA: respostas"| claudeApi
+  assinatura -.->|"Stripe: checkout e portal"| stripe

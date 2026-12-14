@@ -1,0 +1,17 @@
+flowchart LR
+  signup["Lojista cria conta"] --> checkout["Checkout Stripe (cartão)"]
+  checkout --> trial["Período de teste (trialing)"]
+  trial --> cobranca{"Fim do teste: cobrança"}
+  cobranca -->|"pago"| paid["invoice.paid"]
+  cobranca -->|"recusado"| failed["invoice.payment_failed"]
+  paid --> webhook["Webhook: confere assinatura e grava status no Supabase"]
+  failed --> webhook
+  webhook --> status{"Status da assinatura"}
+  status -->|"active ou trialing"| libera["Acesso liberado"]
+  status -->|"past_due, unpaid ou canceled"| bloqueia["Bloqueio: resposta 402 com link do portal"]
+  bloqueia --> portal["Portal Stripe: atualizar cartão"]
+  portal --> webhook
+  webhook -->|"assinatura inválida"| rejeita["Rejeita o evento (forjado)"]
+  naoTestado["NÃO VERIFICADO: nada disso rodou contra o Stripe real (G3)"]
+  style naoTestado fill:#fde2e2,stroke:#dc3c3d
+  style bloqueia fill:#fde2e2,stroke:#dc3c3d

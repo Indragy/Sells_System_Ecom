@@ -1,0 +1,10 @@
+flowchart LR
+  apto["Apto a vender: 14 itens (até 12/01/2027, HIPÓTESE)"] --> d1["Degrau 1: 0 a 100 assinantes"]
+  d1 -->|"churn < 5% por 2 meses e margem ≥ 60%"| d2["Degrau 2: 100 a 1.000"]
+  d2 -->|"churn < 3,5%, NRR > 100%, margem ≥ 70%"| d3["Degrau 3: 1.000 a 3.000"]
+  d3 -->|"LTV/CAC > 3 e payback < 12 meses"| d4["10.000 a 50.000"]
+  d1 -.- g1["Gargalo MEDIDO: 60 s sem fila (p95 62,5 s com 10 usuários)"]
+  d2 -.- g2["Gargalo HIPÓTESE: conexões do banco e jobs simultâneos"]
+  d3 -.- g3["Gargalo HIPÓTESE: tempo de função para lojas grandes e custo do banco"]
+  d4 -.- g4["Gargalos HIPÓTESE: limite de tokens da IA, Redis, suporte humano"]
+  style g1 fill:#fde2e2,stroke:#dc3c3d
