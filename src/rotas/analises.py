@@ -2,24 +2,20 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import pandas as pd
 from fastapi import APIRouter, Body, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import JSONResponse, Response
 
-import cota_ia
 from ai_report import (
     NOMES_DOCUMENTOS,
     _construir_doc_backtest,
     _construir_doc_backtest_comparativo,
     _construir_documentos,
-    gerar_relatorio_markdown,
     montar_payload_backtest,
     montar_payload_backtest_comparativo,
 )
-from analysis import analisar_skus
 from backtest import executar_backtest, executar_backtest_comparativo
 from contexto_assinado import assinar, conferir
 from exportacao import (
@@ -40,7 +36,6 @@ from rotas.comum import (
     MAX_BYTES_DESCOMPACTADO,
     MAX_BYTES_POR_ARQUIVO,
     MAX_BYTES_ZIP,
-    ROOT_DIR,
     _buffer_com_nome,
     _classificar_arquivos,
     _usuario_assinante,
@@ -52,7 +47,7 @@ router = APIRouter()
 
 
 @router.post("/api/backtest")
-async def backtest(
+def backtest(
     files: list[UploadFile] = File(default=[]),
     janela_dias: int = Form(90),
     authorization: str | None = Header(default=None),
@@ -76,7 +71,7 @@ async def backtest(
 
     conteudos: dict[str, bytes] = {}
     for arquivo in arquivos_validos:
-        dados = await arquivo.read()
+        dados = arquivo.file.read()
         nome = arquivo.filename.lower()
         if nome.endswith(".zip"):
             if len(dados) > MAX_BYTES_ZIP:
@@ -131,7 +126,7 @@ async def backtest(
 
 
 @router.post("/api/backtest-comparativo")
-async def backtest_comparativo(
+def backtest_comparativo(
     files: list[UploadFile] = File(default=[]),
     janela_dias: int = Form(180),
     passo_dias: int = Form(7),
@@ -156,7 +151,7 @@ async def backtest_comparativo(
 
     conteudos: dict[str, bytes] = {}
     for arquivo in arquivos_validos:
-        dados = await arquivo.read()
+        dados = arquivo.file.read()
         nome = arquivo.filename.lower()
         if nome.endswith(".zip"):
             if len(dados) > MAX_BYTES_ZIP:
@@ -220,7 +215,7 @@ _MEDIA_TYPE_POR_FORMATO = {
 
 
 @router.post("/api/exportar")
-async def exportar(
+def exportar(
     corpo: dict = Body(...),
     authorization: str | None = Header(default=None),
 ) -> Response:
@@ -312,51 +307,4 @@ async def exportar(
         content=conteudo,
         media_type=_MEDIA_TYPE_POR_FORMATO[formato],
         headers={"Content-Disposition": f'attachment; filename="{nome_arquivo}"'},
-    )
-
-
-@router.get("/api/report")
-def report(authorization: str | None = Header(default=None)) -> JSONResponse:
-    """Endpoint legado: gera o relatório único (mesmo formato da CLI)."""
-    usuario = _usuario_assinante(authorization)
-
-    try:
-        dados = FontePlanilhas(
-            ROOT_DIR / "data" / "vendas.csv",
-            ROOT_DIR / "data" / "estoque.csv",
-            ROOT_DIR / "data" / "fornecedores.csv",
-        ).carregar()
-    except SchemaError as exc:
-        return JSONResponse({"erro": str(exc)}, status_code=400)
-
-    hoje = dados.vendas["data"].max() + pd.Timedelta(days=1)
-    resultado = analisar_skus(
-        dados.vendas, dados.estoque, dados.fornecedores, hoje=hoje, eventos_comerciais=EVENTOS_COMERCIAIS
-    )
-
-    # O relatório gasta até MAX_TOKENS_RESPOSTA de saída: reserva o dobro da
-    # estimativa do chat e fica cobrado pelo pior caso (esta rota não mede o uso real).
-    reserva_ia = 2 * cota_ia.estimativa_reserva_usd()
-    if not cota_ia.reservar(usuario.tenant_id, reserva_ia):
-        return JSONResponse(
-            {"erro": "O limite diário de uso da inteligência artificial foi atingido. Tente de novo amanhã."},
-            status_code=429,
-        )
-    try:
-        markdown = gerar_relatorio_markdown(resultado, hoje)
-    except Exception as exc:  # noqa: BLE001 — falha aqui é registrada e nunca derruba o fluxo principal
-        cota_ia.ajustar(usuario.tenant_id, reserva_ia, 0)
-        registrar("erro", "relatorio_ia_falhou", excecao=exc, usuario=usuario.id)
-        return JSONResponse(
-            {"erro": "A inteligência artificial não respondeu agora. Tente de novo em instantes."}, status_code=502
-        )
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        cota_ia.ajustar(usuario.tenant_id, reserva_ia, 0)  # modo simulado: não gastou nada
-
-    return JSONResponse(
-        {
-            "markdown": markdown,
-            "data_referencia": hoje.date().isoformat(),
-            "modo": "anthropic" if os.environ.get("ANTHROPIC_API_KEY") else "mock",
-        }
     )

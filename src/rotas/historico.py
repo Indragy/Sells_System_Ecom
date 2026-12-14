@@ -155,7 +155,7 @@ def dashboard_dados(
 
 
 @router.post("/api/decisoes")
-async def registrar_decisoes_endpoint(
+def registrar_decisoes_endpoint(
     corpo: dict = Body(...),
     authorization: str | None = Header(default=None),
 ) -> JSONResponse:
@@ -194,7 +194,7 @@ async def registrar_decisoes_endpoint(
 
 
 @router.post("/api/decisoes/resultado")
-async def fechar_resultado_decisoes_endpoint(
+def fechar_resultado_decisoes_endpoint(
     files: list[UploadFile] = File(default=[]),
     periodo_minimo_dias: int = Form(1),
     authorization: str | None = Header(default=None),
@@ -216,7 +216,7 @@ async def fechar_resultado_decisoes_endpoint(
 
     conteudos: dict[str, bytes] = {}
     for arquivo in arquivos_validos:
-        dados = await arquivo.read()
+        dados = arquivo.file.read()
         nome = arquivo.filename.lower()
         if nome.endswith(".zip"):
             if len(dados) > MAX_BYTES_ZIP:

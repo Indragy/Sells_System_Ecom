@@ -1,5 +1,5 @@
 # Recalcula margens_por_patente.csv. Uso: python calculo_margens.py margens_por_patente.csv
-import csv, json, sys
+import csv, sys
 # ---------- DADOS (fontes no .md) ----------
 FAIXAS = [(180e3,.04,0),(360e3,.073,5940),(720e3,.095,13860),(1.8e6,.107,22500),(3.6e6,.143,87300),(4.8e6,.19,378000)]
 def simples_ef(rbt12):

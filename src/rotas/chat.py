@@ -72,7 +72,7 @@ def _descomprimir_contexto(bruto: bytes) -> str:
 
 
 @router.post("/api/chat")
-async def chat(
+def chat(
     message: str = Form(""),
     files: list[UploadFile] = File(default=[]),
     history: str = Form("[]"),
@@ -97,7 +97,7 @@ async def chat(
     if analysis_context_gz is not None:
         # O navegador manda a análise anterior comprimida (gzip): sem isso, o
         # PEDIDO de uma loja grande passa do limite de 4,5 MB da Vercel.
-        analysis_context = _descomprimir_contexto(await analysis_context_gz.read())
+        analysis_context = _descomprimir_contexto(analysis_context_gz.file.read())
     contexto_recebido = _parse_json_seguro(analysis_context, None)
     contexto_anterior = conferir(contexto_recebido, usuario.tenant_id)
     contexto_descartado = contexto_recebido is not None and contexto_anterior is None
@@ -113,7 +113,7 @@ async def chat(
 
         conteudos: dict[str, bytes] = {}
         for arquivo in arquivos_validos:
-            dados = await arquivo.read()
+            dados = arquivo.file.read()
             nome = arquivo.filename.lower()
             if nome.endswith(".zip"):
                 if len(dados) > MAX_BYTES_ZIP:

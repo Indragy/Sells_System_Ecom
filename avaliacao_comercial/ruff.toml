@@ -4,3 +4,5 @@ extend = "../ruff.toml"
 
 [lint.per-file-ignores]
 "*.py" = ["S", "BLE", "E501", "E402", "E741", "E731", "B023"]
+# Roteiros de cálculo dos agentes e gerador de gráficos: estilo compacto de script.
+"{plano_agentes,visual}/*.py" = ["S", "BLE", "E501", "E701", "E702", "E401", "B007", "B905", "UP031", "F541", "F841", "I001"]

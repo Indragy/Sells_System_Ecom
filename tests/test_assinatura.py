@@ -184,7 +184,6 @@ ROTAS_PAGAS = [
     ("post", "/api/backtest", {"files": [("files", ("a.csv", b"x", "text/csv"))]}),
     ("post", "/api/backtest-comparativo", {"files": [("files", ("a.csv", b"x", "text/csv"))]}),
     ("post", "/api/exportar", {"json": {"formato": "csv", "analysis_context": {"skus": []}}}),
-    ("get", "/api/report", {}),
     ("get", "/api/historico", {}),
     ("get", "/api/historico/mes_atual", {}),
     ("get", "/api/dashboard", {}),
@@ -364,7 +363,7 @@ def test_assinatura_de_outro_plano_nao_libera_acesso(banco):
 # --- Teto de IA por plano (price_id da assinatura) --------------------------
 
 
-def test_teto_de_ia_vem_do_plano_e_report_responde_429_quando_estoura(banco, monkeypatch):
+def test_teto_de_ia_vem_do_plano_e_reserva_acima_do_teto_e_negada(banco, monkeypatch):
     import cota_ia
 
     cota_ia.limpar()
@@ -374,6 +373,7 @@ def test_teto_de_ia_vem_do_plano_e_report_responde_429_quando_estoura(banco, mon
     monkeypatch.setenv("ALFRED_RESERVA_IA_USD", "0.10")
     assert cota_ia.teto_diario_usd("empresa-a") == 0.05  # plano da assinatura
     assert cota_ia.teto_diario_usd("empresa-sem-plano") == 2.0  # sem plano: teto padrão
-    resposta = _cliente().get("/api/report", headers=A)
-    assert resposta.status_code == 429, resposta.text
-    assert cota_ia.gasto_hoje("empresa-a") == 0  # a reserva negada foi desfeita
+    assert cota_ia.reservar("empresa-a", 0.10) is False  # acima do teto do plano: negado
+    assert cota_ia.gasto_hoje("empresa-a") == 0  # a reserva negada não conta gasto
+    # /api/report (relatório legado que chamava a IA) foi removido no item 0.
+    assert _cliente().get("/api/report", headers=A).status_code in (404, 405)

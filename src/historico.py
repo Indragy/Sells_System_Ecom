@@ -447,7 +447,7 @@ def upsert_pedidos(
 
     `tenant_id`: empresa dona dos pedidos (ver src/auth.py). O mesmo
     `id_pedido` em duas empresas são dois pedidos diferentes — a chave de
-    dedup é (tenant_id, id_pedido)."""
+    dedup é (tenant_id, id_pedido, sku)."""
     client = _obter_client()
     if client is None:
         raise HistoricoIndisponivel(
@@ -463,24 +463,29 @@ def upsert_pedidos(
     if not registros:
         return ResultadoUpsert(linhas_recebidas=0, linhas_novas=0, linhas_atualizadas=0)
 
-    ids = [registro["id_pedido"] for registro in registros]
-    existentes: set[str] = set()
+    # Chave (tenant_id, id_pedido, sku): um pedido com vários itens é uma
+    # linha por SKU. O mesmo (pedido, SKU) repetido no lote fica com a última
+    # ocorrência — o Postgres recusa o lote inteiro se a chave se repetir.
+    por_chave = {(r["id_pedido"], r["sku"]): r for r in registros}
+    registros = list(por_chave.values())
+    ids = sorted({id_pedido for id_pedido, _ in por_chave})
+    existentes: set[tuple[str, str]] = set()
     tamanho_lote = 500
     for inicio in range(0, len(ids), tamanho_lote):
         lote = ids[inicio : inicio + tamanho_lote]
         resposta = (
             client.table("pedidos_historico")
-            .select("id_pedido")
+            .select("id_pedido,sku")
             .eq("tenant_id", tenant_id)
             .in_("id_pedido", lote)
             .execute()
         )
-        existentes.update(linha["id_pedido"] for linha in resposta.data)
+        existentes.update((linha["id_pedido"], linha["sku"]) for linha in resposta.data)
 
-    client.table("pedidos_historico").upsert(registros, on_conflict="tenant_id,id_pedido").execute()
+    client.table("pedidos_historico").upsert(registros, on_conflict="tenant_id,id_pedido,sku").execute()
 
-    linhas_novas = len(set(ids) - existentes)
-    linhas_atualizadas = len(set(ids) & existentes)
+    linhas_novas = len(por_chave.keys() - existentes)
+    linhas_atualizadas = len(por_chave.keys() & existentes)
 
     client.table("snapshots_importacao").insert(
         {

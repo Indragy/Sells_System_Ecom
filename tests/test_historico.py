@@ -485,6 +485,11 @@ class _ConsultaFalsa:
     def execute(self):
         linhas = self._banco.setdefault(self._nome, [])
         if self._modo == "upsert":
+            # Igual ao Postgres: o mesmo lote não pode ter duas linhas com a mesma chave
+            # ("ON CONFLICT DO UPDATE command cannot affect row a second time").
+            chaves = [tuple(r[c] for c in self._chave) for r in self._registros]
+            if len(chaves) != len(set(chaves)):
+                raise RuntimeError("ON CONFLICT DO UPDATE command cannot affect row a second time")
             for registro in self._registros:
                 chave = tuple(registro[c] for c in self._chave)
                 linhas[:] = [l for l in linhas if tuple(l.get(c) for c in self._chave) != chave] + [registro]
@@ -532,3 +537,34 @@ def test_mesmo_id_de_pedido_em_duas_empresas_sao_pedidos_diferentes_e_nunca_se_m
     assert da_a["quantidade"].tolist() == [2.0]
     assert da_b["quantidade"].tolist() == [7.0]
     assert {s["tenant_id"] for s in banco.tabelas["snapshots_importacao"]} == {"empresa-a", "empresa-b"}
+
+
+def test_pedido_com_3_skus_grava_3_linhas_e_reenvio_nao_duplica(monkeypatch):
+    """Item 0: a chave é (tenant_id, id_pedido, sku). Com a chave antiga
+    (tenant_id, id_pedido) um pedido com vários itens perdia linhas (ou o
+    lote inteiro falhava no Postgres)."""
+    import historico
+
+    banco = _BancoFalso()
+    monkeypatch.setattr(historico, "_obter_client", lambda: banco)
+    pedido = pd.DataFrame(
+        {
+            "id_pedido": ["P9", "P9", "P9"],
+            "data": pd.to_datetime(["2026-09-01"] * 3),
+            "sku": ["SKU_A", "SKU_B", "SKU_C"],
+            "canal": ["Shopee"] * 3,
+            "quantidade": [1, 2, 3],
+            "preco_unitario": [10.0, 20.0, 30.0],
+            "status_normalizado": ["entregue"] * 3,
+        }
+    )
+
+    primeiro = historico.upsert_pedidos(pedido, tenant_id="empresa-a")
+    assert len(banco.tabelas["pedidos_historico"]) == 3
+    assert (primeiro.linhas_novas, primeiro.linhas_atualizadas) == (3, 0)
+
+    segundo = historico.upsert_pedidos(pedido.assign(quantidade=[5, 2, 3]), tenant_id="empresa-a")
+    assert len(banco.tabelas["pedidos_historico"]) == 3  # reenvio atualiza, não duplica
+    assert (segundo.linhas_novas, segundo.linhas_atualizadas) == (0, 3)
+    lido = historico.buscar_historico_completo("empresa-a").sort_values("sku")
+    assert lido["quantidade"].tolist() == [5.0, 2.0, 3.0]

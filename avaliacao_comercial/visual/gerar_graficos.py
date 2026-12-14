@@ -671,9 +671,10 @@ def g09_gargalos() -> None:
         svg.ponto(cx, ylinha, cor, f"{d['assinantes']} assinantes", r=9, vazio=not medido)
         svg.texto(cx, ylinha - 22, num(float(d["assinantes"]), 0), 15, TINTA, "middle", "700")
         bx, bw, by, bh = cx - 66, 132, 195, 215
+        tracejado = "" if medido else 'stroke-dasharray="6 4"'
         svg.add(
             f'<rect x="{bx:.1f}" y="{by}" width="{bw}" height="{bh}" rx="6" fill="{FUNDO}" stroke="{cor}" '
-            f'stroke-width="2" {"" if medido else "stroke-dasharray=\"6 4\""}><title>{esc(d["primeiro_gargalo"])}</title></rect>'
+            f'stroke-width="2" {tracejado}><title>{esc(d["primeiro_gargalo"])}</title></rect>'
         )
         svg.texto(cx, by + 20, "MEDIDO" if medido else "HIPÓTESE", 10.5, cor, "middle", "700")
         palavras, atual, linhas = d["primeiro_gargalo"].split(), "", []

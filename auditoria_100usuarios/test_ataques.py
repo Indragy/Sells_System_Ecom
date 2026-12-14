@@ -166,7 +166,6 @@ ROTAS_PROTEGIDAS = [
     ("GET", "/api/decisoes/painel"),
     ("POST", "/api/exportar"),
     ("POST", "/api/backtest"),
-    ("GET", "/api/report"),
     ("GET", "/api/conta/exportar"),
     ("POST", "/api/conta/excluir"),
     ("GET", "/api/assinatura"),

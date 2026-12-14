@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 
 from fastapi import APIRouter, Body, Header, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 
 from assinatura import (
@@ -110,7 +111,9 @@ async def stripe_webhook(request: Request) -> dict:
         raise _indisponivel(RuntimeError("STRIPE_WEBHOOK_SECRET não configurada"))
     corpo = await request.body()
     try:
-        tipo = processar_webhook(corpo, request.headers.get("stripe-signature"))
+        # Processar fala com o banco (síncrono): roda numa thread para não
+        # travar o laço de eventos que atende as outras requisições.
+        tipo = await run_in_threadpool(processar_webhook, corpo, request.headers.get("stripe-signature"))
     except WebhookInvalido as exc:
         raise HTTPException(status_code=400, detail="Assinatura do webhook inválida.") from exc
     except Exception as exc:

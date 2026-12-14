@@ -32,9 +32,21 @@ psql "$URL" -q -v ON_ERROR_STOP=1 <<'SQL'
 insert into public.pedidos_historico (tenant_id, id_pedido, data_venda, canal, sku, produto, categoria, quantidade,
   preco_unitario, preco_total, status_pedido, status_normalizado, custo_unitario_estimado, custo_total_estimado, atualizado_em)
 values ('t1', 'P1', '2026-10-01', 'Shopee', 'A', 'Fone', 'Geral', 2, 50, 100, 'Entregue', 'entregue', 20, 40, now())
-on conflict (tenant_id, id_pedido) do update set quantidade = excluded.quantidade;
+on conflict (tenant_id, id_pedido, sku) do update set quantidade = excluded.quantidade;
 insert into public.pedidos_historico (tenant_id, id_pedido, data_venda, sku, quantidade, preco_unitario)
 values ('t2', 'P1', '2026-10-01', 'A', 1, 10);  -- mesmo pedido em outra empresa: permitido
+-- Pedido com 3 SKUs grava 3 linhas; reenviar o mesmo (pedido, SKU) atualiza, não duplica.
+insert into public.pedidos_historico (tenant_id, id_pedido, data_venda, sku, quantidade, preco_unitario)
+values ('t3', 'P9', '2026-10-01', 'A', 1, 10), ('t3', 'P9', '2026-10-01', 'B', 2, 20), ('t3', 'P9', '2026-10-01', 'C', 3, 30)
+on conflict (tenant_id, id_pedido, sku) do update set quantidade = excluded.quantidade;
+insert into public.pedidos_historico (tenant_id, id_pedido, data_venda, sku, quantidade, preco_unitario)
+values ('t3', 'P9', '2026-10-01', 'A', 5, 10)
+on conflict (tenant_id, id_pedido, sku) do update set quantidade = excluded.quantidade;
+do $$ begin
+  if (select count(*) from public.pedidos_historico where tenant_id = 't3' and id_pedido = 'P9') <> 3 then
+    raise exception 'pedido com 3 SKUs deveria ter 3 linhas';
+  end if;
+end $$;
 insert into public.snapshots_importacao (tenant_id, linhas_recebidas, linhas_novas, linhas_atualizadas, linhas_invalidas)
 values ('t1', 1, 1, 0, 0);
 insert into public.chat_logs (tenant_id, modo, gerou_documentos, periodo_historico_solicitado, teve_analise_contexto)

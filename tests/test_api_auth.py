@@ -48,7 +48,6 @@ ROTAS_PROTEGIDAS = [
     ("post", "/api/backtest", {"files": [("files", ("a.csv", b"x", "text/csv"))]}),
     ("post", "/api/backtest-comparativo", {"files": [("files", ("a.csv", b"x", "text/csv"))]}),
     ("post", "/api/exportar", {"json": {"formato": "csv", "analysis_context": {"skus": []}}}),
-    ("get", "/api/report", {}),
     ("get", "/api/historico", {}),
     ("get", "/api/historico/mes_atual", {}),
     ("get", "/api/dashboard", {}),

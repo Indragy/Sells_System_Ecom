@@ -43,7 +43,6 @@ from registro import registrar
 LIMITES = [
     ("/api/stripe/webhook", None, None),
     ("/api/chat", 30, 60),
-    ("/api/report", 10, 60),
     ("/api/backtest", 10, 60),
     ("/api/conta", 10, 60),
     ("/api/assinatura", 20, 60),
