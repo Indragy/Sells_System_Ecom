@@ -44,6 +44,7 @@ LIMITES = [
     ("/api/stripe/webhook", None, None),
     ("/api/chat", 30, 60),
     ("/api/backtest", 10, 60),
+    ("/api/analises/jobs", 30, 60),
     ("/api/conta", 10, 60),
     ("/api/assinatura", 20, 60),
     ("/api/exportar", 30, 60),

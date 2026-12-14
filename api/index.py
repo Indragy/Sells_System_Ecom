@@ -49,7 +49,7 @@ sys.path.insert(0, str(ROOT_DIR / "src"))
 from conta import VARIAVEIS_EMPRESA  # noqa: E402
 from protecao import instalar as instalar_protecao  # noqa: E402
 from registro import registrar  # noqa: E402
-from rotas import analises, cadastros, chat, conta, historico, modos, paginas, voz  # noqa: E402
+from rotas import analises, cadastros, chat, conta, fila, historico, modos, paginas, voz  # noqa: E402
 
 
 def _validar_configuracao_producao() -> None:
@@ -122,5 +122,5 @@ instalar_protecao(app, PUBLIC_DIR)
 # 4,5 MB por resposta da Vercel. SSE (text/event-stream) fica de fora.
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 
-for _modulo in (paginas, conta, voz, chat, analises, historico, modos, cadastros):
+for _modulo in (paginas, conta, voz, chat, analises, fila, historico, modos, cadastros):
     app.include_router(_modulo.router)

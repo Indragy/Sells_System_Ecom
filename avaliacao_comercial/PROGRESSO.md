@@ -5,7 +5,7 @@ Evidências de cada item: `avaliacao_comercial/evidencias/<item>.md`.
 
 ## Item atual
 
-6 (D): fila de análises. Itens 1 e 2 dependem do ambiente de teste (seção 7); itens 3, 4 e 5 feitos no ambiente substituto (o aceite do 5 precisa de chave da Anthropic).
+7 (banco). Itens 1 e 2 dependem do ambiente de teste (seção 7); itens 3 a 6 feitos no ambiente substituto (o aceite do 5 precisa de chave da Anthropic).
 
 ## Lista de tarefas
 
@@ -17,7 +17,7 @@ Evidências de cada item: `avaliacao_comercial/evidencias/<item>.md`.
 | 3 | B/G4 orçamento de IA | **concluído no ambiente substituto**; custo real por mensagem não verificado (precisa chave Anthropic de teste) | ver `git log` (item 3) | `evidencias/item3.md` |
 | 4 | C/G3 cobrança | **concluído no ambiente substituto**; roteiro no Stripe modo teste pendente (seção 7) | ver `git log` (item 4) | `evidencias/item4.md` |
 | 5 | A roteamento Haiku/Sonnet | **código pronto; aceite de 60 perguntas não verificado** (sem chave Anthropic). Haiku restrito a Recruta e Cabo até o aceite passar | ver `git log` (item 5) | `evidencias/item5.md` |
-| 6 | D fila de análises | pendente | | |
+| 6 | D fila de análises | **backend concluído no ambiente substituto**; falta a tela usar o fluxo novo e o teste no Storage/Vercel | ver `git log` (item 6) | `evidencias/item6.md` |
 | 7 | Banco (P5) | pendente | | |
 | 8 | E segurança | pendente | | |
 | 9 | F observabilidade | pendente | | |
@@ -41,6 +41,8 @@ Evidências de cada item: `avaliacao_comercial/evidencias/<item>.md`.
 - Item 3: `src/cota_ia.py` (teto diário antigo) deixou de ser usado pela rota de chat; fica até uma limpeza futura.
 - Item 4: "bloquear inadimplente" e "carência de 5 dias, depois Recruta" juntos: inadimplente é bloqueado na hora (402, pagar no portal); passados 5 dias sem pagar, a conta volta a entrar como Recruta (grátis), sem apagar dado. Conta sem assinatura nenhuma continua recebendo 402 (o funil do Recruta grátis para quem nunca assinou não existe no código; decisão de produto).
 - Item 4: o plano sai do price do Stripe por `ALFRED_PLANO_POR_PRICE`; price desconhecido vira Recruta.
+
+- Item 6: fila por `analise_jobs` + `pegar_job_analise()` (skip locked), não Vercel Queues: funciona com o banco que já existe e dá para testar sem conta nova. `maxDuration` foi para 300 s; a memória de 4 GB se ajusta no painel (Fluid Compute).
 
 ## Divergências entre documento e código
 

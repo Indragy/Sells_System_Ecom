@@ -33,7 +33,7 @@ TIMEOUT_SEGUNDOS_RELATORIO = float(os.environ.get("ALFRED_TIMEOUT_IA_RELATORIO",
 MAX_RETENTATIVAS_IA = int(os.environ.get("ALFRED_RETENTATIVAS_IA", "1"))
 
 # Orçamento de tempo de UM pedido ao servidor (ler planilhas + calcular +
-# IA + responder). Fica abaixo do maxDuration de vercel.json (60 s) para
+# IA + responder). Fica bem abaixo do maxDuration de vercel.json (300 s, por causa da fila de análises) para
 # sobrar tempo de devolver a resposta só com as contas antes de a Vercel
 # cortar a função. Ver docs/OPERACAO.md.
 ORCAMENTO_SEGUNDOS_PEDIDO = float(os.environ.get("ALFRED_ORCAMENTO_SEGUNDOS", "50"))

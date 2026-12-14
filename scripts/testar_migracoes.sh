@@ -163,6 +163,30 @@ update public.assinaturas set plano = 'cabo', inadimplente_desde = now() where f
 rollback;
 SQL
 echo "eventos_stripe idempotente e só inserção: ok"
+
+# Item 6: a fila nunca entrega o mesmo job a dois trabalhadores.
+psql "$URL" -q -v ON_ERROR_STOP=1 <<'SQL'
+begin;
+insert into public.analise_jobs (id, tenant_id, status, criado_em) values
+  ('00000000-0000-0000-0000-000000000001', 'a', 'pendente', now() - interval '2 minutes'),
+  ('00000000-0000-0000-0000-000000000002', 'b', 'pendente', now() - interval '1 minute'),
+  ('00000000-0000-0000-0000-000000000003', 'c', 'aguardando_upload', now());
+do $$
+declare p1 uuid; p2 uuid; p3 uuid;
+begin
+  select id into p1 from public.pegar_job_analise();
+  select id into p2 from public.pegar_job_analise();
+  select id into p3 from public.pegar_job_analise();
+  if p1 <> '00000000-0000-0000-0000-000000000001' or p2 <> '00000000-0000-0000-0000-000000000002' or p3 is not null then
+    raise exception 'fila: ordem ou duplicidade errada (%, %, %)', p1, p2, p3;
+  end if;
+  update public.analise_jobs set iniciado_em = now() - interval '7 minutes', tentativas = 3 where id = p1;
+  perform public.pegar_job_analise();
+  if (select status from public.analise_jobs where id = p1) <> 'erro' then raise exception 'fila: job preso não virou erro'; end if;
+end $$;
+rollback;
+SQL
+echo "fila de análises (skip locked, job preso): ok"
 psql "$URL" -At -c "select table_name || ' (RLS ' || case when c.relrowsecurity then 'ligado' else 'DESLIGADO' end || ')'
   from information_schema.tables t join pg_class c on c.relname = t.table_name
   where t.table_schema='public' order by 1"
