@@ -5,7 +5,7 @@ Evidências de cada item: `avaliacao_comercial/evidencias/<item>.md`.
 
 ## Item atual
 
-5 (A): roteamento Haiku/Sonnet. Itens 1 e 2 dependem do ambiente de teste (seção 7); itens 3 e 4 feitos no ambiente substituto.
+6 (D): fila de análises. Itens 1 e 2 dependem do ambiente de teste (seção 7); itens 3, 4 e 5 feitos no ambiente substituto (o aceite do 5 precisa de chave da Anthropic).
 
 ## Lista de tarefas
 
@@ -16,7 +16,7 @@ Evidências de cada item: `avaliacao_comercial/evidencias/<item>.md`.
 | 2 | G1 isolamento | **parcial**: RLS por `app_metadata`, teste de rotas e ataques no CI; falta rodar contra a branch do Supabase (seção 7) | ver `git log` (item 2) | `evidencias/item2.md` |
 | 3 | B/G4 orçamento de IA | **concluído no ambiente substituto**; custo real por mensagem não verificado (precisa chave Anthropic de teste) | ver `git log` (item 3) | `evidencias/item3.md` |
 | 4 | C/G3 cobrança | **concluído no ambiente substituto**; roteiro no Stripe modo teste pendente (seção 7) | ver `git log` (item 4) | `evidencias/item4.md` |
-| 5 | A roteamento Haiku/Sonnet | pendente | | |
+| 5 | A roteamento Haiku/Sonnet | **código pronto; aceite de 60 perguntas não verificado** (sem chave Anthropic). Haiku restrito a Recruta e Cabo até o aceite passar | ver `git log` (item 5) | `evidencias/item5.md` |
 | 6 | D fila de análises | pendente | | |
 | 7 | Banco (P5) | pendente | | |
 | 8 | E segurança | pendente | | |

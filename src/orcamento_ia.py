@@ -326,7 +326,7 @@ def mensagem_longa(mensagem: str) -> bool:
     return len(mensagem or "") > MAX_CARACTERES_MENSAGEM
 
 
-def autorizar(tenant_id: str, *, e_analise: bool, modelo_principal: str) -> Decisao:
+def autorizar(tenant_id: str, *, e_analise: bool, modelo_principal: str, plano: str | None = None) -> Decisao:
     """Decide se esta mensagem pode chamar a IA e com qual modelo.
 
     Devolve `Decisao`. Se `resposta_bloqueio` vier preenchida, o pedido não
@@ -334,7 +334,7 @@ def autorizar(tenant_id: str, *, e_analise: bool, modelo_principal: str) -> Deci
     `resposta_bloqueio`, o pedido segue, mas só com as contas (sem IA).
     Sempre chame `encerrar` depois (no finally), para soltar as travas e
     acertar o custo."""
-    plano = plano_da_conta(tenant_id)
+    plano = plano or plano_da_conta(tenant_id)
     decisao = Decisao(liberada=False, plano=plano)
     if os.environ.get("ALFRED_IA_DESLIGADA") == "1":
         decisao.motivo = "ia_desligada"

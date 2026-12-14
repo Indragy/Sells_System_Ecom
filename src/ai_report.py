@@ -426,6 +426,38 @@ def _historico_seguro(historico) -> list[dict]:
     return limpo
 
 
+MAX_CARACTERES_RESUMO = 800
+
+
+def _resumo_do_historico_antigo(historico) -> str:
+    """Item 5: além das últimas 6 trocas (12 mensagens), a IA recebe um resumo
+    curto do que o usuário perguntou antes, montado em Python (sem chamada
+    extra de IA). Sem números: número antigo nunca vira "fonte" para a IA."""
+    validas = [
+        m["content"]
+        for m in (historico if isinstance(historico, list) else [])
+        if isinstance(m, dict) and m.get("role") == "user" and isinstance(m.get("content"), str)
+    ]
+    total_validas = [
+        m
+        for m in (historico if isinstance(historico, list) else [])
+        if isinstance(m, dict) and m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)
+    ]
+    antigas = len(total_validas) - MAX_MENSAGENS_HISTORICO
+    if antigas <= 0:
+        return ""
+    perguntas_antigas = validas[: max(0, len(validas) - MAX_MENSAGENS_HISTORICO // 2)]
+    topicos = []
+    for texto in perguntas_antigas:
+        limpo = re.sub(r"\s+", " ", re.sub(r"[0-9]", "", texto)).strip()[:100]
+        if limpo:
+            topicos.append(limpo)
+    if not topicos:
+        return ""
+    resumo = "Resumo do começo desta conversa (só os assuntos; números omitidos): " + " | ".join(topicos)
+    return resumo[:MAX_CARACTERES_RESUMO]
+
+
 def _textos_do_historico(historico: list[dict] | None) -> list[str]:
     textos = []
     for m in historico or []:
@@ -611,7 +643,13 @@ def gerar_resposta_chat(
     ids_recuperados = {t.id for t in busca.trechos}
     textos_ferramentas.extend(t.texto for t in busca.trechos)
     conteudo_usuario = _montar_conteudo_usuario(mensagem, payload, arquivos_novos, rag.montar_bloco(busca.trechos))
-    mensagens = _historico_seguro(historico) + [{"role": "user", "content": conteudo_usuario}]
+    resumo_antigo = _resumo_do_historico_antigo(historico)
+    mensagens = (
+        [{"role": "user", "content": resumo_antigo}, {"role": "assistant", "content": "Entendido."}]
+        if resumo_antigo
+        else []
+    )
+    mensagens += _historico_seguro(historico) + [{"role": "user", "content": conteudo_usuario}]
     payload_atual = payload
     cliente = None
     plano_cliente = None

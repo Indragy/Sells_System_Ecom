@@ -23,7 +23,7 @@ from ai_report import (
 )
 from analysis import analisar_skus
 from chat_logs import registrar_interacao
-from config_ia import ORCAMENTO_SEGUNDOS_PEDIDO, modelo_configurado
+from config_ia import ORCAMENTO_SEGUNDOS_PEDIDO
 from contexto_assinado import assinar, conferir
 from fontes import FontePlanilhas
 from historico import (
@@ -50,6 +50,7 @@ from rotas.comum import (
     _validar_uploads,
     arquivo_grande_demais,
 )
+from roteador_ia import escolher_modelo
 
 router = APIRouter()
 
@@ -94,8 +95,12 @@ def chat(
             {"erro": orcamento_ia.texto_bloqueio("mensagem_longa"), "motivo": "mensagem_longa"}, status_code=413
         )
     arquivos_validos = [f for f in files if f is not None and f.filename]
+    # Plano lido do banco uma vez; o roteador (item 5) escolhe Haiku ou o
+    # modelo principal para escrever o texto (os números vêm do Python).
+    plano = orcamento_ia.plano_da_conta(usuario.tenant_id)
+    modelo = escolher_modelo(plano, message, bool(arquivos_validos))
     decisao = orcamento_ia.autorizar(
-        usuario.tenant_id, e_analise=bool(arquivos_validos), modelo_principal=modelo_configurado()
+        usuario.tenant_id, e_analise=bool(arquivos_validos), modelo_principal=modelo, plano=plano
     )
     if decisao.resposta_bloqueio:
         orcamento_ia.encerrar(usuario.tenant_id, decisao, None, chamou_ia=False)
