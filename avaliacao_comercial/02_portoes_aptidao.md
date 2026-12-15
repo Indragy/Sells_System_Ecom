@@ -2,25 +2,41 @@
 
 [B] = bloqueante. Qualquer [B] em FALHOU ou NÃO VERIFICADO torna o produto INAPTO.
 
-| Portão | Status | Evidência | Gravidade |
-|---|---|---|---|
-| G1 [B] Isolamento em banco real | **NÃO VERIFICADO** | Código: 47 ataques bloqueados em 2 rodadas (`auditoria_100usuarios/logs/ataques_final.txt`). Postgres real com os papéis do Supabase: `anon` e `authenticated` negados nas 6 tabelas (`auditoria_100usuarios/logs/rls_postgres.txt`). Falta o Supabase real (PostgREST e Auth): o script existe (`eval/fase2/isolamento_supabase.py`) e nunca rodou num projeto | BLOQUEANTE |
-| G2 [B] Deploy comprovado com rollback | **FALHOU** | Nenhum deploy comprovado (`docs/OPERACAO.md:39-44`). Rollback só no plano de incidente (`docs/RESPOSTA_A_INCIDENTE.md`) | BLOQUEANTE |
-| G3 [B] Cobrança por assinatura | **NÃO VERIFICADO** | 22 testes com banco falso: assinatura do webhook validada, idempotente, ordem de eventos, inadimplência e cancelamento bloqueiam (`tests/test_assinatura.py:130-357`). Teste grátis desligado por padrão (`.env.example:17`). Nunca exercitado no Stripe real, nem em modo teste | BLOQUEANTE |
-| G4 [B] Custo de IA limitado por cliente e no total | **FALHOU** | Teto de US$ 2/dia por empresa (`cota_ia.py:20-24`), mas: (a) checado antes e somado depois (`rotas/chat.py:225`, `:315`), então pedidos simultâneos passam; (b) `/api/report` chama a IA sem teto (`rotas/analises.py:317-341`); (c) **sem teto global**; (d) o teto padrão (R$ 330/mês por conta) é **maior que o preço do plano Essencial** (R$ 97). Comportamento na falha da API: definido e testado | BLOQUEANTE |
-| G5 Carga 25 simultâneos e análise longa | **FALHOU** | 25 simultâneos: p95 de 87 s, 14 acima de 60 s; sem fila; requisição de 12 MB e resposta de até 17,8 MB contra o limite de 4,5 MB da Vercel (`auditoria_100usuarios/RELATORIO.md` §3) | ALTA |
-| G6 Prompt injection e upload | **NÃO VERIFICADO** | Na camada de código passou: 11 casos de injection + upload (.exe, .xlsm, tamanho, ZIP bomba, `../`, fórmula), sem vazamento (`auditoria_100usuarios/test_ataques.py`). Com o modelo real: não rodado (sem chave) | ALTA |
-| G7 Monitoramento e alerta | **FALHOU** | Health check só devolve `ok` (`rotas/paginas.py:160-162`); Sentry opcional e não configurado; sem alerta; custo de IA por cliente só no log (`uso_ia`) | ALTA |
-| G8 [B] LGPD | **FALHOU** | `/privacidade` sai com 12 "pendente" e 11 "não configurada": faltam razão social, CNPJ, endereço e DPO (`conta.py:33-40`). Exclusão de conta apaga as 6 tabelas (`conta.py:28-35`). Retenção documentada (`docs/PRIVACIDADE_E_RETENCAO.md`). Contratos com operadores: NÃO ENCONTRADO | BLOQUEANTE |
-| G9 [B] Cálculos e previsão | **FALHOU** | Regra de reposição: 10 de 11 casos batem com a conta independente; 1 diverge 10% (pouco histórico). Previsão **pior que a média móvel** em venda estável (WAPE 8,1% contra 4,3%) e sazonal (12,8% contra 10,1%), com viés de −29% antes da Black Friday, **sem limitação explícita ao usuário** (`01_analise_4_pilares.md` §1.1) | BLOQUEANTE |
-| G10 Ativação em menos de 30 min sem ajuda | **NÃO VERIFICADO** | Sem usuário real. Fluxo lido no código: 7 passos (abaixo). Atrito principal: a planilha de fornecedores é obrigatória (`ingest.py:275-293`) e nenhum ERP a exporta pronta | MÉDIA |
-| G11 [B] Valor real em 1 a 3 lojas | **FALHOU** | Nenhum dado de loja real no repositório; todos os resultados vêm de dados fictícios (`README.md:97`, `scripts/generate_data.py:79`) | BLOQUEANTE |
-| G12 Unit economics positivos | **FALHOU** | Essencial R$ 97: margem −145% no uso médio e −263% no pior caso, com a arquitetura atual; +23% depois de corrigir o prompt, mas LTV/CAC de 1,2 (`03_unit_economics.md`) | ALTA |
-| G13 Oferta definida | **FALHOU** | Existe proposta (`docs/OFERTAS.md`: persona, promessa, preço-teste, validação), mas o preço do Essencial dá margem negativa e nenhum preço foi testado com cliente | MÉDIA |
-| G14 Defensabilidade | **FALHOU** | O UpSeller, integrador que o próprio público usa, já tem "Sugestão de Compra" com histórico de vendas, estoque em trânsito, regras de fornecedor, cálculo diário e geração de pedido ([upseller.com/pt/help-doc-article-3164](https://upseller.com/pt/help-doc-article-3164), 07/12/2026). O Magiic faz reposição de Full do Mercado Livre ([magiic.com.br](https://magiic.com.br/blog/reposicao-de-estoque-mercado-livre-full-magic), 07/12/2026). O Bling tem alerta de estoque mínimo e ordem de compra ([blog.bling.com.br](https://blog.bling.com.br/funcionalidades-bling-que-voce-precisa-conhecer/), 07/12/2026). O Alfred não tem integração, nem histórico próprio do cliente, nem rotina de compra dentro dele | ALTA |
-| G15 Canal comprovável | **NÃO VERIFICADO** | Plano de 5 a 10 conversas em `docs/OFERTAS.md`; nenhuma rodada | MÉDIA |
+Reavaliação de 15/12/2026 (item 12 do plano "Alfred pronto", branch `feat/alfred-pronto`). A coluna "Antes" é a avaliação de 07/12/2026. "Ambiente substituto" significa:
 
-**Resultado:** 0 de 15 passaram. 7 dos 8 bloqueantes falharam ou não foram verificados (G1 e G3 só não foram verificados; os outros 5 falharam).
+- Postgres 16 local com os papéis do Supabase;
+- `redis-server` real atrás do protocolo do Upstash;
+- Stripe, Supabase e IA simulados.
+
+Ele prova o código, não a infraestrutura real (ver `PROGRESSO.md`, item 1).
+
+| Portão | Antes | Agora | Evidência | O que falta | Gravidade |
+|---|---|---|---|---|---|
+| G1 [B] Isolamento em banco real | NÃO VERIFICADO | **NÃO VERIFICADO** | RLS por `app_metadata.tenant_id`, que o usuário não edita. 73 ataques passam e rodam no CI. Postgres local com os papéis do Supabase: `anon` e `authenticated` negados (`evidencias/item2.md`) | Rodar os ataques e `eval/fase2/isolamento_supabase.py` contra a branch do Supabase (seção 7) | BLOQUEANTE |
+| G2 [B] Deploy comprovado com rollback | FALHOU | **FALHOU (bloqueado, seção 7)** | Não há projeto de preview na Vercel nem branch do Supabase neste ambiente | Ambiente de teste, deploy de preview e rollback ensaiado (`PENDENCIAS_HUMANAS.md`) | BLOQUEANTE |
+| G3 [B] Cobrança por assinatura | NÃO VERIFICADO | **NÃO VERIFICADO** | 43 testes (`evidencias/item4.md`): plano gravado só pelo webhook, price desconhecido vira Recruta, inadimplente bloqueado na hora e Recruta depois de 5 dias, webhook idempotente (também no Postgres), reconciliação diária | Roteiro no Stripe em modo teste e `ALFRED_PLANO_POR_PRICE` (seção 7) | BLOQUEANTE |
+| G4 [B] Custo de IA limitado por cliente e no total | FALHOU | **PASSOU (ambiente substituto)** | Reserva atômica em Lua no Redis, antes da chamada. Teto do mês = 20% do preço, nunca ultrapassado. Cotas por plano. `/api/report` removida. Disjuntor global com chave de desligar. Sem Redis, nenhuma IA (`evidencias/item3.md`). Na carga com 3.000 contas o disjuntor global abriu de verdade (US$ 30/dia) e bloqueou sem erro (`evidencias/item11.md`) | Repetir no Upstash de teste. Dimensionar `ALFRED_TETO_CUSTO_IA_GLOBAL_DIA_USD` para o número de contas. Custo real por mensagem: **não verificado** (divisor de tokens é hipótese) | BLOQUEANTE |
+| G5 Carga simultânea e análise longa | FALHOU (p95 87 s) | **FALHOU (melhorou muito)** | 3.000 contas: 0 erro 5xx. Sem contexto, 30 simultâneos: p95 1,37 s. Análise de 1.000 SKUs pela fila: p95 32,9 s. **Chat com contexto de 1.000 SKUs e 30 conversas abertas ao mesmo tempo: p95 8,2 a 11,1 s** numa máquina de 4 núcleos. O servidor gasta 0,1 a 0,7 s por mensagem; o resto é fila (`evidencias/item11.md`). A tela já manda planilhas acima de 3,5 MB pela fila, direto ao Storage (testado em navegador, com Storage simulado) | Carga no preview da Vercel com o modelo real e com o Storage de verdade | ALTA |
+| G6 Prompt injection e upload | NÃO VERIFICADO | **NÃO VERIFICADO** | Camada de código: 73 ataques, 20 frases de injeção, ferramentas só de leitura, `audit_log` só inserção (`evidencias/item8.md`) | As 20 frases contra o modelo real e pentest externo | ALTA |
+| G7 Monitoramento e alerta | FALHOU | **PARCIAL** | Alertas de custo de IA acima de 10% da receita, 5xx, fila atrasada, webhook com falha e monitor cego. Disparo testado com Sentry falso. `/api/health/completo` (`evidencias/item9.md`) | `SENTRY_DSN`, regras de notificação e agendamento do cron (seção 7) | ALTA |
+| G8 [B] LGPD | FALHOU | **FALHOU (código pronto)** | `/privacidade` com os 6 operadores, transferência internacional e prazos. Exclusão ao cancelar (30 dias). Retenção de 1 a 12 meses. A exclusão pelo titular apaga também a fila e as planilhas (`evidencias/g8.md`) | Razão social, CNPJ, endereço, DPO, DPAs aceitos e revisão jurídica (seção 7) | BLOQUEANTE |
+| G9 [B] Cálculos e previsão | FALHOU | **PASSOU (dados sintéticos)** | Método por SKU pelo menor erro recente. WAPE do Alfred contra o melhor baseline: estável 4,0 × 4,3; sazonal 3,5 × 4,2; intermitente 22,7 × 23,9. Viés de novembro +0,6%. Método escolhido e erro recente aparecem no resultado, com aviso (`evidencias/item10.md`). SKU novo: 7,8 contra 6,0 da média de 28 dias (limitação registrada). O caso de reposição que divergia 10% com pouco histórico não foi reexaminado | Confirmar em loja real (G11) | BLOQUEANTE |
+| G10 Ativação em menos de 30 min | NÃO VERIFICADO | **NÃO VERIFICADO** | Sem mudança no fluxo (abaixo) | 3 lojistas cronometrados | MÉDIA |
+| G11 [B] Valor real em 1 a 3 lojas | FALHOU | **FALHOU** | Tudo continua em dados sintéticos | Piloto com lojas reais (seção 7) | BLOQUEANTE |
+| G12 Unit economics positivos | FALHOU | **NÃO VERIFICADO** | O custo de IA por conta é limitado a 20% do preço do plano (G4), então a IA não deixa a margem bruta negativa. Medido na carga, com o divisor 3,5 (HIPÓTESE): US$ 0,026 por mensagem Sonnet sem contexto e US$ 0,049 com contexto de 1.000 SKUs, contra US$ 0,069 estimado. Taxas do Stripe, infraestrutura por conta, CAC e churn continuam hipóteses (`03_unit_economics.md`). O preço do Essencial diverge: R$ 97 no documento e R$ 147 em `orcamento_ia.PLANOS` | Medir tokens reais (`count_tokens`) e definir o preço | ALTA |
+| G13 Oferta definida | FALHOU | **FALHOU** | Sem mudança: nenhum preço testado com cliente | Teste de preço | MÉDIA |
+| G14 Defensabilidade | FALHOU | **FALHOU** | Sem mudança | Integração e backtest na loja do cliente | ALTA |
+| G15 Canal comprovável | NÃO VERIFICADO | **NÃO VERIFICADO** | Sem mudança | 5 a 10 conversas | MÉDIA |
+
+**Resultado:** 2 de 15 passaram, os dois com ressalva de ambiente: G4 no substituto e G9 em dados sintéticos. Dos 7 bloqueantes:
+
+- passaram: G4 e G9;
+- não verificados: G1 e G3, ambos à espera do ambiente de teste;
+- falharam: G2, G8 e G11.
+
+O produto continua **INAPTO**.
+
+**Piloto controlado** (pede G1, G3, G4, G8 e G9): o que falta não é código. G1 e G3 dependem do ambiente de teste. G8 depende de CNPJ, DPO e DPAs. Tudo isso está em `PENDENCIAS_HUMANAS.md`.
 
 ## G10: fluxo de ativação lido no código
 

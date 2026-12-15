@@ -61,7 +61,7 @@ Antes das correções deste item era cerca de 750 ms por mensagem.
 3. O 1º token real depende também do tempo da Anthropic até o primeiro token. Esse tempo **não foi verificado** porque não há chave de teste. A IA simulada responde em 0 s.
 4. O chat responde a mensagem inteira, sem streaming. "1º token" aqui é a resposta completa.
 
-**Como verificar:** repetir o mesmo roteiro no preview da Vercel com a chave de teste da Anthropic, apontando `rodar.py` para a URL do preview. Medir o p95 e o tempo até o primeiro byte. Está em `PENDENCIAS_HUMANAS.md`.
+**Como verificar:** repetir o roteiro no preview da Vercel com a chave de teste da Anthropic e medir o p95 e o tempo até o primeiro byte. Hoje `rodar.py` sobe o servidor local; para o preview, ele precisa de um modo `--url` que use contas de teste reais do Supabase da branch em vez das contas `tok-N` do Supabase falso. Esse modo não foi escrito porque depende de como as contas de teste forem criadas. Está em `PENDENCIAS_HUMANAS.md`.
 
 ## O que foi encontrado e corrigido
 

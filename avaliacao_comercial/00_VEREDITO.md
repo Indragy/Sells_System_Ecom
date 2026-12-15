@@ -1,4 +1,6 @@
-# INAPTO para comercializar — nota geral 33/100
+# INAPTO para comercializar: nota geral 37/100 (antes 33)
+
+Reavaliação de 15/12/2026, depois dos itens 0 a 11 e do G8 (branch `feat/alfred-pronto`). A versão de 07/12 está no histórico do git.
 
 | Pilar | Nota |
 |---|---|
@@ -7,32 +9,57 @@
 | Memória | 5/10 |
 | Conhecimento | 5/10 |
 
-- **Fórmula da nota geral:** média dos pilares (4,75/10) × 70% + portões que passaram (0 de 15) × 30%.
-- **Portões:** 0 de 15 passaram. Dos 8 bloqueantes, 5 falharam e 2 não foram verificados. Detalhe em `02_portoes_aptidao.md`.
-- **Nem piloto controlado:** G4 (custo de IA), G8 (LGPD) e G9 (cálculo e previsão) falharam.
+- **Pilares:** as notas não foram reavaliadas no item 12, que pede só os portões. Para reavaliar, refazer a análise de `01_analise_4_pilares.md`.
+- **Fórmula da nota geral:** média dos pilares (4,75/10) × 70% + portões que passaram (2 de 15) × 30% = 33,25 + 4,0 = **37**.
+- **Portões que passaram:** G4 (custo de IA, no ambiente substituto) e G9 (previsão, em dados sintéticos).
+- **Bloqueantes:** dos 7, 2 passaram, 2 não foram verificados e 3 falharam. Detalhe em `02_portoes_aptidao.md`.
+- **Piloto controlado:** ainda não. O que falta é ambiente de teste (G1, G3), dados legais da empresa (G8) e lojas reais (G11), não código.
+
+## O que mudou desde 07/12
+
+1. **Custo de IA com teto real (G4):** reserva atômica no Redis antes da chamada, teto mensal de 20% do preço do plano, cotas por plano, disjuntor global e falha fechada sem Redis. O teste de carga com 3.000 contas abriu o disjuntor de verdade, sem erro.
+2. **Previsão não perde mais para a média móvel nos dados sintéticos (G9):** o método é escolhido por SKU pelo menor erro recente, e o viés de novembro é +0,6%, contra −29% antes. O método e o erro aparecem para o usuário.
+3. **Cobrança completa no código (G3):** plano só pelo webhook, inadimplência bloqueada na hora, reconciliação diária.
+4. **Operação:**
+   - fila de análises com upload direto ao Storage, já usada pela tela;
+   - roteamento Haiku/Sonnet;
+   - banco com consultas em SQL e lote;
+   - trilha de auditoria;
+   - alertas;
+   - retenção e exclusão ao cancelar (LGPD).
+5. **Carga (G5):** 0 erro 5xx em mais de 6.500 pedidos e análise de 1.000 SKUs em 33 s pela fila. O chat com contexto grande ainda passa de 3 s quando 30 conversas abrem ao mesmo tempo nesta máquina.
 
 ## 5 maiores bloqueios
 
-1. **A previsão perde para a média móvel simples** em venda estável (WAPE 8,1% contra 4,3%) e sazonal (12,8% contra 10,1%), e chega à Black Friday com viés de −29%. Há três causas no código (`forecast.py:49`, `:208-240`, `:375`, `:713-715`), e nada disso é avisado ao usuário. O cálculo de reposição em si está certo.
-2. **O custo de IA não fecha.** A análise inteira vai para o prompt (68 mil a 20 milhões de caracteres), loja acima de ~850 SKUs fica sem IA, e o teto de US$ 2/dia (R$ 330/mês no pior caso) é maior que o preço do Essencial (R$ 97). O teto é furável por concorrência, não há teto global, e `/api/report` não tem teto.
-3. **Zero evidência com loja real.** Todo resultado vem de dados fictícios. Nenhum número de resultado pode ir no anúncio.
-4. **Infraestrutura não comprovada.** Sem deploy, sem Supabase real, sem Stripe real. Com 25 simultâneos, o p95 fica em 87 s contra o teto de 60 s, e as requisições e respostas passam do limite de 4,5 MB da Vercel.
-5. **LGPD incompleta:** política sem controlador, sem DPO e sem operadores listados.
+1. **Sem ambiente de teste real (G1, G2, G3):** não há preview na Vercel, branch do Supabase, Upstash de teste nem Stripe em modo teste. Tudo foi provado num substituto local.
+2. **Zero evidência com loja real (G11):** todo resultado, inclusive o ganho da previsão, vem de dados sintéticos.
+3. **LGPD sem controlador (G8):** faltam razão social, CNPJ, DPO e DPAs. O código está pronto.
+4. **Latência do chat com loja grande, não verificada no ambiente real (G5):**
+   - neste container, com 30 conversas simultâneas, o p95 ficou em 8 a 11 s;
+   - o servidor gasta 0,1 a 0,7 s por mensagem e o resto é fila;
+   - o tempo da Anthropic até o 1º token não foi medido.
+5. **Custo real por mensagem não verificado (G12):** o divisor de tokens é hipótese. Medido com ele: US$ 0,026 a 0,049 por mensagem Sonnet, contra US$ 0,069 estimado.
 
-Alerta de negócio (G14, não bloqueante): o **UpSeller**, que o próprio público usa, já tem "Sugestão de Compra" com trânsito, regras de fornecedor e geração de pedido. Hoje o Alfred é **uma feature com um redator de IA**, não uma categoria. Ele só se defende provando, com o backtest da própria loja, que sugere melhor que o ERP, e sendo dono do fluxo inteiro.
+O alerta de negócio continua (G14): o UpSeller já tem sugestão de compra.
 
 ## 5 maiores forças
 
-1. **A regra de reposição está correta:** 6 de 6 casos de conferência independente, mais lote econômico, Croston, trânsito, pedido mínimo e caixa.
-2. **A IA não inventa número:** o validador barra número falso, e se a API cai o usuário recebe as contas, não um erro.
-3. **Isolamento por empresa no código:** 47 ataques bloqueados; no Postgres, os papéis públicos não leem nenhuma tabela.
-4. **Base de segurança sólida:** 0 vulnerabilidades em dependências, 0 segredos no histórico, cofre AES-256-GCM, logs mascarados, webhook do Stripe validado e idempotente.
-5. **Venda intermitente:** o Alfred vence os baselines (WAPE 50% contra 66%). Os 733 testes passam de forma estável.
+1. **Falha fechada em tudo que custa ou cobra:**
+   - sem Redis, não há IA;
+   - price desconhecido vira Recruta;
+   - contexto adulterado é descartado;
+   - disjuntor global.
+2. **A IA não inventa número.** O validador confere frase a frase, e ficou rápido o bastante para loja de 1.000 SKUs (82 ms por mensagem).
+3. **Isolamento por empresa:** RLS por `app_metadata` e 73 ataques no CI.
+4. **Regra de reposição correta e previsão que escolhe o melhor método por SKU.**
+5. **Suíte grande e estável:** 879 testes, cobertura de 90%. A varredura de segredos não encontrou nenhum real (`evidencias/varredura_segredos.md`).
 
 ## Caminho
 
-`04_plano_ficar_apto.md`:
-- cerca de 10 a 12 dias para o **piloto controlado** (itens 1 a 9);
-- cerca de 17 a 21 dias para **apto a comercializar**.
+O que falta para o piloto está em `PENDENCIAS_HUMANAS.md`, e quase tudo é ação do fundador:
 
-O plano de escala (`05_...`) é condicional a isso.
+- criar o ambiente de teste e as chaves de teste;
+- preencher os dados da empresa e do DPO;
+- escolher 1 a 3 lojas.
+
+Com isso pronto, os roteiros já escritos (`rodar.py`, ataques, aceite do roteador, roteiro do Stripe) rodam no ambiente real.

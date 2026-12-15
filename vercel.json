@@ -7,6 +7,31 @@
     }
   },
   "rewrites": [
-    { "source": "/(.*)", "destination": "/api/index.py" }
-  ]
+    {
+      "source": "/(.*)",
+      "destination": "/api/index.py"
+    }
+  ],
+  "schedules": {
+    "trabalhador-analises": {
+      "schedule": "* * * * *",
+      "path": "/api/interno/trabalhador-analises",
+      "requestMethod": "GET"
+    },
+    "verificar-alertas": {
+      "schedule": "*/5 * * * *",
+      "path": "/api/interno/verificar-alertas",
+      "requestMethod": "GET"
+    },
+    "reconciliar-assinaturas": {
+      "schedule": "17 6 * * *",
+      "path": "/api/interno/reconciliar-assinaturas",
+      "requestMethod": "GET"
+    },
+    "retencao": {
+      "schedule": "43 5 * * *",
+      "path": "/api/interno/retencao",
+      "requestMethod": "GET"
+    }
+  }
 }
