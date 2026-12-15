@@ -10,6 +10,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 
 import alertas
+import retencao
 from assinatura import (
     AssinaturaIndisponivel,
     WebhookInvalido,
@@ -155,3 +156,20 @@ def reconciliar_assinaturas(authorization: str | None = Header(default=None)) ->
     except Exception as exc:
         registrar("erro", "reconciliacao_stripe_falhou", excecao=exc)
         raise HTTPException(status_code=503, detail="Reconciliação indisponível agora.") from exc
+
+
+@router.get("/api/interno/retencao")
+def aplicar_retencao(authorization: str | None = Header(default=None)) -> dict:
+    """G8: apaga os dados de contas canceladas há mais do prazo e os
+    registros técnicos além do prazo de retenção. Agendado uma vez por dia."""
+    _exigir_cron(authorization)
+    try:
+        exclusao = retencao.excluir_contas_canceladas()
+        prazo = retencao.aplicar_retencao()
+    except Exception as exc:
+        registrar("erro", "retencao_falhou", excecao=exc)
+        raise HTTPException(status_code=503, detail="Rotina de retenção indisponível agora.") from exc
+    return {
+        "exclusao": {"contas": len(exclusao["contas"]), "dias_apos_cancelar": exclusao["dias_apos_cancelar"]},
+        "retencao": prazo,
+    }

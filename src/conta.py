@@ -21,20 +21,13 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
+import auditoria
+import retencao
 from auth import Usuario
 from historico import HistoricoIndisponivel, _obter_client
 
-# Toda tabela com dado de cliente (todas têm tenant_id; ver supabase/migrations).
-# dados_empresa: parâmetros, perfil, fornecedores e contatos (cifrados), credenciais
-# de integração (cifradas — exportadas assim, nunca em claro) e rascunhos.
-TABELAS_DO_CLIENTE = (
-    "pedidos_historico",
-    "snapshots_importacao",
-    "chat_logs",
-    "decisoes_compra",
-    "dados_empresa",
-    "assinaturas",
-)
+# Toda tabela com dado de cliente (lista única em src/retencao.py).
+TABELAS_DO_CLIENTE = retencao.TABELAS_DO_CLIENTE
 
 VERSAO_DOCUMENTOS_LEGAIS = "2026-11-03"
 VIGENCIA_DOCUMENTOS_LEGAIS = "3 de novembro de 2026"
@@ -136,10 +129,15 @@ def excluir_conta(usuario: Usuario) -> dict:
     depois apaga os dados e por último o login."""
     client = _client()
     _cancelar_assinatura_stripe(client, usuario.tenant_id)
-    for tabela in TABELAS_DO_CLIENTE:
-        client.table(tabela).delete().eq("tenant_id", usuario.tenant_id).execute()
+    tabelas = retencao.apagar_dados_da_empresa(client, usuario.tenant_id)
     _remover_usuario_do_login(usuario.id)
-    return {"excluida": True, "tabelas_limpas": list(TABELAS_DO_CLIENTE)}
+    auditoria.registrar_acao(
+        usuario.tenant_id,
+        "dados_excluidos",
+        ator=usuario.id,
+        detalhes={"origem": "pedido_do_titular", "tabelas": tabelas},
+    )
+    return {"excluida": True, "tabelas_limpas": tabelas}
 
 
 def dados_empresa_faltando() -> list[str]:
@@ -155,6 +153,8 @@ def renderizar_pagina_legal(nome: str, pasta_publica: Path) -> str:
         "DESCRICAO": descricao,
         "VERSAO": VERSAO_DOCUMENTOS_LEGAIS,
         "VIGENCIA": VIGENCIA_DOCUMENTOS_LEGAIS,
+        "RETENCAO_MESES": str(retencao.meses_retencao()),
+        "DIAS_EXCLUSAO": str(retencao.dias_exclusao_apos_cancelar()),
     }
     for marcador, variavel in VARIAVEIS_EMPRESA.items():
         valores[marcador] = os.environ.get(variavel) or ""

@@ -28,13 +28,17 @@
   <li><b>Supabase</b> — login e banco de dados (servidores no Brasil, região São Paulo);</li>
   <li><b>Vercel</b> — hospedagem da aplicação;</li>
   <li><b>Anthropic</b> — modelo de IA que redige as explicações, a partir dos números já calculados; os dados enviados não são usados para treinar modelos;</li>
-  <li><b>Stripe</b> — processamento de pagamentos.</li>
+  <li><b>Stripe</b> — processamento de pagamentos;</li>
+  <li><b>Upstash</b> — contadores de uso e limites (identificador da conta e contagens, sem conteúdo);</li>
+  <li><b>Sentry</b> — registro de erros técnicos para corrigir falhas (sem planilhas, mensagens ou senhas).</li>
 </ul>
 <p>Parte desses fornecedores processa dados fora do Brasil (principalmente nos Estados Unidos). Essa transferência internacional ocorre com base no art. 33 da LGPD, com cláusulas contratuais de proteção de dados.</p>
 
 <h2>3. Por quanto tempo guardamos</h2>
 <ul>
-  <li>Dados da conta e das análises: enquanto a conta existir. Ao excluir a conta, todos os dados do cliente são apagados do nosso banco de dados imediatamente; cópias de segurança automáticas expiram em até 30 dias.</li>
+  <li>Dados da conta e das análises (histórico de pedidos, parâmetros, decisões de compra): enquanto a conta existir. Ao excluir a conta, todos os dados do cliente são apagados do nosso banco de dados imediatamente; cópias de segurança automáticas expiram em até 30 dias.</li>
+  <li>Assinatura cancelada: os dados da empresa são apagados automaticamente {{DIAS_EXCLUSAO}} dias depois do cancelamento (o login continua, para voltar a assinar).</li>
+  <li>Registros técnicos de uso (metadados do chat, importações e fila de análises): {{RETENCAO_MESES}} meses; depois são apagados automaticamente.</li>
   <li>Dados de cobrança: pelo prazo exigido pela legislação fiscal (em geral, 5 anos), mantidos pelo Stripe.</li>
 </ul>
 

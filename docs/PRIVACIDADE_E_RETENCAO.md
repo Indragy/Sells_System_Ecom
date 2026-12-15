@@ -3,8 +3,10 @@
 | Dado | Onde | Prazo de retenção | Observação |
 |---|---|---|---|
 | Conversas do chat (mensagens e respostas) | só no navegador do usuário | até o usuário limpar | o servidor não guarda o texto |
-| Registro de uso do chat (`chat_logs`) | Supabase | 12 meses, depois apagar | só metadados: modo, se gerou documento, data — nunca a mensagem |
-| Histórico de pedidos e snapshots de importação | Supabase | enquanto a conta existir; apagados na exclusão | base da previsão |
+| Registro de uso do chat (`chat_logs`) | Supabase | `ALFRED_RETENCAO_MESES` (padrão 12, de 1 a 12), apagado pela rotina diária | só metadados: modo, se gerou documento, data — nunca a mensagem |
+| Importações (`snapshots_importacao`) e fila de análises (`analise_jobs` + planilhas no Storage) | Supabase | mesmo prazo de `ALFRED_RETENCAO_MESES`; as planilhas saem do Storage assim que a análise termina | |
+| Uso de IA (`ia_uso`) e trilha de auditoria (`audit_log`) | Supabase | não apagados pela rotina: registro de custo e de auditoria, sem dado pessoal (só o id da conta) | só inserção |
+| Histórico de pedidos | Supabase | enquanto a conta existir; apagado na exclusão ou `ALFRED_DIAS_EXCLUSAO_APOS_CANCELAR` dias (padrão 30) depois do cancelamento | base da previsão (usa até 18 meses) |
 | Decisões de compra (aprovado/ajustado) | Supabase | enquanto a conta existir | auditoria das decisões do comprador |
 | Parâmetros, perfil, rascunhos, fornecedores (`dados_empresa`) | Supabase | enquanto a conta existir | |
 | Contatos de fornecedores (nome, e-mail, telefone) | Supabase, cifrados (AES-256-GCM) | enquanto o fornecedor estiver cadastrado; apagados ao excluir o fornecedor ou a conta | dado pessoal de terceiro: usar só para cotação |
@@ -26,4 +28,9 @@
 
 ## Rotina de limpeza
 
-Mensal: apagar `chat_logs` com mais de 12 meses (`delete from chat_logs where criado_em < now() - interval '12 months'`).
+Diária, pelo agendador: `GET /api/interno/retencao` com `Authorization: Bearer <CRON_SECRET>` (`src/retencao.py`).
+
+1. Assinatura com status `canceled` há mais de `ALFRED_DIAS_EXCLUSAO_APOS_CANCELAR` dias (padrão 30, de 0 a 90): apaga todas as tabelas da empresa e as planilhas no Storage; o login fica. Auditoria: `dados_excluidos` (origem `cancelamento`). Inadimplência não conta como cancelamento.
+2. `chat_logs`, `snapshots_importacao` e `analise_jobs` com mais de `ALFRED_RETENCAO_MESES` meses (padrão 12, de 1 a 12): apagados. Auditoria: `retencao_aplicada`.
+
+A exclusão pedida pelo titular (Conta → Excluir conta) também registra `dados_excluidos` (origem `pedido_do_titular`).

@@ -5,7 +5,7 @@ Evidências de cada item: `avaliacao_comercial/evidencias/<item>.md`.
 
 ## Item atual
 
-12 (reavaliação dos portões) e G8. Itens 1 e 2 dependem do ambiente de teste (seção 7); itens 3 a 10 feitos no ambiente substituto (o aceite do 5 precisa de chave da Anthropic).
+12 (reavaliação dos portões). Itens 1 e 2 dependem do ambiente de teste (seção 7); itens 3 a 10 feitos no ambiente substituto (o aceite do 5 precisa de chave da Anthropic).
 
 ## Lista de tarefas
 
@@ -24,7 +24,7 @@ Evidências de cada item: `avaliacao_comercial/evidencias/<item>.md`.
 | 10 | G9 previsão | **concluído (dados sintéticos)**: método por SKU pelo menor erro recente; Alfred ≤ melhor baseline nos 3 conjuntos, viés de novembro +0,6%. Resultado em loja real depende do G11 | ver `git log` (item 10) | `evidencias/item10.md` |
 | 11 | G teste de carga de aceite | **parcial (ambiente substituto)**: 3.000 contas, 0 erro 5xx; análise de 1.000 SKUs p95 32,9 s com a fila separada (passa); chat com contexto de 1.000 SKUs e 30 conversas simultâneas p95 8,2 a 11,1 s nesta máquina de 4 núcleos (não passa; o servidor gasta 0,1 a 0,7 s por mensagem, o resto é fila); custo −29% contra a estimativa (fora de ±20%, divisor de tokens é hipótese). Repetir no preview com o modelo real (seção 7) | ver `git log` (item 11) | `evidencias/item11.md` |
 | 12 | Reavaliação dos portões | pendente | | |
-| — | G8 LGPD (parte de código, em paralelo) | pendente | | |
+| — | G8 LGPD (parte de código, em paralelo) | **código concluído**: exclusão ao cancelar, retenção de 1 a 12 meses, `/privacidade` com os 6 operadores; a exclusão pelo titular passou a apagar a fila e as planilhas. CNPJ, DPO, DPAs e agendamento na seção 7 | ver `git log` (G8) | `evidencias/g8.md` |
 
 ## Bloqueios
 
