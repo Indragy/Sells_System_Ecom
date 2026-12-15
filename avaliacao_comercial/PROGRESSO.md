@@ -5,7 +5,7 @@ Evidências de cada item: `avaliacao_comercial/evidencias/<item>.md`.
 
 ## Item atual
 
-11 (teste de carga). Itens 1 e 2 dependem do ambiente de teste (seção 7); itens 3 a 10 feitos no ambiente substituto (o aceite do 5 precisa de chave da Anthropic).
+12 (reavaliação dos portões) e G8. Itens 1 e 2 dependem do ambiente de teste (seção 7); itens 3 a 10 feitos no ambiente substituto (o aceite do 5 precisa de chave da Anthropic).
 
 ## Lista de tarefas
 
@@ -22,7 +22,7 @@ Evidências de cada item: `avaliacao_comercial/evidencias/<item>.md`.
 | 8 | E segurança | **concluído no ambiente substituto**; pentest externo e as 20 frases contra o modelo real na seção 7 | ver `git log` (item 8) | `evidencias/item8.md` |
 | 9 | F Sentry | **concluído no ambiente substituto** (Sentry falso); DSN real e regras de notificação na seção 7 | ver `git log` (item 9) | `evidencias/item9.md` |
 | 10 | G9 previsão | **concluído (dados sintéticos)**: método por SKU pelo menor erro recente; Alfred ≤ melhor baseline nos 3 conjuntos, viés de novembro +0,6%. Resultado em loja real depende do G11 | ver `git log` (item 10) | `evidencias/item10.md` |
-| 11 | G teste de carga de aceite | pendente | | |
+| 11 | G teste de carga de aceite | **parcial (ambiente substituto)**: 3.000 contas, 0 erro 5xx; análise de 1.000 SKUs p95 32,9 s com a fila separada (passa); chat com contexto de 1.000 SKUs e 30 conversas simultâneas p95 8,2 a 11,1 s nesta máquina de 4 núcleos (não passa; o servidor gasta 0,1 a 0,7 s por mensagem, o resto é fila); custo −29% contra a estimativa (fora de ±20%, divisor de tokens é hipótese). Repetir no preview com o modelo real (seção 7) | ver `git log` (item 11) | `evidencias/item11.md` |
 | 12 | Reavaliação dos portões | pendente | | |
 | — | G8 LGPD (parte de código, em paralelo) | pendente | | |
 
@@ -43,6 +43,9 @@ Evidências de cada item: `avaliacao_comercial/evidencias/<item>.md`.
 - Item 4: o plano sai do price do Stripe por `ALFRED_PLANO_POR_PRICE`; price desconhecido vira Recruta.
 
 - Item 6: fila por `analise_jobs` + `pegar_job_analise()` (skip locked), não Vercel Queues: funciona com o banco que já existe e dá para testar sem conta nova. `maxDuration` foi para 300 s; a memória de 4 GB se ajusta no painel (Fluid Compute).
+
+- Item 11: o disjuntor global de IA (padrão US$ 30/dia) bloqueia a partir de ~1.100 mensagens Sonnet por dia somando todas as contas. Com 3.000 contas ele abre (falha fechada, correto). O valor de produção é decisão do fundador (seção 7); o teste de carga usa US$ 1.000.
+- Item 11: a resposta do chat não devolve mais o contexto quando ele não mudou; o navegador mantém o seu (`index.html` só troca o contexto quando o campo vem).
 
 ## Divergências entre documento e código
 

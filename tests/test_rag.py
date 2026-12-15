@@ -150,3 +150,41 @@ def test_busca_hibrida_com_embeddings_plugaveis():
 
     r = rag.buscar("fornecedor exige comprar em lotes", embeddings=VetorFalso(), k=5)
     assert any(t.documento == "moq-e-multiplo-de-caixa" for t, _ in r)
+
+
+def test_contas_sem_base_propria_compartilham_o_indice_geral(tmp_path):
+    # Item 11: com milhares de contas, uma cópia do índice geral por conta
+    # custava ~80 ms de CPU por mensagem e memória sem limite.
+    _base_com_duas_empresas(tmp_path)
+    rag._cache.clear()
+    a = rag.indice_para("conta-sem-arquivos-1", tmp_path)
+    b = rag.indice_para("conta-sem-arquivos-2", tmp_path)
+    assert a is b is rag.indice_para(None, tmp_path)
+    # Quem tem arquivos ou memória própria continua com índice separado.
+    propria = rag.indice_para("empresa-a", tmp_path)
+    assert propria is not a and any(t.empresa == "empresa-a" for t in propria.trechos)
+    com_memoria = rag.indice_para("conta-x", tmp_path, memoria=[{"n": 1, "texto": "Fornecedor Z atrasa."}])
+    assert com_memoria is not a and any(t.documento == "conta-x/memoria" for t in com_memoria.trechos)
+    assert not any(t.empresa for t in a.trechos)
+
+
+def test_cache_de_indices_tem_limite(tmp_path, monkeypatch):
+    _base_com_duas_empresas(tmp_path)
+    rag._cache.clear()
+    monkeypatch.setattr(rag, "MAX_INDICES_EM_CACHE", 3)
+    for n in range(10):
+        rag.indice_para(f"conta{n}", tmp_path, memoria=[{"n": 1, "texto": f"fato {n}"}])
+    assert len(rag._cache) == 3
+
+
+def test_arquivo_alterado_reindexa(tmp_path):
+    _base_com_duas_empresas(tmp_path)
+    rag._cache.clear()
+    antes = rag.indice_para(None, tmp_path)
+    (tmp_path / "geral.md").write_text(
+        "---\nid: geral\n---\n# Geral\n\n## Estoque de segurança\n\nProteção contra variação da demanda.\n",
+        encoding="utf-8",
+    )
+    depois = rag.indice_para(None, tmp_path)
+    assert depois is not antes
+    assert any("variação" in t.texto for t in depois.trechos)

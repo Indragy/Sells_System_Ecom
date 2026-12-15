@@ -86,6 +86,8 @@ class RedisLocal:
         dono = self
 
         class Handler(BaseHTTPRequestHandler):
+            disable_nagle_algorithm = True  # resposta sem a espera de ~40 ms do ACK atrasado
+
             def log_message(self, *a):
                 pass
 

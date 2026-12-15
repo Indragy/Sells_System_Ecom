@@ -59,6 +59,21 @@ class AuthIndisponivel(Exception):
 
 
 _cache: dict[str, tuple[float, Usuario]] = {}
+# Limite do cache numa função de longa duração. Antes era 1.000 e o cache era
+# zerado inteiro ao passar disso: com 3.000 contas ativas (item 11), cada
+# instância voltava a consultar o Supabase Auth a toda hora.
+MAX_CACHE = 20_000
+
+
+def _podar_cache(cache: dict, agora: float, maximo: int | None = None) -> None:
+    """Tira as entradas vencidas e, se ainda passar do limite, as mais antigas."""
+    maximo = MAX_CACHE if maximo is None else maximo
+    if len(cache) < maximo:
+        return
+    for chave in [c for c, (validade, _) in cache.items() if validade <= agora]:
+        cache.pop(chave, None)
+    while len(cache) >= maximo:
+        cache.pop(next(iter(cache)))
 
 
 def auth_configurada() -> bool:
@@ -136,8 +151,7 @@ def obter_usuario(authorization: str | None) -> Usuario:
         raise NaoAutenticado("Sessão inválida. Entre novamente.")
     usuario = Usuario(id=id_usuario, email=dados.get("email"), tenant_id=id_usuario)
 
-    if len(_cache) > 1000:  # nunca cresce sem limite numa função de longa duração
-        _cache.clear()
+    _podar_cache(_cache, agora)
     _cache[chave] = (agora + _CACHE_SEGUNDOS, usuario)
     return usuario
 

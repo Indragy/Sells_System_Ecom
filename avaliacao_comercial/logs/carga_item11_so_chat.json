@@ -1,0 +1,79 @@
+{
+  "workers": 3,
+  "workers_analise": 0,
+  "latencia_ia_stub_s": 0.0,
+  "contas": 300,
+  "fase_a": {
+    "fase": "A: 3.000 contas, 1 mensagem cada, 30 por vez",
+    "pedidos": 300,
+    "status": {
+      "200": 300
+    },
+    "erros_5xx_ou_conexao": 0,
+    "p50_s": 0.269,
+    "p95_s": 1.597,
+    "max_s": 2.505,
+    "exemplos_nao_200": {},
+    "duracao_s": 6.3,
+    "mensagens_que_chamaram_a_ia": 300
+  },
+  "fase_b_chat": {
+    "fase": "B: 30 conversas simultâneas x 5 mensagens",
+    "pedidos": 150,
+    "status": {
+      "200": 150
+    },
+    "erros_5xx_ou_conexao": 0,
+    "p50_s": 0.842,
+    "p95_s": 8.203,
+    "max_s": 10.509,
+    "exemplos_nao_200": {}
+  },
+  "fase_b_analise": {
+    "fase": "B: 5 análises de 1.000 SKUs ao mesmo tempo",
+    "pedidos": 0,
+    "status": {},
+    "erros_5xx_ou_conexao": 0,
+    "p50_s": null,
+    "p95_s": null,
+    "max_s": null,
+    "exemplos_nao_200": {}
+  },
+  "custo_fase_a": {
+    "claude-sonnet-5": {
+      "mensagens": 270,
+      "chamadas_por_mensagem": 1,
+      "tokens_entrada_por_mensagem": 9143,
+      "custo_usd_por_mensagem": 0.0263,
+      "reserva_usd_por_mensagem": 0.08
+    },
+    "claude-haiku-5-5": {
+      "mensagens": 30,
+      "chamadas_por_mensagem": 1,
+      "tokens_entrada_por_mensagem": 8852,
+      "custo_usd_por_mensagem": 0.0013,
+      "reserva_usd_por_mensagem": 0.004
+    }
+  },
+  "custo_fase_b_chat": {
+    "claude-sonnet-5": {
+      "mensagens": 150,
+      "chamadas_por_mensagem": 1,
+      "tokens_entrada_por_mensagem": 20373,
+      "custo_usd_por_mensagem": 0.0487,
+      "reserva_usd_por_mensagem": 0.08
+    }
+  },
+  "custo_fase_b_analise": {},
+  "chamadas_ao_supabase": {
+    "GET /auth/v1/user": 348,
+    "GET /rest/v1/assinaturas": 348,
+    "GET /rest/v1/dados_empresa": 1804,
+    "POST /rest/v1/chat_logs": 451,
+    "POST /rest/v1/ia_uso": 451,
+    "GET /__dump": 2,
+    "GET /rest/v1/pedidos_historico": 204,
+    "POST /rest/v1/pedidos_historico": 1,
+    "POST /rest/v1/snapshots_importacao": 1
+  }
+}

@@ -119,3 +119,35 @@ def test_data_iso_conferida():
     assert validar_texto("Ruptura em 2026-11-13.", PAYLOAD).ok
     r = validar_texto("Ruptura em 2026-12-25.", PAYLOAD)
     assert not r.ok and r.numeros_invalidos == ["2026-12-25"]
+
+
+def test_percurso_reaproveitado_so_para_o_mesmo_objeto_e_com_o_mesmo_resultado():
+    """Item 11: com a chave associada, a 2ª conferência do mesmo payload usa o
+    percurso guardado; o veredito é o mesmo de sem chave. Outro objeto com a
+    mesma chave (ex.: conteúdo diferente) é percorrido inteiro."""
+    import copy
+
+    import validador_ia
+
+    textos = [
+        "FONE-01: sugiro 90 unidades, R$ 1.234,56, ruptura em 13/11/2026.",
+        "Sugiro comprar 10000 unidades do FONE-01.",
+        "Ok, teto de 30%.",
+    ]
+    sem_chave = [validar_texto(t, PAYLOAD, extras=["teto de 30%"]) for t in textos]
+    validador_ia._CACHE_BASES.clear()
+    validador_ia.associar_chave(PAYLOAD, "impressao-teste")
+    try:
+        for _ in range(2):  # 1ª grava, 2ª reaproveita
+            assert [validar_texto(t, PAYLOAD, extras=["teto de 30%"]) for t in textos] == sem_chave
+        assert "impressao-teste" in validador_ia._CACHE_BASES
+        # Extras de um pedido não vazam para o seguinte.
+        assert not validar_texto("Ok, teto de 30%.", PAYLOAD).ok
+        # Outro objeto, mesma chave: não usa o guardado.
+        outro = copy.deepcopy(PAYLOAD)
+        outro["skus"][0]["quantidade_sugerida"] = 777
+        assert validar_texto("Sugiro 777 unidades do FONE-01.", outro).ok
+        assert not validar_texto("Sugiro 777 unidades do FONE-01.", PAYLOAD).ok
+    finally:
+        validador_ia.associar_chave(None, None)
+        validador_ia._CACHE_BASES.clear()

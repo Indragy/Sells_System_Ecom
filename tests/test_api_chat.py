@@ -182,3 +182,41 @@ def test_health_completo_responde_503_quando_redis_cai(monkeypatch):
     assert resposta.status_code == 503
     assert resposta.json()["redis"] == "falhou"
     assert "redis.exemplo" not in resposta.text
+
+
+def test_contexto_inalterado_volta_com_a_mesma_assinatura_e_alterado_e_reassinado():
+    # Item 11: não reassinar a análise que voltou conferida e não mudou.
+    import json
+
+    import contexto_assinado
+
+    client = TestClient(app)
+    payload_1 = client.post("/api/chat", data={"message": "analise"}, files=_arquivos()).json()["analysis_context"]
+    assinatura_1 = payload_1[contexto_assinado.CAMPO]
+
+    chamadas = []
+    original = contexto_assinado.assinar
+
+    def contar(p, t):
+        chamadas.append(t)
+        return original(p, t)
+
+    import rotas.chat as rota_chat
+
+    rota_chat.assinar = contar
+    try:
+        resposta = client.post("/api/chat", data={"message": "e agora?", "analysis_context": json.dumps(payload_1)})
+        # Sem mudança: o contexto não volta (o navegador mantém o seu) e nada é reassinado.
+        assert resposta.status_code == 200 and "analysis_context" not in resposta.json() and chamadas == []
+        # O que o navegador mantém continua aceito na mensagem seguinte.
+        assert contexto_assinado.conferir(payload_1, "default") is not None
+        # Com teto novo, o plano muda: assinatura nova, conferida.
+        resposta = client.post(
+            "/api/chat",
+            data={"message": "no máximo 10% do faturamento", "analysis_context": json.dumps(payload_1)},
+        )
+        payload_3 = resposta.json()["analysis_context"]
+        assert chamadas and payload_3[contexto_assinado.CAMPO] != assinatura_1
+        assert contexto_assinado.conferir(payload_3, "default") is not None
+    finally:
+        rota_chat.assinar = original

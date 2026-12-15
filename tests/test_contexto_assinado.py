@@ -33,3 +33,25 @@ def test_analise_de_outra_empresa_e_recusada():
 
 def test_sem_assinatura_e_recusada():
     assert conferir(dict(PAYLOAD), "empresa-1") is None
+
+
+def test_bytes_ja_conferidos_nao_sao_conferidos_de_novo_e_nada_muda_no_resultado(monkeypatch):
+    # Item 11: a análise de 1.000 SKUs volta a cada mensagem; conferir de novo
+    # os mesmos bytes custava ~0,2 s de CPU.
+    import contexto_assinado
+
+    contexto_assinado._CONFERIDOS.clear()
+    bruto = json.dumps(assinar(PAYLOAD, "empresa-1"))
+    assert conferir(json.loads(bruto), "empresa-1", bruto=bruto) is not None
+    chamadas = []
+    original = contexto_assinado._assinatura
+    monkeypatch.setattr(contexto_assinado, "_assinatura", lambda p, t: chamadas.append(t) or original(p, t))
+    assert conferir(json.loads(bruto), "empresa-1", bruto=bruto) is not None
+    assert chamadas == []  # veio do cache
+    # Mesmos bytes, outra empresa: confere de novo e recusa.
+    assert conferir(json.loads(bruto), "empresa-2", bruto=bruto) is None
+    # Bytes alterados: confere de novo e recusa.
+    alterado = bruto.replace("90", "900")
+    assert conferir(json.loads(alterado), "empresa-1", bruto=alterado) is None
+    # Resultado negativo não entra no cache.
+    assert all(contexto_assinado._impressao(b, "empresa-1") not in contexto_assinado._CONFERIDOS for b in (alterado,))

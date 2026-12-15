@@ -77,6 +77,9 @@ def obter_assinatura(tenant_id: str) -> dict | None:
         return em_cache[1]
     resposta = _client_obrigatorio().table(TABELA).select("*").eq("tenant_id", tenant_id).execute()
     assinatura = (resposta.data or [None])[0]
+    from auth import _podar_cache  # mesmo limite do cache de login (item 11)
+
+    _podar_cache(_cache, agora)
     _cache[tenant_id] = (agora + _CACHE_SEGUNDOS, assinatura)
     return assinatura
 

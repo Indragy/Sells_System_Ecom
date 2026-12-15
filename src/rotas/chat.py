@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 import modos
 import orcamento_ia
 import perfis
+import validador_ia
 from ai_report import (
     _formatar_percentual,
     aplicar_teto_orcamento,
@@ -24,7 +25,7 @@ from ai_report import (
 from analysis import analisar_skus
 from chat_logs import registrar_interacao
 from config_ia import ORCAMENTO_SEGUNDOS_PEDIDO
-from contexto_assinado import assinar, conferir
+from contexto_assinado import assinar, conferir, impressao
 from fontes import FontePlanilhas
 from historico import (
     HistoricoIndisponivel,
@@ -152,7 +153,12 @@ def _responder(
         # PEDIDO de uma loja grande passa do limite de 4,5 MB da Vercel.
         analysis_context = _descomprimir_contexto(analysis_context_gz.file.read())
     contexto_recebido = _parse_json_seguro(analysis_context, None)
-    contexto_anterior = conferir(contexto_recebido, usuario.tenant_id)
+    impressao_contexto = impressao(analysis_context, usuario.tenant_id) if contexto_recebido is not None else None
+    contexto_anterior = conferir(
+        contexto_recebido, usuario.tenant_id, bruto=analysis_context, impressao_bruto=impressao_contexto
+    )
+    # O validador reaproveita o percurso deste mesmo objeto (item 11).
+    validador_ia.associar_chave(contexto_anterior, impressao_contexto)
     contexto_descartado = contexto_recebido is not None and contexto_anterior is None
     modo = "anthropic" if os.environ.get("ANTHROPIC_API_KEY") else "mock"
 
@@ -396,14 +402,22 @@ def _responder(
     if uso_ia:
         registrar("info", "uso_ia", usuario=usuario.id, **uso_ia)
 
-    return JSONResponse(
-        {
-            "reply": reply,
-            "documents": [{"name": nome, "content": conteudo} for nome, conteudo in documentos.items()],
-            "analysis_context": assinar(payload, usuario.tenant_id),
-            "modo": modo,
-            "modo_alfred": modos.obter(modo_alfred).id,
-            "perfil": perfil_ativo,
-            "uso_ia": uso_ia or None,
-        }
-    )
+    corpo = {
+        "reply": reply,
+        "documents": [{"name": nome, "content": conteudo} for nome, conteudo in documentos.items()],
+        "modo": modo,
+        "modo_alfred": modos.obter(modo_alfred).id,
+        "perfil": perfil_ativo,
+        "uso_ia": uso_ia or None,
+    }
+    # Contexto que chegou conferido e não mudou (as ferramentas da IA
+    # trabalham sobre uma cópia): não volta na resposta (item 11). O navegador
+    # mantém o que já tem (index.html só troca o contexto quando o campo vem),
+    # e a assinatura recebida continua valendo. Devolver e reassinar ~4 MB
+    # numa loja de 1.000 SKUs custava CPU a cada mensagem. Se algo o alterasse
+    # no lugar, a assinatura antiga não conferiria na volta: o contexto seria
+    # descartado, nunca aceito (falha fechada). Contexto novo, ou descartado
+    # (None), sempre volta.
+    if payload is None or payload is not contexto_anterior:
+        corpo["analysis_context"] = payload if payload is None else assinar(payload, usuario.tenant_id)
+    return JSONResponse(corpo)

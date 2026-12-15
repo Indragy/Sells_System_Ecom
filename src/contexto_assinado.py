@@ -60,10 +60,42 @@ def assinar(payload: dict | None, tenant_id: str) -> dict | None:
     return assinado
 
 
-def conferir(payload, tenant_id: str) -> dict | None:
-    """O payload, se a assinatura confere para esta empresa; senão None."""
+# Item 11: a análise de uma loja de 1.000 SKUs volta do navegador a cada
+# mensagem (~4 MB) e conferir a assinatura custava ~0,2 s de CPU por mensagem.
+# Guardamos a impressão digital (SHA-256) dos BYTES já conferidos, por empresa
+# e chave: os mesmos bytes dão o mesmo conteúdo e a mesma resposta. Só
+# resultados positivos entram; o limite evita crescer sem fim.
+_CONFERIDOS: dict[str, None] = {}
+_MAX_CONFERIDOS = 4096
+
+
+def impressao(bruto: str | bytes, tenant_id: str) -> str:
+    """Impressão digital dos bytes do contexto, por chave e empresa."""
+    return _impressao(bruto, tenant_id)
+
+
+def _impressao(bruto: str | bytes, tenant_id: str) -> str:
+    dados = bruto.encode("utf-8") if isinstance(bruto, str) else bruto
+    chave = hashlib.sha256(_chave()).hexdigest()
+    return hashlib.sha256(f"{chave}\n{tenant_id}\n".encode() + dados).hexdigest()
+
+
+def conferir(
+    payload, tenant_id: str, bruto: str | bytes | None = None, impressao_bruto: str | None = None
+) -> dict | None:
+    """O payload, se a assinatura confere para esta empresa; senão None.
+    `bruto`: o texto JSON exato de onde `payload` foi lido (opcional); com
+    ele, bytes já conferidos antes não são conferidos de novo.
+    `impressao_bruto`: `impressao(bruto, tenant_id)` já calculada."""
     if not isinstance(payload, dict) or not isinstance(payload.get(CAMPO), str):
         return None
+    impressao = impressao_bruto or (_impressao(bruto, tenant_id) if bruto is not None else None)
+    if impressao is not None and impressao in _CONFERIDOS:
+        return payload
     if not hmac.compare_digest(payload[CAMPO], _assinatura(payload, tenant_id)):
         return None
+    if impressao is not None:
+        if len(_CONFERIDOS) >= _MAX_CONFERIDOS:
+            _CONFERIDOS.pop(next(iter(_CONFERIDOS)))
+        _CONFERIDOS[impressao] = None
     return payload

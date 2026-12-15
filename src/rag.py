@@ -268,6 +268,23 @@ class Indice:
 
 
 _cache: dict[tuple[str, str | None], tuple[str, Indice]] = {}
+# Item 11: com milhares de contas, o cache por empresa guardava uma cópia do
+# índice geral por conta (e relia e re-tokenizava toda a base a cada conta
+# nova: ~80 ms de CPU por mensagem). Agora os trechos de cada arquivo são
+# lidos uma vez (chave: caminho + mtime + tamanho), a conta sem arquivos nem
+# memória próprios usa o índice geral e o cache tem limite.
+MAX_INDICES_EM_CACHE = 256
+_trechos_por_arquivo: dict[tuple[str, str | None], tuple[tuple[int, int], list[Trecho]]] = {}
+
+
+def _trechos_do_arquivo(caminho: Path, empresa: str | None, marca: tuple[int, int]) -> list[Trecho]:
+    chave = (str(caminho), empresa)
+    em_cache = _trechos_por_arquivo.get(chave)
+    if em_cache and em_cache[0] == marca:
+        return em_cache[1]
+    trechos = _dividir_documento(caminho, empresa)
+    _trechos_por_arquivo[chave] = (marca, trechos)
+    return trechos
 
 
 def _arquivos(pasta: Path, empresa: str | None) -> list[tuple[Path, str | None]]:
@@ -294,18 +311,27 @@ def _trechos_memoria(memoria: list[dict], empresa: str) -> list[Trecho]:
 
 def indice_para(empresa: str | None = None, pasta: Path = PASTA_BASE, memoria: list[dict] | None = None) -> Indice:
     """Índice da base geral + base da empresa (+ memória da loja). Reindexa
-    só se algum arquivo ou fato mudou (hash do conteúdo) — idempotente."""
+    só se algum arquivo (data de modificação ou tamanho) ou fato mudou."""
     arquivos = _arquivos(pasta, empresa)
-    memoria = memoria if empresa and re.fullmatch(r"[A-Za-z0-9_-]+", empresa) else []
+    memoria = (memoria or []) if empresa and re.fullmatch(r"[A-Za-z0-9_-]+", empresa) else []
+    marcas = []
+    for p, _ in arquivos:
+        st = p.stat()
+        marcas.append((st.st_mtime_ns, st.st_size))
+    tem_proprio = bool(memoria) or any(emp for _, emp in arquivos)
+    if not tem_proprio:
+        empresa = None  # mesma base para toda conta sem arquivos nem memória próprios
     assinatura = hashlib.sha256(
-        b"".join(p.read_bytes() + str(p).encode() for p, _ in arquivos) + repr(memoria).encode()
+        repr([(str(p), m) for (p, _), m in zip(arquivos, marcas, strict=True)]).encode() + repr(memoria).encode()
     ).hexdigest()
     chave = (str(pasta), empresa)
     if chave in _cache and _cache[chave][0] == assinatura:
         return _cache[chave][1]
-    trechos = [t for p, emp in arquivos for t in _dividir_documento(p, emp)]
+    trechos = [t for (p, emp), m in zip(arquivos, marcas, strict=True) for t in _trechos_do_arquivo(p, emp, m)]
     trechos += _trechos_memoria(memoria, empresa) if memoria else []
     indice = Indice(trechos)
+    if len(_cache) >= MAX_INDICES_EM_CACHE and chave not in _cache:
+        _cache.pop(next(iter(_cache)))  # o mais antigo sai
     _cache[chave] = (assinatura, indice)
     return indice
 
@@ -313,6 +339,7 @@ def indice_para(empresa: str | None = None, pasta: Path = PASTA_BASE, memoria: l
 def reindexar(pasta: Path = PASTA_BASE) -> int:
     """Força a reindexação de tudo (comando de manutenção). Devolve o nº de trechos gerais."""
     _cache.clear()
+    _trechos_por_arquivo.clear()
     return len(indice_para(None, pasta).trechos)
 
 

@@ -395,30 +395,64 @@ def preparar_pedidos_para_upsert(
 
     sem_id = df["id_pedido"].isna() | (df["id_pedido"].astype(str).str.strip() == "")
     if sem_id.any():
-        df.loc[sem_id, "id_pedido"] = df.loc[sem_id].apply(_gerar_id_pedido_sintetico, axis=1)
+        # Mesma chave de `_gerar_id_pedido_sintetico`, montada em lista (o
+        # `apply(axis=1)` levava segundos em 100 mil linhas).
+        sub = df.loc[sem_id]
+        df.loc[sem_id, "id_pedido"] = [
+            "sint_" + hashlib.sha256(f"{d.date()}|{s}|{c}|{q}|{p}".encode()).hexdigest()[:24]
+            for d, s, c, q, p in zip(
+                sub["data"],
+                sub["sku"],
+                sub["canal"],
+                sub["quantidade"].tolist(),
+                sub["preco_unitario"].tolist(),
+                strict=True,
+            )
+        ]
 
+    # Montagem coluna a coluna em vez de `iterrows` (item 11: 17 s em 100 mil
+    # linhas de uma loja de 1.000 SKUs; a saída é a mesma, linha por linha).
     custos_por_sku = custos_por_sku or {}
     agora = pd.Timestamp.now(tz="UTC").isoformat()
+    n = len(df)
+
+    def _opcional(coluna: str) -> list:
+        return [_valor_ou_none(v) for v in df[coluna].tolist()] if coluna in df.columns else [None] * n
+
+    skus = df["sku"].tolist()
+    quantidades = [float(q) for q in df["quantidade"].tolist()]
+    precos = [float(p) for p in df["preco_unitario"].tolist()]
+    custos = [custos_por_sku.get(s) for s in skus]
     registros = []
-    for _, linha in df.iterrows():
-        custo_unitario = custos_por_sku.get(linha["sku"])
+    for id_pedido, data, canal, sku, produto, categoria, qtd, preco, status, status_norm, custo in zip(
+        df["id_pedido"].tolist(),
+        df["data"],
+        df["canal"].tolist(),
+        skus,
+        _opcional("produto"),
+        _opcional("categoria"),
+        quantidades,
+        precos,
+        _opcional("status_pedido"),
+        df["status_normalizado"].tolist(),
+        custos,
+        strict=True,
+    ):
         registros.append(
             {
-                "id_pedido": _formatar_id_pedido(linha["id_pedido"]),
-                "data_venda": linha["data"].date().isoformat(),
-                "canal": linha["canal"],
-                "sku": linha["sku"],
-                "produto": _valor_ou_none(linha.get("produto")) if "produto" in df.columns else None,
-                "categoria": _valor_ou_none(linha.get("categoria")) if "categoria" in df.columns else None,
-                "quantidade": float(linha["quantidade"]),
-                "preco_unitario": float(linha["preco_unitario"]),
-                "preco_total": float(linha["quantidade"]) * float(linha["preco_unitario"]),
-                "status_pedido": _valor_ou_none(linha.get("status_pedido")) if "status_pedido" in df.columns else None,
-                "status_normalizado": linha["status_normalizado"],
-                "custo_unitario_estimado": float(custo_unitario) if custo_unitario is not None else None,
-                "custo_total_estimado": (
-                    float(custo_unitario) * float(linha["quantidade"]) if custo_unitario is not None else None
-                ),
+                "id_pedido": _formatar_id_pedido(id_pedido),
+                "data_venda": data.date().isoformat(),
+                "canal": canal,
+                "sku": sku,
+                "produto": produto,
+                "categoria": categoria,
+                "quantidade": qtd,
+                "preco_unitario": preco,
+                "preco_total": qtd * preco,
+                "status_pedido": status,
+                "status_normalizado": status_norm,
+                "custo_unitario_estimado": float(custo) if custo is not None else None,
+                "custo_total_estimado": float(custo) * qtd if custo is not None else None,
                 "atualizado_em": agora,
             }
         )

@@ -17,8 +17,12 @@ from __future__ import annotations
 
 import bisect
 import re
+from collections import OrderedDict
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date, datetime
+
+import numpy as np
 
 # Siglas comuns em texto de e-commerce que parecem código mas não são SKU.
 _SIGLAS_PERMITIDAS = {"B2B", "B2C", "4K", "5G", "3D", "24H", "48H", "72H", "ICMS-ST", "P95"}
@@ -79,8 +83,12 @@ class _Permitidos:
     def __init__(self) -> None:
         self.numeros: set[float] = set()
         self.datas: set[date] = set()
-        self.textos: list[str] = []
         self.codigos: set[str] = set()
+
+    def copia(self) -> _Permitidos:
+        nova = _Permitidos()
+        nova.numeros, nova.datas, nova.codigos = set(self.numeros), set(self.datas), set(self.codigos)
+        return nova
 
     def adicionar_numero(self, valor: float) -> None:
         if valor != valor or valor in (float("inf"), float("-inf")):  # NaN/inf
@@ -91,37 +99,79 @@ class _Permitidos:
             self.numeros.add(abs(float(valor)) * 100)  # fração mostrada como %
 
     def adicionar_texto(self, texto: str) -> None:
-        self.textos.append(texto)
-        self.datas |= _datas_em(texto)
-        for m in _PADRAO_DATA.finditer(texto):
-            dia, mes, ano = m.groups()
-            for d in _montar_datas(dia, mes, ano):
-                self.datas.add(d)
-        sem_datas = _PADRAO_DATA.sub(" ", _PADRAO_ISO.sub(" ", texto))
-        for m in _PADRAO_NUMERO.finditer(sem_datas):
-            for v in _interpretacoes(m.group(1)):
-                self.adicionar_numero(v)
-        for c in _PADRAO_CODIGO.findall(texto):
-            self.codigos.add(c.upper())
+        datas, numeros, codigos = _extrair_do_texto(texto)
+        self.datas |= datas
+        self.numeros |= numeros
+        self.codigos |= codigos
 
     def percorrer(self, valor) -> None:
-        if isinstance(valor, bool) or valor is None:
-            return
-        if isinstance(valor, (int, float)):
-            self.adicionar_numero(float(valor))
-        elif isinstance(valor, str):
-            self.adicionar_texto(valor)
-        elif isinstance(valor, (datetime, date)):
-            self.datas.add(valor if isinstance(valor, date) and not isinstance(valor, datetime) else valor.date())
-        elif isinstance(valor, dict):
-            for chave, v in valor.items():
-                if isinstance(chave, str):
-                    self.adicionar_texto(chave)
-                self.percorrer(v)
-        elif isinstance(valor, (list, tuple)):
-            self.adicionar_numero(float(len(valor)))
-            for v in valor:
-                self.percorrer(v)
+        """Junta números, textos, datas e códigos de `valor` (qualquer
+        profundidade). Iterativo e em lote (item 11): a análise de 1.000 SKUs
+        tem ~4 milhões de nós; a regra de cada tipo é a mesma de antes."""
+        numeros: list[float] = []
+        textos: set[str] = set()
+        pilha = [valor]
+        while pilha:
+            v = pilha.pop()
+            if isinstance(v, bool) or v is None:
+                continue
+            if isinstance(v, (int, float)):
+                numeros.append(float(v))
+            elif isinstance(v, str):
+                textos.add(v)
+            elif isinstance(v, (datetime, date)):
+                self.datas.add(v if isinstance(v, date) and not isinstance(v, datetime) else v.date())
+            elif isinstance(v, dict):
+                for chave, x in v.items():
+                    if isinstance(chave, str):
+                        textos.add(chave)
+                    pilha.append(x)
+            elif isinstance(v, (list, tuple)):
+                numeros.append(float(len(v)))
+                pilha.extend(v)
+        for texto in textos:
+            datas, nums, codigos = _extrair_do_texto(texto)
+            self.datas |= datas
+            self.numeros |= nums
+            self.codigos |= codigos
+        if numeros:
+            arr = np.asarray(numeros, dtype="float64")
+            arr = arr[np.isfinite(arr)]  # NaN/inf ficam de fora, como em adicionar_numero
+            absolutos = np.abs(arr)
+            self.numeros.update(arr.tolist())
+            self.numeros.update(absolutos.tolist())
+            self.numeros.update((absolutos[absolutos <= 1] * 100).tolist())  # fração mostrada como %
+
+
+# Item 11: a análise de uma loja de 1.000 SKUs tem ~1,5 milhão de textos, quase
+# todos repetidos (nomes de campo, canais, status). O que cada texto rende
+# (datas, números, códigos) fica guardado aqui, pelo próprio texto: nunca
+# fica desatualizado. Mesma extração de antes, linha por linha.
+_CACHE_TEXTOS: dict[str, tuple[frozenset, frozenset, frozenset]] = {}
+_MAX_CACHE_TEXTOS = 200_000
+
+
+def _extrair_do_texto(texto: str) -> tuple[frozenset, frozenset, frozenset]:
+    em_cache = _CACHE_TEXTOS.get(texto)
+    if em_cache is not None:
+        return em_cache
+    p = _Permitidos()
+    p.datas |= _datas_em(texto)
+    for m in _PADRAO_DATA.finditer(texto):
+        dia, mes, ano = m.groups()
+        for d in _montar_datas(dia, mes, ano):
+            p.datas.add(d)
+    sem_datas = _PADRAO_DATA.sub(" ", _PADRAO_ISO.sub(" ", texto))
+    for m in _PADRAO_NUMERO.finditer(sem_datas):
+        for v in _interpretacoes(m.group(1)):
+            p.adicionar_numero(v)
+    for c in _PADRAO_CODIGO.findall(texto):
+        p.codigos.add(c.upper())
+    resultado = (frozenset(p.datas), frozenset(p.numeros), frozenset(p.codigos))
+    if len(_CACHE_TEXTOS) >= _MAX_CACHE_TEXTOS:
+        _CACHE_TEXTOS.clear()
+    _CACHE_TEXTOS[texto] = resultado
+    return resultado
 
 
 def _montar_datas(dia: str, mes: str, ano: str | None) -> list[date]:
@@ -250,6 +300,43 @@ _PEDE_COMPRA = re.compile(
 )
 
 
+# Item 11: numa conversa, a mesma análise (já conferida pela assinatura) volta
+# a cada mensagem e percorrê-la duas vezes custava ~0,3 s de CPU. A rota do
+# chat associa o objeto do payload à impressão digital dos bytes assinados
+# (`associar_chave`); o percurso só é reaproveitado quando `validar_texto`
+# recebe ESSE MESMO objeto (`is`). Qualquer outro payload é percorrido inteiro.
+_CHAVE_PAYLOAD: ContextVar[tuple[object, str] | None] = ContextVar("chave_payload_validador", default=None)
+_CACHE_BASES: OrderedDict[str, tuple[_Permitidos, _Permitidos]] = OrderedDict()
+_MAX_CACHE_BASES = 8
+
+
+def associar_chave(payload: dict | None, chave: str | None) -> None:
+    """Marca `payload` (este objeto) como o conteúdo dos bytes de impressão
+    `chave`, para o resto deste pedido."""
+    _CHAVE_PAYLOAD.set((payload, chave) if payload is not None and chave else None)
+
+
+def _bases(payload: dict) -> tuple[_Permitidos, _Permitidos]:
+    """Permitidos gerais (sem os SKUs, com as contagens) e de tudo, antes
+    das fontes extras. Cópias: quem chama pode alterar."""
+    marcado = _CHAVE_PAYLOAD.get()
+    chave = marcado[1] if marcado is not None and marcado[0] is payload else None
+    if chave is not None and chave in _CACHE_BASES:
+        _CACHE_BASES.move_to_end(chave)
+        geral, tudo = _CACHE_BASES[chave]
+        return geral.copia(), tudo.copia()
+    geral = _Permitidos()
+    geral.percorrer({k: v for k, v in payload.items() if k != "skus"})
+    _contagens_do_payload(payload, geral)
+    tudo = _Permitidos()
+    tudo.percorrer(payload)
+    if chave is not None:
+        _CACHE_BASES[chave] = (geral.copia(), tudo.copia())
+        while len(_CACHE_BASES) > _MAX_CACHE_BASES:
+            _CACHE_BASES.popitem(last=False)
+    return geral, tudo
+
+
 def _frases(texto: str) -> list[str]:
     return [f for f in re.split(r"(?<=[.!?;])\s+|\n+", texto) if f.strip()]
 
@@ -268,13 +355,9 @@ def validar_texto(texto: str, payload: dict | None, extras: list[str] | None = N
     skus = [x for x in payload.get("skus", []) if isinstance(x, dict)]
     por_sku = {str(x.get("sku")).upper(): x for x in skus}
 
-    geral = _Permitidos()
-    geral.percorrer({k: v for k, v in payload.items() if k != "skus"})
-    _contagens_do_payload(payload, geral)
+    geral, tudo = _bases(payload)
     for extra in extras or []:
         geral.adicionar_texto(str(extra))
-    tudo = _Permitidos()
-    tudo.percorrer(payload)
     for fonte in (geral, tudo):
         for d in list(fonte.datas) + list(tudo.datas):
             fonte.adicionar_numero(float(d.year))
