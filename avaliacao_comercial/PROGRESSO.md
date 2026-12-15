@@ -5,7 +5,7 @@ Evidências de cada item: `avaliacao_comercial/evidencias/<item>.md`.
 
 ## Item atual
 
-10 (método por SKU). Itens 1 e 2 dependem do ambiente de teste (seção 7); itens 3 a 9 feitos no ambiente substituto (o aceite do 5 precisa de chave da Anthropic).
+11 (teste de carga). Itens 1 e 2 dependem do ambiente de teste (seção 7); itens 3 a 10 feitos no ambiente substituto (o aceite do 5 precisa de chave da Anthropic).
 
 ## Lista de tarefas
 
@@ -21,7 +21,7 @@ Evidências de cada item: `avaliacao_comercial/evidencias/<item>.md`.
 | 7 | Banco (P5) | **concluído no ambiente substituto**; repetir na branch do Supabase (seção 7) | ver `git log` (item 7) | `evidencias/item7.md` |
 | 8 | E segurança | **concluído no ambiente substituto**; pentest externo e as 20 frases contra o modelo real na seção 7 | ver `git log` (item 8) | `evidencias/item8.md` |
 | 9 | F Sentry | **concluído no ambiente substituto** (Sentry falso); DSN real e regras de notificação na seção 7 | ver `git log` (item 9) | `evidencias/item9.md` |
-| 10 | G9 previsão | pendente | | |
+| 10 | G9 previsão | **concluído (dados sintéticos)**: método por SKU pelo menor erro recente; Alfred ≤ melhor baseline nos 3 conjuntos, viés de novembro +0,6%. Resultado em loja real depende do G11 | ver `git log` (item 10) | `evidencias/item10.md` |
 | 11 | G teste de carga de aceite | pendente | | |
 | 12 | Reavaliação dos portões | pendente | | |
 | — | G8 LGPD (parte de código, em paralelo) | pendente | | |

@@ -26,6 +26,7 @@ import numpy as np
 import pandas as pd
 
 import forecast
+import selecao_metodo
 
 JANELAS_DIAS = (7, 14, 30)
 CANAIS = {"Mercado Livre": "ml", "Shopee": "shopee"}
@@ -41,6 +42,7 @@ Z_TETO_SEGURANCA_SKU_NOVO = 1.65
 # Compra que, por causa do pedido mínimo ou da caixa, cobre mais dias que isto
 # ganha alerta de capital parado (auditoria 05/11/2026, falha 7).
 DIAS_ALERTA_EXCESSO_POR_MINIMO = 90
+SELECAO_METODO_LIGADA = os.environ.get("ALFRED_SELECAO_METODO", "1") != "0"
 HORIZONTE_COBERTURA_ALVO_DIAS = 30  # até quantos dias de estoque a compra sugerida deve cobrir
 LIMIAR_EXCESSO_DIAS = 60  # cobertura acima disso é considerada estoque parado
 
@@ -250,6 +252,12 @@ def _medias_sem_evento(
         if serie is not None
         else np.zeros(len(dias_recentes))
     )
+    return _medias_numpy(valores, eh_evento)
+
+
+def _medias_numpy(valores: np.ndarray, eh_evento: np.ndarray) -> tuple[float, float, float]:
+    """Núcleo de `_medias_sem_evento`: `valores` termina ontem e tem pelo
+    menos 30 dias (zeros antes da primeira venda)."""
     medias = []
     for janela in JANELAS_DIAS:
         v, e = valores[-janela:], eh_evento[-janela:]
@@ -1119,7 +1127,28 @@ def analisar_skus(
         dict(zip(estoque["sku"], estoque["categoria"], strict=False)) if "categoria" in estoque.columns else {}
     )
     contexto_previsao = forecast.calcular_contexto_previsao(vendas, categoria_por_sku, hoje, eventos_comerciais or [])
-    series_diarias_por_sku = forecast.construir_series_diarias_por_sku(vendas, hoje)
+    # Item 10: série mais longa (até ~1 ano e 5 meses) para o seletor de método
+    # por menor erro recente (`selecao_metodo`). A série de 180 dias da
+    # previsão sai dela por fatia (mesmo corte), sem montar a tabela duas vezes.
+    if SELECAO_METODO_LIGADA:
+        series_longas_por_sku = forecast.construir_series_diarias_por_sku(
+            vendas, hoje, janela_dias=selecao_metodo.JANELA_SERIE_DIAS
+        )
+        corte_curto = (hoje - pd.Timedelta(days=forecast.JANELA_DIAS_FORECAST_PADRAO)).normalize()
+        na_janela = vendas["data"].ge(corte_curto) & vendas["data"].lt(hoje.normalize())
+        series_diarias_por_sku = {
+            sku: series_longas_por_sku[sku].iloc[-forecast.JANELA_DIAS_FORECAST_PADRAO :]
+            for sku in vendas.loc[na_janela, "sku"].unique()
+            if sku in series_longas_por_sku
+        }
+    else:
+        series_longas_por_sku = {}
+        series_diarias_por_sku = forecast.construir_series_diarias_por_sku(vendas, hoje)
+    base_longa = (hoje - pd.Timedelta(days=selecao_metodo.JANELA_SERIE_DIAS)).normalize()
+    evento_longo = forecast.mascara_dias_de_evento(
+        pd.date_range(base_longa, periods=selecao_metodo.JANELA_SERIE_DIAS, freq="D"), eventos_comerciais or []
+    )
+    cache_fator_evento: dict[tuple, float] = {}
     dias_recentes = pd.date_range(hoje.normalize() - pd.Timedelta(days=max(JANELAS_DIAS)), periods=max(JANELAS_DIAS))
     dias_recentes_evento = forecast.mascara_dias_de_evento(dias_recentes, eventos_comerciais or [])
 
@@ -1204,9 +1233,20 @@ def analisar_skus(
         # "alta sustentada" em 2/3 dos SKUs e inflava a compra. As médias do
         # piso ignoram os dias de evento do calendário.
         media_30d = float(vel_row["velocidade_30d_total"])
-        media_7d_piso, media_14d_piso, media_30d_piso = _medias_sem_evento(
-            series_diarias_por_sku.get(sku), dias_recentes, dias_recentes_evento
-        )
+        serie_longa = series_longas_por_sku.get(sku)
+        valores_longos = None
+        if serie_longa is not None:
+            valores_longos = np.zeros(selecao_metodo.JANELA_SERIE_DIAS)
+            valores_longos[selecao_metodo.JANELA_SERIE_DIAS - len(serie_longa) :] = serie_longa.to_numpy(
+                dtype="float64"
+            )
+            media_7d_piso, media_14d_piso, media_30d_piso = _medias_numpy(
+                valores_longos[-max(JANELAS_DIAS) :], evento_longo[-max(JANELAS_DIAS) :]
+            )
+        else:
+            media_7d_piso, media_14d_piso, media_30d_piso = _medias_sem_evento(
+                series_diarias_por_sku.get(sku), dias_recentes, dias_recentes_evento
+            )
         alta_sustentada = (
             media_30d_piso > 0 and media_14d_piso >= 1.2 * media_30d_piso and media_7d_piso >= 0.9 * media_14d_piso
         )
@@ -1258,6 +1298,52 @@ def analisar_skus(
                 f"{', '.join(eventos_compra)} no horizonte de {horizonte_compra} dias da compra: "
                 f"taxa ajustada em {fator_evento_compra:.2f}x (efeito medido no histórico da categoria)"
             )
+
+        # Item 10 (G9): método do SKU escolhido pelo menor erro recente entre
+        # médias de 12/4 semanas e o ano anterior; ver `selecao_metodo`. O
+        # motor acima continua valendo quando não há histórico para avaliar.
+        # (O motor recalculado em datas passadas como 4º candidato custava 2x
+        # o tempo da análise e não mudou o erro no backtest — item10.md.)
+        if valores_longos is not None and previsao.metodo != "media_movel_fallback_erro":
+            try:
+                deslocamento = selecao_metodo.JANELA_SERIE_DIAS - len(serie_longa)
+
+                def _fator(origem, _c=categoria_sku, _h=horizonte_compra):
+                    chave = (origem, _h, _c)
+                    if chave not in cache_fator_evento:
+                        f, nomes = forecast.fator_eventos_no_horizonte(origem, _h, _c, contexto_previsao)
+                        reais = any(not n.endswith("(sem histórico)") for n in nomes)
+                        cache_fator_evento[chave] = f if reais else 1.0
+                    return cache_fator_evento[chave]
+
+                escolha = selecao_metodo.escolher_arrays(
+                    valores_longos,
+                    evento_longo,
+                    deslocamento,
+                    base_longa,
+                    _fator,
+                    taxa_motor_hoje=velocidade_referencia,
+                )
+            except Exception as exc:  # noqa: BLE001 — o seletor nunca derruba a análise; fica o motor
+                escolha = None
+                previsao.avisos.append(
+                    f"seleção de método por erro recente falhou ({type(exc).__name__}); usado o motor"
+                )
+            if escolha is not None:
+                previsao.fatores["metodo_escolhido"] = escolha.metodo
+                previsao.fatores["erros_recentes"] = escolha.erros
+                # Piso e teto (1,25x) também limitam o método escolhido, na mesma
+                # escala do fator de evento aplicado ao motor.
+                if previsao.metodo != "croston_sba":
+                    escala = fator_evento_compra if eventos_compra else 1.0
+                    escolha.taxa_diaria = min(max(escolha.taxa_diaria, piso_previsao * escala), teto_previsao * escala)
+                if escolha.metodo != "motor_alfred":
+                    previsao.avisos.append(
+                        f"taxa de {escolha.taxa_diaria:.2f}/dia pelo método de menor erro nas últimas "
+                        f"{escolha.origens} datas: {selecao_metodo.NOMES[escolha.metodo]} "
+                        f"(motor daria {velocidade_referencia:.2f}/dia)"
+                    )
+                    velocidade_referencia = escolha.taxa_diaria
 
         # Full (auditoria independente de 10/11/2026): o estoque de um Full só
         # atende o canal dele. Conta até o que esse canal vende no horizonte

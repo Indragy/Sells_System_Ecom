@@ -7,7 +7,12 @@
 
 Origem móvel: a cada 14 dias entre 01/07 e 01/12/2026, prevê a demanda dos 30 dias
 seguintes e compara com o realizado. Métodos:
-- alfred:   forecast.prever_demanda_diaria (com contexto de sazonalidade e calendário) × 30;
+- alfred:   forecast.prever_demanda_diaria (com contexto de sazonalidade e calendário) × 30
+            (previsão crua, sem as regras da análise);
+- alfred_motor:   taxa da análise completa (analysis.analisar_skus: previsão + piso/teto +
+                  eventos no horizonte) com o seletor de método DESLIGADO × 30;
+- alfred_produto: a mesma análise com o seletor de método por SKU LIGADO (item 10,
+                  src/selecao_metodo.py) × 30 — é o número que o lojista recebe;
 - mm28:     média dos últimos 28 dias × 30;
 - ano_ant:  soma dos mesmos 30 dias um ano antes (só se houver 1 ano de histórico).
 Métricas por conjunto e por classe ABC (faturamento do treino): WAPE, MAPE (dias com
@@ -26,6 +31,7 @@ import pandas as pd
 RAIZ = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAIZ / "src"))
 
+import analysis  # noqa: E402
 import forecast as fc  # noqa: E402
 
 FIM = pd.Timestamp("2026-12-31")
@@ -86,6 +92,52 @@ def abc(vendas_treino: pd.DataFrame) -> dict[str, str]:
     return {s: ("A" if a < 0.8 else "B" if a < 0.95 else "C") for s, a in acum_antes.items()}
 
 
+def taxas_da_analise(treino: pd.DataFrame, skus: list[str], tipo: str, cp: pd.Timestamp, selecao: bool) -> dict:
+    """velocidade_referencia de cada SKU pela análise do produto em `cp`."""
+    v = treino[["data", "sku", "canal", "quantidade", "preco_unitario"]].copy()
+    v["sku"] = v["sku"].astype("string")
+    v["canal"] = v["canal"].astype("string")
+    com_venda = sorted(v["sku"].unique())
+    estoque = pd.DataFrame(
+        [
+            {
+                "sku": s,
+                "produto": s,
+                "estoque_atual": 0,
+                "estoque_minimo": pd.NA,
+                "deposito": "Central",
+                "categoria": tipo,
+            }
+            for s in com_venda
+        ]
+    )
+    estoque["estoque_minimo"] = estoque["estoque_minimo"].astype("Int64")
+    forn = pd.DataFrame(
+        [
+            {
+                "sku": s,
+                "fornecedor": "F1",
+                "lead_time_dias": 15,
+                "lead_time_maximo_dias": 15,
+                "quantidade_minima_pedido": 1,
+                "custo_unitario": 10.0,
+                "ativo": True,
+            }
+            for s in com_venda
+        ]
+    )
+    analysis.SELECAO_METODO_LIGADA = selecao
+    try:
+        r = analysis.analisar_skus(v, estoque, forn, hoje=cp, eventos_comerciais=EVENTOS).resumo
+    finally:
+        analysis.SELECAO_METODO_LIGADA = True
+    metodo = r["fatores_previsao"].map(lambda f: (f or {}).get("metodo_escolhido")) if "fatores_previsao" in r else None
+    return {
+        str(s): (float(t), (None if metodo is None else metodo.iloc[i]))
+        for i, (s, t) in enumerate(zip(r["sku"], r["velocidade_referencia"], strict=True))
+    }
+
+
 def rodar(tipo: str, rng) -> list[dict]:
     vendas = gerar(tipo, rng)
     skus = sorted(vendas["sku"].unique())
@@ -101,6 +153,8 @@ def rodar(tipo: str, rng) -> list[dict]:
         classes = abc(treino)
         contexto = fc.calcular_contexto_previsao(treino, categoria, cp, EVENTOS)
         janela = serie.loc[cp : cp + pd.Timedelta(days=HORIZONTE - 1)]
+        produto = taxas_da_analise(treino, skus, tipo, cp, selecao=True)
+        motor = taxas_da_analise(treino, skus, tipo, cp, selecao=False)
         for sku in skus:
             hist = treino[treino["sku"] == sku]
             if hist.empty:
@@ -126,6 +180,9 @@ def rodar(tipo: str, rng) -> list[dict]:
                     "novo": sku.startswith("novo"),
                     "real": real,
                     "alfred": prev_alfred,
+                    "alfred_motor": motor[sku][0] * HORIZONTE if sku in motor else None,
+                    "alfred_produto": produto[sku][0] * HORIZONTE if sku in produto else None,
+                    "metodo_escolhido": produto.get(sku, (None, None))[1],
                     "mm28": prev_mm,
                     "ano_ant": ano_ant,
                 }
@@ -165,7 +222,7 @@ def main() -> None:
             recortes.append(("checkpoints de novembro (BF/Natal no horizonte)", bf_janela))
         for nome, r in recortes:
             linha = {"conjunto": tipo, "recorte": nome}
-            for m in ("alfred", "mm28", "ano_ant"):
+            for m in ("alfred", "alfred_motor", "alfred_produto", "mm28", "ano_ant"):
                 linha[m] = metricas(r, m)
             saida.append(linha)
             print(json.dumps(linha, ensure_ascii=False))

@@ -175,14 +175,16 @@ def construir_series_diarias_por_sku(
     # primeira venda de cada SKU em TODO o histórico (não só na janela).
     primeira_data_por_sku = vendas.groupby("sku")["data"].min()
 
+    # Linhas tiradas da matriz numpy (`tabela.loc[sku]` por SKU custava ~1 s
+    # em 3.000 SKUs); o corte vira uma fatia por posição no índice diário.
+    matriz = tabela.to_numpy(dtype="float64")
     resultado: dict[str, pd.Series] = {}
-    for sku in tabela.index:
-        serie = tabela.loc[sku]
+    for i, sku in enumerate(tabela.index):
         primeira_data = primeira_data_por_sku.get(sku)
+        inicio = 0
         if primeira_data is not None:
-            inicio_efetivo = max(corte_inicio, primeira_data.normalize())
-            serie = serie[serie.index >= inicio_efetivo]
-        resultado[sku] = serie
+            inicio = max(0, (max(corte_inicio, primeira_data.normalize()) - corte_inicio).days)
+        resultado[sku] = pd.Series(matriz[i, inicio:], index=indice_completo[inicio:], name=sku)
     return resultado
 
 
