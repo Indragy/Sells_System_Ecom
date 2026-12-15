@@ -1049,7 +1049,7 @@ details th,details td,.history th,.history td {
         <details class="upload-help">
           <summary>Limites e identificação dos arquivos</summary>
           <p>
-            Planilhas: até 4 MB cada. Maiores? Compacte em .zip (até 4 MB, com até 40 MB de planilhas dentro).
+            Planilhas: até 20 MB cada (acima de 3,5 MB somados, vão direto para o armazenamento e a análise roda na fila). Também aceita .zip.
             Nomes com “venda”, “estoque” ou “fornecedor” ajudam na identificação;
             os demais são identificados pelas colunas.
             Você também pode arrastar arquivos para a tela.
@@ -1171,7 +1171,9 @@ const extensaoDe=name=>{
   return m?m[0]:'';
 };
 const isZip=name=>extensaoDe(name)==='.zip';
-const limiteBytesPara=name=>isZip(name)?8*1024*1024:2*1024*1024;
+/* Com servidor, arquivo grande vai pela fila direto ao Storage (até 20 MB,
+   ALFRED_MAX_MB_UPLOAD_DIRETO no servidor). Na demonstração, o limite antigo. */
+const limiteBytesPara=name=>CONFIG.demo?(isZip(name)?8*1024*1024:2*1024*1024):20*1024*1024;
 const money=v=>v==null?'Não aplicável':
   new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(v);
 const number=v=>v==null?'Não aplicável':
@@ -1526,9 +1528,35 @@ async function send() {
   wait.querySelector('.bubble').innerHTML=
     '<div class="typing" aria-label="Alfred está respondendo"><span></span><span></span><span></span></div>';
 
+  /* Planilhas grandes (item 6): acima de ~3,5 MB somados, o pedido direto
+     passaria do limite de 4,5 MB da Vercel. Elas vão direto ao Storage pela
+     fila de análises; o chat recebe só o contexto já calculado e assinado. */
+  let pelaFila=false;
+  if(batch.length&&!CONFIG.demo&&batch.reduce((t,f)=>t+f.size,0)>LIMITE_ENVIO_DIRETO) {
+    try {
+      const resultado=await analisarPelaFila(batch,texto=>{
+        wait.querySelector('.bubble').textContent=texto;
+      });
+      context=resultado.analysis_context;
+      pelaFila=true;
+      if(!message)message='Analise as planilhas que enviei e diga o que comprar.';
+    } catch(e) {
+      wait.remove();
+      showError(e.message||'Não consegui enviar as planilhas.');
+      rerequestSafe(message,batch);
+      busy=false;
+      els.send.disabled=false;els.input.disabled=false;els.files.disabled=false;
+      $('#attachButton').disabled=false;$('#resetButton').disabled=false;
+      els.messages.setAttribute('aria-busy','false');
+      return;
+    }
+    wait.querySelector('.bubble').innerHTML=
+      '<div class="typing" aria-label="Alfred está respondendo"><span></span><span></span><span></span></div>';
+  }
+
   const body=new FormData();
   body.append('message',message);
-  batch.forEach(f=>body.append('files',f));
+  if(!pelaFila)batch.forEach(f=>body.append('files',f));
   body.append('history',JSON.stringify(history));
   /* Análise anterior vai comprimida (gzip): em loja grande ela passaria
      do limite de 4,5 MB por pedido. Navegador sem CompressionStream manda crua. */
@@ -2022,6 +2050,44 @@ async function getHistory(period,container) {
 /* Integração isolada: conserva FormData, cabeçalho e resposta da API atual.
    Python entrega analysis_context pronto.
    Nunca coloque a chave do provedor de IA neste arquivo. */
+const LIMITE_ENVIO_DIRETO=3.5*1024*1024;
+const esperar=ms=>new Promise(r=>setTimeout(r,ms));
+async function analisarPelaFila(batch,progresso) {
+  const lerJson=r=>r.json().catch(()=>({}));
+  const erroDe=(d,padrao)=>{
+    let x=d.detail??d.erro??padrao;
+    return new Error(typeof x==='string'?x:JSON.stringify(x));
+  };
+  progresso('Preparando o envio das planilhas…');
+  let r=await fetch('/api/analises/jobs',{method:'POST',
+    headers:{...headers(),'Content-Type':'application/json'},
+    body:JSON.stringify({arquivos:batch.map(f=>f.name)})});
+  const job=await lerJson(r);
+  if(!r.ok)throw erroDe(job,'Não consegui preparar o envio.');
+  for(let i=0;i<job.uploads.length;i++) {
+    const f=batch[i];
+    if(job.max_bytes&&f.size>job.max_bytes)
+      throw new Error(`O arquivo ${f.name} passa de ${Math.round(job.max_bytes/1048576)} MB.`);
+    progresso(`Enviando ${f.name} (${i+1} de ${batch.length})…`);
+    const envio=await fetch(job.uploads[i].url,{method:'PUT',
+      headers:{'Content-Type':f.type||'application/octet-stream'},body:f});
+    if(!envio.ok)throw new Error(`Não consegui enviar ${f.name}. Tente de novo.`);
+  }
+  r=await fetch(`/api/analises/jobs/${job.job_id}/iniciar`,{method:'POST',headers:headers()});
+  if(!r.ok)throw erroDe(await lerJson(r),'Não consegui iniciar a análise.');
+  const prazo=Date.now()+7*60*1000;
+  while(Date.now()<prazo) {
+    progresso('Calculando a análise das planilhas…');
+    await esperar(ANALISE_INTERVALO_MS);
+    r=await fetch(`/api/analises/jobs/${job.job_id}`,{headers:headers()});
+    const estado=await lerJson(r);
+    if(!r.ok)throw erroDe(estado,'Não consegui consultar a análise.');
+    if(estado.status==='concluida'&&estado.resultado)return estado.resultado;
+    if(estado.status==='erro')throw new Error(estado.erro||'A análise falhou.');
+  }
+  throw new Error('A análise está demorando mais que o esperado. Tente de novo em alguns minutos.');
+}
+const ANALISE_INTERVALO_MS=Math.max(200,Number(new URLSearchParams(location.search).get('intervalo_fila'))||3000);
 async function enviarMensagem(body) {
   if(!CONFIG.demo) {
     return fetch('/api/chat',{method:'POST',headers:headers(),body});

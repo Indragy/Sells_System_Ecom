@@ -17,7 +17,7 @@ Evidências de cada item: `avaliacao_comercial/evidencias/<item>.md`.
 | 3 | B/G4 orçamento de IA | **concluído no ambiente substituto**; custo real por mensagem não verificado (precisa chave Anthropic de teste) | ver `git log` (item 3) | `evidencias/item3.md` |
 | 4 | C/G3 cobrança | **concluído no ambiente substituto**; roteiro no Stripe modo teste pendente (seção 7) | ver `git log` (item 4) | `evidencias/item4.md` |
 | 5 | A roteamento Haiku/Sonnet | **código pronto; aceite de 60 perguntas não verificado** (sem chave Anthropic). Haiku restrito a Recruta e Cabo até o aceite passar | ver `git log` (item 5) | `evidencias/item5.md` |
-| 6 | D fila de análises | **backend concluído no ambiente substituto**; falta a tela usar o fluxo novo e o teste no Storage/Vercel | ver `git log` (item 6) | `evidencias/item6.md` |
+| 6 | D fila de análises | **concluído no ambiente substituto** (backend e tela, testada em navegador com API e Storage simulados); falta o teste no Storage/Vercel (seção 7) | ver `git log` (item 6) | `evidencias/item6.md` |
 | 7 | Banco (P5) | **concluído no ambiente substituto**; repetir na branch do Supabase (seção 7) | ver `git log` (item 7) | `evidencias/item7.md` |
 | 8 | E segurança | **concluído no ambiente substituto**; pentest externo e as 20 frases contra o modelo real na seção 7 | ver `git log` (item 8) | `evidencias/item8.md` |
 | 9 | F Sentry | **concluído no ambiente substituto** (Sentry falso); DSN real e regras de notificação na seção 7 | ver `git log` (item 9) | `evidencias/item9.md` |

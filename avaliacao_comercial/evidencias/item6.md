@@ -43,3 +43,29 @@ Fluxo completo com arquivos apagados; outra conta não vê nem inicia o job; nom
 
 - **Tela**: o navegador ainda manda as planilhas por `/api/chat` (limite de 4 MB). Falta a tela usar o fluxo novo quando o arquivo passar de 4 MB (pedir links, `PUT` no link, iniciar, consultar o status e mandar o `analysis_context` no chat). Não feito: precisa de teste no navegador contra o Storage de verdade.
 - Criar o balde no Supabase de teste, ajustar a memória no painel da Vercel e agendar o trabalhador (seção 7).
+
+
+## Complemento de 15/12/2026: a tela usa a fila
+
+- **`public/index.html`:**
+  - com planilhas que somam mais de 3,5 MB, a tela pede os links (`POST /api/analises/jobs`) e envia cada arquivo direto ao Storage (`PUT` no link assinado);
+  - depois inicia a análise e consulta o status a cada 3 s, com prazo de 7 minutos;
+  - por fim manda ao chat só a mensagem e o contexto assinado, sem os arquivos;
+  - o limite por arquivo passou de 2 MB a 20 MB (o mesmo do servidor); na demonstração continua o antigo;
+  - erro da fila aparece para o usuário e o chat não é chamado.
+- **Teste em navegador de verdade:** `tests/test_tela_fila.py` com `tests/e2e/tela_fila.js` (Playwright do Node). A página é a real; a API e o Storage são simulados, e o contexto vem do cálculo real com dados fictícios.
+
+```
+pytest tests/test_tela_fila.py -> 3 passed
+  planilha de 4 MB: 3 PUT ao Storage (o de 4 MB inteiro); o pedido do chat sem arquivos, com o contexto, < 4 MB
+  planilha pequena: envio direto, como antes
+  erro da fila: mensagem ao usuário, chat não chamado
+suíte completa -> 882 passed, 2 skipped; cobertura 90,42%; ataques 73 passed
+```
+
+No CI, o teste do navegador pula se o Node com Playwright não estiver instalado.
+
+**Não verificado (seção 7):**
+
+- envio ao Storage de verdade: formato do `PUT` no link assinado do Supabase e CORS do balde;
+- tamanho da resposta do status com loja muito grande: o contexto de 1.000 SKUs tem 4,3 MB, perto do limite de 4,5 MB de resposta da Vercel.
