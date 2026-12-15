@@ -9,6 +9,7 @@ from fastapi import APIRouter, Body, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 
+import alertas
 from assinatura import (
     AssinaturaIndisponivel,
     WebhookInvalido,
@@ -126,15 +127,29 @@ async def stripe_webhook(request: Request) -> dict:
     return {"recebido": tipo}
 
 
+def _exigir_cron(authorization: str | None) -> None:
+    """Rotas internas do agendador: `Authorization: Bearer <CRON_SECRET>`.
+    Sem segredo configurado (ou curto), ou com outro valor, recusa."""
+    segredo = os.environ.get("CRON_SECRET") or ""
+    recebido = (authorization or "").removeprefix("Bearer ").strip()
+    if len(segredo) < 32 or not hmac.compare_digest(recebido.encode(), segredo.encode()):
+        raise HTTPException(status_code=401, detail="Não autorizado.")
+
+
+@router.get("/api/interno/verificar-alertas")
+def verificar_alertas(authorization: str | None = Header(default=None)) -> dict:
+    """Alertas de operação (item 9): custo de IA x receita e fila atrasada.
+    Agendado a cada 5 minutos."""
+    _exigir_cron(authorization)
+    return alertas.verificar()
+
+
 @router.get("/api/interno/reconciliar-assinaturas")
 def reconciliar_assinaturas(authorization: str | None = Header(default=None)) -> dict:
     """Reconciliação diária com o Stripe (chamada pelo agendador da Vercel com
     `Authorization: Bearer <CRON_SECRET>`). Sem o segredo configurado, ou com
     outro valor, recusa (falha fechada)."""
-    segredo = os.environ.get("CRON_SECRET") or ""
-    recebido = (authorization or "").removeprefix("Bearer ").strip()
-    if len(segredo) < 32 or not hmac.compare_digest(recebido.encode(), segredo.encode()):
-        raise HTTPException(status_code=401, detail="Não autorizado.")
+    _exigir_cron(authorization)
     try:
         return reconciliar()
     except Exception as exc:

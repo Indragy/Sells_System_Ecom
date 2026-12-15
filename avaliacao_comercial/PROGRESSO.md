@@ -5,7 +5,7 @@ Evidências de cada item: `avaliacao_comercial/evidencias/<item>.md`.
 
 ## Item atual
 
-9 (Sentry). Itens 1 e 2 dependem do ambiente de teste (seção 7); itens 3 a 8 feitos no ambiente substituto (o aceite do 5 precisa de chave da Anthropic).
+10 (método por SKU). Itens 1 e 2 dependem do ambiente de teste (seção 7); itens 3 a 9 feitos no ambiente substituto (o aceite do 5 precisa de chave da Anthropic).
 
 ## Lista de tarefas
 
@@ -20,7 +20,7 @@ Evidências de cada item: `avaliacao_comercial/evidencias/<item>.md`.
 | 6 | D fila de análises | **backend concluído no ambiente substituto**; falta a tela usar o fluxo novo e o teste no Storage/Vercel | ver `git log` (item 6) | `evidencias/item6.md` |
 | 7 | Banco (P5) | **concluído no ambiente substituto**; repetir na branch do Supabase (seção 7) | ver `git log` (item 7) | `evidencias/item7.md` |
 | 8 | E segurança | **concluído no ambiente substituto**; pentest externo e as 20 frases contra o modelo real na seção 7 | ver `git log` (item 8) | `evidencias/item8.md` |
-| 9 | F observabilidade | pendente | | |
+| 9 | F Sentry | **concluído no ambiente substituto** (Sentry falso); DSN real e regras de notificação na seção 7 | ver `git log` (item 9) | `evidencias/item9.md` |
 | 10 | G9 previsão | pendente | | |
 | 11 | G teste de carga de aceite | pendente | | |
 | 12 | Reavaliação dos portões | pendente | | |

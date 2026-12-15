@@ -169,6 +169,21 @@ rollback;
 SQL
 echo "audit_log só inserção e fechado ao anon: ok"
 
+# Item 9: resumo_alertas soma o custo do mês, conta assinaturas ativas e mede a fila.
+psql "$URL" -q -v ON_ERROR_STOP=1 <<'SQL'
+begin;
+insert into public.ia_uso (tenant_id, plano, custo_usd) values ('t1', 'cabo', 1.5), ('t2', 'cabo', 2.5);
+insert into public.assinaturas (tenant_id, status, plano) values ('a1', 'active', 'cabo'), ('a2', 'active', 'pro'), ('a3', 'canceled', 'pro');
+insert into public.analise_jobs (id, tenant_id, status, criado_em) values (gen_random_uuid(), 'x', 'pendente', now() - interval '10 minutes');
+do $$ declare r jsonb := public.resumo_alertas(); begin
+  if (r->>'custo_ia_mes_usd')::numeric < 4 then raise exception 'resumo_alertas: custo %', r; end if;
+  if (r->'assinaturas_ativas'->>'cabo')::int < 1 or (r->'assinaturas_ativas'->>'pro')::int <> 1 then raise exception 'resumo_alertas: assinaturas %', r; end if;
+  if (r->>'fila_mais_antiga_seg')::int < 590 then raise exception 'resumo_alertas: fila %', r; end if;
+end $$;
+rollback;
+SQL
+echo "resumo_alertas: ok"
+
 # Item 4: evento do Stripe repetido não entra duas vezes; tabela só inserção.
 psql "$URL" -q -v ON_ERROR_STOP=1 <<'SQL'
 begin;
