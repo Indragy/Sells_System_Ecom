@@ -725,7 +725,9 @@ def gerar_resposta_chat(
             if bloco.name not in permitidas:
                 texto_resultado = f"A ferramenta {bloco.name} não faz parte do modo {modo_ativo.nome}."
             else:
-                texto_resultado = ferramentas_modos.executar(bloco.name, bloco.input, payload_atual, empresa)
+                texto_resultado = ferramentas_modos.executar(
+                    bloco.name, bloco.input, payload_atual, empresa, mensagem_usuario=mensagem
+                )
                 if texto_resultado is None:
                     texto_resultado, payload_atual = _executar_ferramenta_chat(bloco.name, bloco.input, payload_atual)
             textos_ferramentas.append(texto_resultado)

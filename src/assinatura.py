@@ -29,6 +29,7 @@ import os
 import time
 from datetime import datetime, timezone
 
+import auditoria
 from historico import HistoricoIndisponivel, _obter_client
 from registro import registrar
 
@@ -251,6 +252,14 @@ def _salvar_assinatura(
     }
     _client_obrigatorio().table(TABELA).upsert(registro, on_conflict="tenant_id").execute()
     _cache.pop(tenant_id, None)
+    if atual.get("plano") != registro["plano"] or atual.get("status") != status:
+        auditoria.registrar_acao(
+            tenant_id,
+            "assinatura_alterada",
+            ator="stripe",
+            alvo=assinatura_stripe.get("id"),
+            detalhes={"plano": registro["plano"], "plano_anterior": atual.get("plano"), "status": status},
+        )
     return tenant_id
 
 
@@ -356,6 +365,13 @@ def reconciliar() -> dict:
                 }
             )
             _salvar_assinatura(sub, tenant_id=linha["tenant_id"], evento_criado_em=int(time.time()))
+            auditoria.registrar_acao(
+                linha["tenant_id"],
+                "assinatura_reconciliada",
+                ator="reconciliacao",
+                alvo=sub_id,
+                detalhes={"status": sub.get("status")},
+            )
     resumo = {"conferidas": conferidas, "corrigidas": len(divergencias), "divergencias": divergencias, "falhas": falhas}
     registrar("aviso" if divergencias or falhas else "info", "reconciliacao_stripe", **resumo)
     return resumo

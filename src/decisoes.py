@@ -32,6 +32,7 @@ from dataclasses import dataclass
 
 import pandas as pd
 
+import auditoria
 from analysis import reconstruir_estoque_retroativo
 from historico import HistoricoIndisponivel, _obter_client
 
@@ -140,6 +141,7 @@ def registrar_decisoes(decisoes: list[dict], *, tenant_id: str) -> ResultadoRegi
 
     registros = [_preparar_registro(decisao, tenant_id) for decisao in decisoes]
     client.table(TABELA_DECISOES).insert(registros).execute()
+    auditoria.registrar_acao(tenant_id, "decisoes_registradas", detalhes={"quantidade": len(registros)})
 
     return ResultadoRegistroDecisoes(linhas_recebidas=len(decisoes), linhas_gravadas=len(registros))
 
@@ -257,6 +259,7 @@ def fechar_resultado_decisoes(
         # Item 7: uma só ida ao banco para todas (antes: 1 UPDATE por decisão).
         # A função filtra pelo tenant: id de outra empresa não é tocado.
         client.rpc("fechar_decisoes_em_lote", {"p_tenant": tenant_id, "p_resultados": resultados}).execute()
+        auditoria.registrar_acao(tenant_id, "decisoes_fechadas", detalhes={"quantidade": len(resultados)})
 
     return ResultadoFechamento(decisoes_avaliadas=len(decisoes_abertas), decisoes_atualizadas=len(resultados))
 

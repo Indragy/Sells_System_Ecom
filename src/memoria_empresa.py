@@ -23,6 +23,7 @@ import re
 import statistics
 from datetime import date
 
+import auditoria
 import dados_empresa
 
 CHAVE = "memoria_empresa"
@@ -64,6 +65,7 @@ def ensinar(tenant_id: str, texto, tema="outro") -> dict:
     estado["fatos"].append(fato)
     estado["proximo"] += 1
     dados_empresa.gravar(tenant_id, CHAVE, estado)
+    auditoria.registrar_acao(tenant_id, "memoria_ensinada", alvo=f"memoria#{fato['n']}", detalhes={"tema": tema})
     return {**fato, "origem": "ensinado"}
 
 
@@ -74,6 +76,7 @@ def esquecer(tenant_id: str, n) -> bool:
         return False
     estado["fatos"] = restantes
     dados_empresa.gravar(tenant_id, CHAVE, estado)
+    auditoria.registrar_acao(tenant_id, "memoria_esquecida", alvo=f"memoria#{n}")
     return True
 
 

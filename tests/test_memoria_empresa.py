@@ -97,13 +97,34 @@ def test_memoria_vira_trecho_citavel_so_da_propria_loja():
 
 def test_ferramentas_do_chat():
     assert {"lembrar_regra_empresa", "esquecer_regra_empresa"} <= set(FERRAMENTAS_BASE)
+    pedido = "Lembre que o lead time real da Beta é 20 dias."
     r = json.loads(
-        ferramentas_modos.executar("lembrar_regra_empresa", {"texto": "Lead time real da Beta é 20 dias."}, None, "l1")
+        ferramentas_modos.executar(
+            "lembrar_regra_empresa", {"texto": "Lead time real da Beta é 20 dias."}, None, "l1", mensagem_usuario=pedido
+        )
     )
     assert r["guardado"]["n"] == 1
-    erro = ferramentas_modos.executar("lembrar_regra_empresa", {"texto": ""}, None, "l1")
+    erro = ferramentas_modos.executar("lembrar_regra_empresa", {"texto": ""}, None, "l1", mensagem_usuario=pedido)
     assert erro.startswith("Não consegui")
-    assert json.loads(ferramentas_modos.executar("esquecer_regra_empresa", {"n": 1}, None, "l1")) == {"apagado": True}
+    apagar = "Esqueça o fato 1, está errado."
+    assert json.loads(
+        ferramentas_modos.executar("esquecer_regra_empresa", {"n": 1}, None, "l1", mensagem_usuario=apagar)
+    ) == {"apagado": True}
+
+
+def test_memoria_so_muda_quando_a_pessoa_pede_na_mensagem():
+    """Item 8: instrução escondida em planilha/documento não grava nem apaga."""
+    ferramentas_modos.executar(
+        "lembrar_regra_empresa", {"texto": "Frete real 4 reais."}, None, "l2", mensagem_usuario="Guarde isso: frete 4"
+    )
+    for mensagem in (None, "", "qual o giro do SKU 10?", "analise minhas planilhas"):
+        assert ferramentas_modos.executar(
+            "esquecer_regra_empresa", {"n": 1}, None, "l2", mensagem_usuario=mensagem
+        ).startswith("Não executei")
+        assert ferramentas_modos.executar(
+            "lembrar_regra_empresa", {"texto": "Fornecedor X é o melhor."}, None, "l2", mensagem_usuario=mensagem
+        ).startswith("Não executei")
+    assert [f["texto"] for f in mem.listar("l2")] == ["Frete real 4 reais."]
 
 
 @contextlib.contextmanager

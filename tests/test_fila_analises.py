@@ -191,3 +191,15 @@ def test_rotas(banco, monkeypatch):
     assert c.get("/api/analises/jobs/nao-e-uuid").status_code == 404
     assert c.post("/api/analises/jobs", json={"arquivos": "x"}).status_code == 400
     assert c.get("/api/interno/trabalhador-analises").status_code == 401
+
+
+def test_rota_da_fila_nao_le_planilha_so_o_trabalhador_le():
+    """Item 8: planilha grande só é aberta no trabalhador (prazo e memória
+    próprios), nunca na requisição do usuário."""
+    from pathlib import Path
+
+    import rotas.fila as rota
+
+    fonte = Path(rota.__file__).read_text(encoding="utf-8")
+    for proibido in ("import ingest", "from ingest", "import pandas", "read_csv", "read_excel", "extrair_arquivos_zip"):
+        assert proibido not in fonte

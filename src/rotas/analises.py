@@ -8,6 +8,7 @@ import pandas as pd
 from fastapi import APIRouter, Body, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import JSONResponse, Response
 
+import auditoria
 from ai_report import (
     NOMES_DOCUMENTOS,
     _construir_doc_backtest,
@@ -237,6 +238,7 @@ def exportar(
     formato = corpo.get("formato")
     if formato not in _MEDIA_TYPE_POR_FORMATO:
         raise HTTPException(status_code=400, detail="'formato' deve ser 'pdf', 'xlsx' ou 'csv'.")
+    auditoria.registrar_acao(usuario.tenant_id, "exportacao", detalhes={"formato": formato})
 
     # O que se exporta vem SEMPRE da análise assinada pelo servidor — nunca de
     # números ou texto montados no navegador (auditoria independente de

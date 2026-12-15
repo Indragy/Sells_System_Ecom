@@ -27,6 +27,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 
+import auditoria
 from registro import registrar
 
 TABELA = "analise_jobs"
@@ -91,6 +92,7 @@ def criar_job(tenant_id: str, nomes: list[str]) -> dict:
     for nome, caminho in zip(nomes, caminhos, strict=True):
         assinado = storage.create_signed_upload_url(caminho)
         uploads.append({"nome": nome, "url": assinado["signed_url"], "caminho": caminho})
+    auditoria.registrar_acao(tenant_id, "analise_enfileirada", alvo=job_id, detalhes={"arquivos": len(uploads)})
     return {"job_id": job_id, "uploads": uploads, "max_bytes": MAX_BYTES_ARQUIVO}
 
 

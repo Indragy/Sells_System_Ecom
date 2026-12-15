@@ -52,6 +52,32 @@ def _nome_para_mensagem(caminho, rotulo: str) -> str:
 _SEPARADORES = (",", ";", "\t", "|")
 _MAX_LINHAS_PROCURA_CABECALHO = 30
 
+# Item 8 (segurança): o conteúdo tem de ser do tipo que o nome diz, e cada
+# planilha tem teto de linhas (20 MB de vendas dão ~300 mil linhas).
+MAX_LINHAS_PLANILHA = int(os.environ.get("ALFRED_MAX_LINHAS_PLANILHA", "500000"))
+_ASSINATURA_ZIP = b"PK\x03\x04"  # .xlsx é um zip
+_ASSINATURA_OLE = bytes.fromhex("D0CF11E0A1B11AE1")  # .xls antigo
+
+
+def _conferir_tipo(dados: bytes, sufixo: str, nome_planilha: str) -> None:
+    """Recusa arquivo cujo conteúdo não bate com a extensão (ex.: executável
+    renomeado para .xlsx) ANTES de entregar os bytes a um leitor."""
+    if sufixo == ".xlsx" and not dados.startswith(_ASSINATURA_ZIP):
+        raise SchemaError(f"{nome_planilha}: o arquivo não é um .xlsx de verdade (conteúdo de outro tipo).")
+    if sufixo == ".xls" and not dados.startswith((_ASSINATURA_OLE, _ASSINATURA_ZIP)):
+        raise SchemaError(f"{nome_planilha}: o arquivo não é um .xls de verdade (conteúdo de outro tipo).")
+    if sufixo not in _EXTENSOES_EXCEL and b"\x00" in dados[:65536]:
+        raise SchemaError(f"{nome_planilha}: o arquivo não é um CSV de texto (tem conteúdo binário).")
+
+
+def _conferir_linhas(df: pd.DataFrame, nome_planilha: str) -> pd.DataFrame:
+    if len(df) > MAX_LINHAS_PLANILHA:
+        raise SchemaError(
+            f"{nome_planilha}: {len(df):,} linhas, acima do limite de {MAX_LINHAS_PLANILHA:,}. "
+            "Envie só os últimos meses.".replace(",", ".")
+        )
+    return df
+
 
 def _nomes_de_coluna_conhecidos() -> set[str]:
     conhecidos: set[str] = set()
@@ -141,11 +167,11 @@ def _ler_planilha(caminho, nome_planilha: str) -> pd.DataFrame:
     """
     nome_arquivo = getattr(caminho, "name", None) or str(caminho)
     sufixo = Path(nome_arquivo).suffix.lower()
+    dados_brutos = _bytes_do_arquivo(caminho)
+    _conferir_tipo(dados_brutos, sufixo, nome_planilha)
     if sufixo in _EXTENSOES_EXCEL:
         try:
-            if hasattr(caminho, "seek"):
-                caminho.seek(0)
-            bruto = pd.read_excel(caminho, header=None)
+            bruto = pd.read_excel(io.BytesIO(dados_brutos), header=None)
         except ImportError as exc:
             raise SchemaError(
                 f"{nome_planilha}: para ler arquivos Excel (.xlsx/.xls) é necessário o pacote "
@@ -168,9 +194,9 @@ def _ler_planilha(caminho, nome_planilha: str) -> pd.DataFrame:
         df = pd.DataFrame(bruto.iloc[indice + 1 :].values, columns=colunas).infer_objects()
         # Com header=None o pandas mantém as linhas vazias do topo: o
         # índice + 1 é a linha do cabeçalho na contagem do Excel.
-        return _limpar_tabela(df, indice + 1, nome_planilha)
+        return _conferir_linhas(_limpar_tabela(df, indice + 1, nome_planilha), nome_planilha)
 
-    texto = _decodificar(_bytes_do_arquivo(caminho), nome_planilha)
+    texto = _decodificar(dados_brutos, nome_planilha)
     if not texto.strip():
         raise SchemaError(f"{nome_planilha}: o arquivo está vazio.")
     linhas = texto.splitlines()
@@ -184,7 +210,7 @@ def _ler_planilha(caminho, nome_planilha: str) -> pd.DataFrame:
             f"{nome_planilha}: não consegui ler o arquivo como CSV — verifique se ele é uma planilha "
             "separada por vírgula ou ponto e vírgula e não um arquivo de outro tipo."
         ) from exc
-    return _limpar_tabela(df, indice + 1, nome_planilha)
+    return _conferir_linhas(_limpar_tabela(df, indice + 1, nome_planilha), nome_planilha)
 
 
 MAX_PLANILHAS_NO_ZIP = 10

@@ -13,6 +13,7 @@ os.environ.setdefault("ALFRED_MODO_LOCAL", "1")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
+import auditoria  # noqa: E402
 import orcamento_ia  # noqa: E402
 import protecao  # noqa: E402
 
@@ -24,6 +25,8 @@ def _limites_zerados():
     # O mesmo vale para as cotas e o orçamento de IA por conta (item 3).
     protecao.limpar_limites()
     orcamento_ia.limpar()
+    auditoria.limpar()
     yield
     protecao.limpar_limites()
     orcamento_ia.limpar()
+    auditoria.limpar()

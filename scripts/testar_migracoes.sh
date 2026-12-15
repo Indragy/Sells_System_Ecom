@@ -143,6 +143,32 @@ rollback;
 SQL
 echo "ia_uso só inserção: ok"
 
+# Item 8: audit_log é só inserção; o anon não lê.
+psql "$URL" -q -v ON_ERROR_STOP=1 <<'SQL'
+begin;
+insert into public.audit_log (tenant_id, ator, acao, alvo, detalhes) values ('t1', 't1', 'exportacao', null, '{"formato":"csv"}');
+do $$ begin
+  begin
+    update public.audit_log set acao = 'x';
+    raise exception 'audit_log: UPDATE passou';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    delete from public.audit_log;
+    raise exception 'audit_log: DELETE passou';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+set local role anon;
+do $$ begin
+  perform 1 from public.audit_log;
+  raise exception 'audit_log: anon leu';
+exception when insufficient_privilege then null;
+end $$;
+rollback;
+SQL
+echo "audit_log só inserção e fechado ao anon: ok"
+
 # Item 4: evento do Stripe repetido não entra duas vezes; tabela só inserção.
 psql "$URL" -q -v ON_ERROR_STOP=1 <<'SQL'
 begin;

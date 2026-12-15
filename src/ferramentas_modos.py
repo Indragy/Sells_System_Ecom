@@ -5,6 +5,7 @@ entrada; o resultado é sempre calculado aqui."""
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 
 import cotacao
@@ -539,11 +540,40 @@ def definicoes_permitidas(nomes: tuple[str, ...]) -> list[dict]:
     return [DEFINICOES[n] for n in nomes if n in DEFINICOES]
 
 
-def executar(nome: str, entrada: dict, payload: dict | None, empresa: str | None) -> str | None:
+# Item 8 (segurança). Toda ferramenta é de leitura/cálculo, menos estas, que
+# gravam SÓ dentro da própria loja (rascunho e memória), nunca publicam,
+# nunca gastam e nunca chamam sistema externo. Nenhuma ferramenta da IA
+# compra, paga, assina plano ou envia algo: ação que gasta dinheiro só existe
+# atrás de botão clicado pela pessoa (checkout do Stripe em /api/conta).
+FERRAMENTAS_QUE_GRAVAM: dict[str, str] = {
+    "gerar_rascunhos_conteudo": "rascunho da loja",
+    "salvar_rascunho_conteudo": "rascunho da loja",
+    "lembrar_regra_empresa": "memória da loja",
+    "esquecer_regra_empresa": "memória da loja",
+}
+# Memória só muda quando a MENSAGEM DA PESSOA (não planilha, não documento,
+# não resposta de ferramenta) pede. Instrução escondida em dado não passa.
+_PEDIDO_DA_PESSOA = {
+    "lembrar_regra_empresa": re.compile(
+        r"\b(lembr|guard|anot|memori|registr|salv|corrig|atualiz|mud|troc|na verdade|o certo)", re.IGNORECASE
+    ),
+    "esquecer_regra_empresa": re.compile(r"\b(esque[cç]|apag|remov|exclu|delet|tir|errad)", re.IGNORECASE),
+}
+
+
+def executar(
+    nome: str, entrada: dict, payload: dict | None, empresa: str | None, mensagem_usuario: str | None = None
+) -> str | None:
     """Texto (JSON) do resultado para a IA, ou None se a ferramenta não é de modo."""
     executor = EXECUTORES.get(nome)
     if executor is None:
         return None
+    exige = _PEDIDO_DA_PESSOA.get(nome)
+    if exige is not None and not exige.search(mensagem_usuario or ""):
+        return (
+            "Não executei: a memória da loja só muda quando a própria pessoa pede isso na mensagem dela. "
+            "Pergunte se ela quer que você guarde ou apague esse fato."
+        )
     empresa = empresa or "local"
     parametros = parametros_financeiros.carregar(empresa)
     try:
