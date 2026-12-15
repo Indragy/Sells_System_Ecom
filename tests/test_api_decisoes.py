@@ -122,6 +122,25 @@ class _ClientFalso:
     def table(self, nome):
         return _TabelaFalsa(self._armazenamento, nome)
 
+    def rpc(self, nome, params):
+        # Espelha fechar_decisoes_em_lote (migração 20261214170000): atualiza
+        # só as linhas do tenant informado, uma por id.
+        assert nome == "fechar_decisoes_em_lote", nome
+        linhas = self._armazenamento.setdefault("decisoes_compra", [])
+        alteradas = 0
+        for r in params["p_resultados"]:
+            for linha in linhas:
+                # Fixtures desta suíte não trazem tenant_id: assumem o do usuário.
+                if linha.get("id") == r["id"] and linha.get("tenant_id", params["p_tenant"]) == params["p_tenant"]:
+                    linha.update({k: v for k, v in r.items() if k != "id"})
+                    alteradas += 1
+
+        class _R:
+            def execute(self_inner):
+                return type("Resp", (), {"data": alteradas})()
+
+        return _R()
+
 
 def test_registrar_decisoes_sem_supabase_configurado_devolve_501(monkeypatch):
     monkeypatch.delenv("SUPABASE_URL", raising=False)

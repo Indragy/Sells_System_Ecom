@@ -5,7 +5,7 @@ Evidências de cada item: `avaliacao_comercial/evidencias/<item>.md`.
 
 ## Item atual
 
-7 (banco). Itens 1 e 2 dependem do ambiente de teste (seção 7); itens 3 a 6 feitos no ambiente substituto (o aceite do 5 precisa de chave da Anthropic).
+8 (segurança). Itens 1 e 2 dependem do ambiente de teste (seção 7); itens 3 a 7 feitos no ambiente substituto (o aceite do 5 precisa de chave da Anthropic).
 
 ## Lista de tarefas
 
@@ -18,7 +18,7 @@ Evidências de cada item: `avaliacao_comercial/evidencias/<item>.md`.
 | 4 | C/G3 cobrança | **concluído no ambiente substituto**; roteiro no Stripe modo teste pendente (seção 7) | ver `git log` (item 4) | `evidencias/item4.md` |
 | 5 | A roteamento Haiku/Sonnet | **código pronto; aceite de 60 perguntas não verificado** (sem chave Anthropic). Haiku restrito a Recruta e Cabo até o aceite passar | ver `git log` (item 5) | `evidencias/item5.md` |
 | 6 | D fila de análises | **backend concluído no ambiente substituto**; falta a tela usar o fluxo novo e o teste no Storage/Vercel | ver `git log` (item 6) | `evidencias/item6.md` |
-| 7 | Banco (P5) | pendente | | |
+| 7 | Banco (P5) | **concluído no ambiente substituto**; repetir na branch do Supabase (seção 7) | ver `git log` (item 7) | `evidencias/item7.md` |
 | 8 | E segurança | pendente | | |
 | 9 | F observabilidade | pendente | | |
 | 10 | G9 previsão | pendente | | |

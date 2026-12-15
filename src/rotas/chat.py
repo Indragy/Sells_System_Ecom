@@ -28,8 +28,7 @@ from contexto_assinado import assinar, conferir
 from fontes import FontePlanilhas
 from historico import (
     HistoricoIndisponivel,
-    buscar_historico_completo,
-    consultar_periodo,
+    consultar_periodo_no_banco,
     upsert_pedidos,
 )
 from ingest import (
@@ -340,16 +339,17 @@ def _responder(
     # período consultar (ver SYSTEM_PROMPT_CHAT, regra 6).
     if periodo_solicitado:
         try:
-            pedidos_historico = buscar_historico_completo(usuario.tenant_id)
-            if pedidos_historico.empty:
+            # Item 7: a soma é feita no Postgres (metricas_periodo), sem baixar
+            # o histórico inteiro da empresa.
+            referencia = pd.Timestamp.now().normalize()
+            resultado_periodo = consultar_periodo_no_banco(usuario.tenant_id, periodo_solicitado, referencia)
+            if not resultado_periodo["n_pedidos_total"]:
                 reply += (
-                    "\n\n_Ainda não há histórico de pedidos salvo — envie as planilhas pelo "
+                    "\n\n_Não há pedidos salvos nesse período — envie as planilhas pelo "
                     "chat ao menos uma vez para começar a acumular dados de períodos "
                     "anteriores._"
                 )
             else:
-                referencia = pd.Timestamp.now().normalize()
-                resultado_periodo = consultar_periodo(pedidos_historico, periodo_solicitado, referencia)
                 reply += "\n\n" + construir_resposta_historico(resultado_periodo)
         except HistoricoIndisponivel:
             reply += (

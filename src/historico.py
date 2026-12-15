@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -424,14 +425,72 @@ def preparar_pedidos_para_upsert(
     return registros
 
 
+_clientes: dict[tuple[str, str], object] = {}
+_trava_clientes = threading.Lock()
+
+
 def _obter_client():
+    """Cliente do Supabase reaproveitado (item 7): antes, cada consulta criava
+    um cliente novo (nova conexão HTTP e TLS a cada chamada)."""
     url = os.environ.get("SUPABASE_URL")
     chave = os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
     if not url or not chave:
         return None
-    from supabase import create_client  # import tardio: opcional, só quando configurado
+    with _trava_clientes:
+        client = _clientes.get((url, chave))
+        if client is None:
+            from supabase import create_client  # import tardio: opcional, só quando configurado
 
-    return create_client(url, chave)
+            client = _clientes[(url, chave)] = create_client(url, chave)
+        return client
+
+
+def consultar_periodo_no_banco(tenant_id: str, nome_periodo: str, referencia: pd.Timestamp) -> dict:
+    """Mesmo resultado de `consultar_periodo`, mas a soma é feita no Postgres
+    (função `metricas_periodo`, item 7): não baixa o histórico inteiro."""
+    if nome_periodo not in PERIODOS_NOMEADOS:
+        raise ValueError(f"Período desconhecido: {nome_periodo!r}. Opções: {sorted(PERIODOS_NOMEADOS)}")
+    client = _obter_client()
+    if client is None:
+        raise HistoricoIndisponivel("Histórico persistente não configurado (SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY).")
+    inicio, fim = PERIODOS_NOMEADOS[nome_periodo](referencia)
+    resposta = client.rpc(
+        "metricas_periodo",
+        {"p_tenant": tenant_id, "p_inicio": inicio.date().isoformat(), "p_fim": fim.date().isoformat()},
+    ).execute()
+    metricas = _normalizar_metricas_sql(resposta.data)
+    metricas["periodo"] = nome_periodo
+    metricas["inicio"] = inicio.date().isoformat()
+    metricas["fim"] = (fim - pd.Timedelta(days=1)).date().isoformat()
+    return metricas
+
+
+def _normalizar_metricas_sql(dados) -> dict:
+    """numeric do Postgres chega como número ou texto: tudo vira float/int,
+    no mesmo formato de `calcular_metricas_periodo`."""
+    if not isinstance(dados, dict) or not dados.get("n_pedidos_total"):
+        return _metricas_zeradas()
+    saida = dict(dados)
+    for campo in (
+        "faturamento_total",
+        "unidades_total",
+        "ticket_medio",
+        "taxa_cancelamento_percentual",
+        "despesas_total",
+        "lucro_bruto_total",
+        "margem_bruta_percentual",
+    ):
+        if saida.get(campo) is not None:
+            saida[campo] = float(saida[campo])
+    for campo in ("n_pedidos_total", "n_pedidos_validos", "n_pedidos_cancelados_ou_devolvidos"):
+        saida[campo] = int(saida[campo])
+    for grupo in ("por_canal", "por_categoria", "por_sku"):
+        saida[grupo] = {
+            k: {"faturamento": float(v["faturamento"]), "unidades": float(v["unidades"]), "pedidos": int(v["pedidos"])}
+            for k, v in (saida.get(grupo) or {}).items()
+        }
+    saida["despesas_estimativa_parcial"] = bool(saida.get("despesas_estimativa_parcial"))
+    return saida
 
 
 def upsert_pedidos(

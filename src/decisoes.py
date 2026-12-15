@@ -253,9 +253,10 @@ def fechar_resultado_decisoes(
     decisoes_abertas = resposta.data or []
 
     resultados = calcular_resultados_decisoes(decisoes_abertas, vendas_historico, estoque_atual_por_sku, hoje)
-    for resultado in resultados:
-        id_decisao = resultado.pop("id")
-        client.table(TABELA_DECISOES).update(resultado).eq("id", id_decisao).eq("tenant_id", tenant_id).execute()
+    if resultados:
+        # Item 7: uma só ida ao banco para todas (antes: 1 UPDATE por decisão).
+        # A função filtra pelo tenant: id de outra empresa não é tocado.
+        client.rpc("fechar_decisoes_em_lote", {"p_tenant": tenant_id, "p_resultados": resultados}).execute()
 
     return ResultadoFechamento(decisoes_avaliadas=len(decisoes_abertas), decisoes_atualizadas=len(resultados))
 
